@@ -1,0 +1,8 @@
+{
+  "name": "PenguFood - Mathbaria Food Delivery",
+  "description": "Premium online food delivery platform for Mathbaria, Bangladesh, featuring customer storefront and real-time admin dispatch dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

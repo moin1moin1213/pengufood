@@ -1,0 +1,953 @@
+import {
+  AlertCircle,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Filter,
+  MapPin,
+  Package,
+  Phone,
+  Radio,
+  RefreshCw,
+  Search,
+  Sparkles,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+  XCircle,
+} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
+import { Store, subscribeToStore } from '../../services/store';
+import { getSupabaseClient, isSupabaseConnected } from '../../services/supabase';
+import { Order, OrderStatus } from '../../types';
+
+interface NewOrderNotification {
+  id: string;
+  order_code: string;
+  customer_name: string;
+  total_amount: number;
+  delivery_area: string;
+}
+
+interface StatusChangeNotification {
+  order_code: string;
+  status: OrderStatus;
+}
+
+export const AdminOrdersPage: React.FC = () => {
+  const { lang, t, formatPrice, getStatusText } = useLanguage();
+  const [orders, setOrders] = useState<Order[]>(() => Store.getOrders());
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  // Realtime & Audio State
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState(false);
+  const [isFetching, setIsFetching] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem('pengufood_admin_sound_alert') !== 'false';
+  });
+  const soundEnabledRef = useRef(soundEnabled);
+
+  // Notifications & Highlight state
+  const [newOrderAlert, setNewOrderAlert] = useState<NewOrderNotification | null>(null);
+  const [highlightOrderId, setHighlightOrderId] = useState<string | null>(null);
+  const [statusChangeToast, setStatusChangeToast] = useState<StatusChangeNotification | null>(null);
+
+  // Keep soundEnabledRef in sync
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+    try {
+      localStorage.setItem('pengufood_admin_sound_alert', soundEnabled ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }, [soundEnabled]);
+
+  // Melodic Web Audio Chime (Zero external network dependencies, 100% reliable)
+  const playOrderChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+
+      // Note 1: E5 (659.25Hz)
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(659.25, now);
+      gain1.gain.setValueAtTime(0.18, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      osc1.connect(gain1);
+      gain1.connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.35);
+
+      // Note 2: A5 (880.00Hz)
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(880.0, now + 0.12);
+      gain2.gain.setValueAtTime(0.25, now + 0.12);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+      osc2.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc2.start(now + 0.12);
+      osc2.stop(now + 0.7);
+    } catch {
+      // Audio playback suppressed if user hasn't interacted with page
+    }
+  };
+
+  // Manual Refresh
+  const handleRefresh = async () => {
+    setIsFetching(true);
+    try {
+      const fresh = await Store.fetchOrders();
+      setOrders(fresh);
+    } finally {
+      setIsFetching(false);
+    }
+  };
+
+  // Setup Subscriptions: Local Store & Direct Supabase Realtime
+  useEffect(() => {
+    // 1. Load initial local cache
+    setOrders(Store.getOrders());
+
+    // 2. Fetch fresh data from Supabase if connected
+    if (isSupabaseConnected()) {
+      setIsFetching(true);
+      Store.fetchOrders()
+        .then((remoteOrders) => {
+          if (remoteOrders && remoteOrders.length > 0) {
+            setOrders(remoteOrders);
+          }
+        })
+        .finally(() => setIsFetching(false));
+    }
+
+    // 3. Local & Cross-Tab Store event listener
+    const unsubStore = subscribeToStore((event) => {
+      const current = Store.getOrders();
+      setOrders([...current]);
+      if (event.type === 'ORDER_CREATED' && event.payload) {
+        const created = event.payload as Order;
+        setHighlightOrderId(created.id);
+        setNewOrderAlert({
+          id: created.id,
+          order_code: created.order_code,
+          customer_name: created.customer_name,
+          total_amount: created.total_amount,
+          delivery_area: created.delivery_area,
+        });
+        if (soundEnabledRef.current) {
+          playOrderChime();
+        }
+        setTimeout(() => {
+          setHighlightOrderId((curr) => (curr === created.id ? null : curr));
+        }, 8000);
+      }
+      setSelectedOrder((prev) => {
+        if (!prev) return null;
+        return current.find((o) => o.id === prev.id || o.order_code === prev.order_code) || prev;
+      });
+    });
+
+    // 4. Supabase Direct Realtime Channel on 'public.orders'
+    let realtimeChannel: ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']> | null = null;
+    const client = getSupabaseClient();
+
+    if (client) {
+      const channelName = `admin_orders_feed_${Date.now()}`;
+      realtimeChannel = client
+        .channel(channelName)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'orders',
+          },
+          async (payload: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> }) => {
+            console.log('[Supabase Realtime] Order event received:', payload.eventType, payload);
+
+            // Re-fetch all orders with their associated order_items
+            const freshOrders = await Store.fetchOrders();
+            setOrders(freshOrders);
+
+            // Handle INSERT: New Order Placed
+            if (payload.eventType === 'INSERT') {
+              const newRow = payload.new as unknown as Order;
+              const orderId = String(newRow.id || '');
+              const orderCode = String(newRow.order_code || `PF-${orderId.slice(-6)}`);
+              const customerName = String(newRow.customer_name || 'Customer');
+              const totalAmount = Number(newRow.total_amount) || 0;
+              const deliveryArea = String(newRow.delivery_area || 'Mathbaria');
+
+              setHighlightOrderId(orderId);
+              setNewOrderAlert({
+                id: orderId,
+                order_code: orderCode,
+                customer_name: customerName,
+                total_amount: totalAmount,
+                delivery_area: deliveryArea,
+              });
+
+              if (soundEnabledRef.current) {
+                playOrderChime();
+              }
+
+              // Highlight auto-clear after 8 seconds
+              setTimeout(() => {
+                setHighlightOrderId((current) => (current === orderId ? null : current));
+              }, 8000);
+            }
+
+            // Handle UPDATE: Status or Details Changed
+            if (payload.eventType === 'UPDATE') {
+              const updatedRow = payload.new as unknown as Order;
+              const orderCode = String(updatedRow.order_code || 'Order');
+              const status = updatedRow.status as OrderStatus;
+
+              // If modal open for this order, keep modal in sync live
+              setSelectedOrder((prev) => {
+                if (prev && (prev.id === updatedRow.id || prev.order_code === updatedRow.order_code)) {
+                  return { ...prev, ...updatedRow };
+                }
+                return prev;
+              });
+
+              setStatusChangeToast({
+                order_code: orderCode,
+                status,
+              });
+
+              setTimeout(() => {
+                setStatusChangeToast(null);
+              }, 4000);
+            }
+
+            // Handle DELETE: Order Cancelled or Cleared
+            if (payload.eventType === 'DELETE') {
+              const oldId = String(payload.old?.id || '');
+              setSelectedOrder((prev) => (prev && prev.id === oldId ? null : prev));
+            }
+          }
+        )
+        .subscribe((status: string) => {
+          setIsRealtimeConnected(status === 'SUBSCRIBED');
+        });
+    }
+
+    return () => {
+      unsubStore();
+      if (realtimeChannel && client) {
+        try {
+          client.removeChannel(realtimeChannel);
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+    };
+  }, []);
+
+  const filteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        order.order_code.toLowerCase().includes(q) ||
+        order.customer_phone.includes(q) ||
+        order.customer_name.toLowerCase().includes(q) ||
+        order.delivery_area.toLowerCase().includes(q);
+
+      const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [orders, search, statusFilter]);
+
+  const handleUpdateStatus = (orderId: string, status: OrderStatus) => {
+    const updated = Store.updateOrderStatus(orderId, status);
+    if (updated) {
+      setOrders(Store.getOrders());
+      if (selectedOrder?.id === orderId) {
+        setSelectedOrder(updated);
+      }
+    }
+  };
+
+  const statusOptions: OrderStatus[] = [
+    'pending',
+    'confirmed',
+    'preparing',
+    'ready',
+    'out_for_delivery',
+    'delivered',
+    'cancelled',
+  ];
+
+  // Summary counts for quick inspection
+  const pendingCount = orders.filter((o) => o.status === 'pending').length;
+  const preparingCount = orders.filter((o) => o.status === 'confirmed' || o.status === 'preparing').length;
+  const onTheWayCount = orders.filter((o) => o.status === 'ready' || o.status === 'out_for_delivery').length;
+  const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
+
+  return (
+    <div className="p-4 sm:p-8 space-y-6">
+      {/* Real-time New Order Banner Notification */}
+      {newOrderAlert && (
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-[#FF6B1A] via-orange-600 to-amber-500 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0 shadow-inner">
+              <Bell className="w-6 h-6 text-white animate-bounce" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-wider bg-white/25 px-2.5 py-0.5 rounded-full">
+                  নতুন অর্ডার এসেছে / Live Order Placed!
+                </span>
+                <span className="font-mono font-black text-sm text-yellow-100">
+                  #{newOrderAlert.order_code}
+                </span>
+              </div>
+              <p className="text-xs text-white/95 mt-0.5 font-medium">
+                {newOrderAlert.customer_name} • {newOrderAlert.delivery_area} •{' '}
+                <strong className="text-white font-bold">{formatPrice(newOrderAlert.total_amount)}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 self-end sm:self-center">
+            <button
+              onClick={() => {
+                const found = orders.find(
+                  (o) => o.id === newOrderAlert.id || o.order_code === newOrderAlert.order_code
+                );
+                if (found) setSelectedOrder(found);
+                setNewOrderAlert(null);
+              }}
+              className="px-4 py-2 rounded-xl bg-white text-[#FF6B1A] font-bold text-xs hover:bg-orange-50 transition-all shadow-sm cursor-pointer"
+            >
+              অর্ডার দেখুন / View Order
+            </button>
+            <button
+              onClick={() => setNewOrderAlert(null)}
+              className="p-1.5 rounded-lg hover:bg-white/20 text-white transition-colors cursor-pointer"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Real-time Status Change Toast */}
+      {statusChangeToast && (
+        <div className="fixed bottom-6 right-6 z-50 p-3.5 rounded-xl bg-slate-900 text-white shadow-2xl border border-slate-700 flex items-center gap-3 text-xs animate-in fade-in slide-in-from-bottom-3 duration-200">
+          <Sparkles className="w-4 h-4 text-[#FF6B1A] shrink-0" />
+          <span>
+            Order <strong className="font-mono text-yellow-300">#{statusChangeToast.order_code}</strong> status updated to{' '}
+            <strong className="text-emerald-400 capitalize">{getStatusText(statusChangeToast.status)}</strong>
+          </span>
+          <button
+            onClick={() => setStatusChangeToast(null)}
+            className="p-1 rounded-md text-slate-400 hover:text-white"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Top Header & Realtime Controls */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
+              {t('admin.orders')}
+            </h1>
+
+            {/* Supabase Realtime Indicator Pill */}
+            <div
+              className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-2 transition-all ${
+                isRealtimeConnected
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : isSupabaseConnected()
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+              title={
+                isRealtimeConnected
+                  ? 'Connected to Supabase Realtime (Instant auto-refresh)'
+                  : 'Connecting to Realtime channel...'
+              }
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  isRealtimeConnected
+                    ? 'bg-emerald-500 animate-pulse'
+                    : isSupabaseConnected()
+                    ? 'bg-amber-500 animate-ping'
+                    : 'bg-slate-400'
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {isRealtimeConnected
+                  ? 'Supabase Realtime Live'
+                  : isSupabaseConnected()
+                  ? 'Connecting Realtime...'
+                  : 'Store Polling Mode'}
+              </span>
+              <span className="sm:hidden font-mono text-[10px]">
+                {isRealtimeConnected ? 'LIVE' : 'SYNC'}
+              </span>
+            </div>
+          </div>
+
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Mathbaria real-time order dispatcher • Live synced with Supabase PostgreSQL
+          </p>
+        </div>
+
+        {/* Action Controls: Sound Alert, Refresh, Clear */}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/* Sound Alert Toggle */}
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((prev) => !prev)}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+              soundEnabled
+                ? 'bg-orange-50 text-[#FF6B1A] border-orange-200 hover:bg-orange-100'
+                : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+            }`}
+            title={soundEnabled ? 'Order sound alerts are ON' : 'Order sound alerts are MUTED'}
+          >
+            {soundEnabled ? (
+              <>
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Sound: ON</span>
+              </>
+            ) : (
+              <>
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>Sound: MUTED</span>
+              </>
+            )}
+          </button>
+
+          {/* Manual Refresh Button */}
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isFetching}
+            className="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            title="Fetch latest orders from Supabase"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isFetching ? 'animate-spin text-[#FF6B1A]' : ''}`} />
+            <span>{isFetching ? 'Syncing...' : 'Sync Now'}</span>
+          </button>
+
+          {/* Clear Orders Button (For test maintenance) */}
+          {orders.length > 0 && (
+            <button
+              onClick={() => {
+                if (
+                  confirm(
+                    'আপনি কি নিশ্চিত যে সকল অর্ডার ক্লিয়ার করতে চান? / Are you sure you want to clear all orders for clean production?'
+                  )
+                ) {
+                  Store.clearAllOrders();
+                  setOrders([]);
+                }
+              }}
+              className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors cursor-pointer"
+            >
+              Clear Orders
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Quick Overview Summary Chips */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div
+          onClick={() => setStatusFilter('pending')}
+          className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'pending'
+              ? 'bg-amber-500 text-white border-amber-600 shadow-sm'
+              : 'bg-white border-slate-200/90 hover:border-amber-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-bold ${statusFilter === 'pending' ? 'text-amber-100' : 'text-amber-700'}`}>
+              Pending Review
+            </span>
+            <Clock className="w-4 h-4 opacity-75" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono mt-1">{pendingCount}</div>
+        </div>
+
+        <div
+          onClick={() => setStatusFilter('preparing')}
+          className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'preparing'
+              ? 'bg-blue-600 text-white border-blue-700 shadow-sm'
+              : 'bg-white border-slate-200/90 hover:border-blue-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-bold ${statusFilter === 'preparing' ? 'text-blue-100' : 'text-blue-700'}`}>
+              In Kitchen
+            </span>
+            <Package className="w-4 h-4 opacity-75" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono mt-1">{preparingCount}</div>
+        </div>
+
+        <div
+          onClick={() => setStatusFilter('out_for_delivery')}
+          className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'out_for_delivery'
+              ? 'bg-purple-600 text-white border-purple-700 shadow-sm'
+              : 'bg-white border-slate-200/90 hover:border-purple-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-bold ${statusFilter === 'out_for_delivery' ? 'text-purple-100' : 'text-purple-700'}`}>
+              On The Way
+            </span>
+            <MapPin className="w-4 h-4 opacity-75" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono mt-1">{onTheWayCount}</div>
+        </div>
+
+        <div
+          onClick={() => setStatusFilter('delivered')}
+          className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+            statusFilter === 'delivered'
+              ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+              : 'bg-white border-slate-200/90 hover:border-emerald-300'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-bold ${statusFilter === 'delivered' ? 'text-emerald-100' : 'text-emerald-700'}`}>
+              Delivered
+            </span>
+            <CheckCircle2 className="w-4 h-4 opacity-75" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono mt-1">{deliveredCount}</div>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row items-center gap-3">
+          <div className="relative flex-1 w-full">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by Order ID (PF-...), customer name or phone..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+            />
+          </div>
+
+          {search && (
+            <button
+              onClick={() => setSearch('')}
+              className="text-xs text-slate-500 hover:text-slate-800"
+            >
+              Clear Search
+            </button>
+          )}
+        </div>
+
+        {/* Status Filter Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
+          <button
+            onClick={() => setStatusFilter('all')}
+            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+              statusFilter === 'all'
+                ? 'bg-[#202124] text-white shadow-2xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            All Orders ({orders.length})
+          </button>
+          {statusOptions.map((status) => {
+            const count = orders.filter((o) => o.status === status).length;
+            const isSelected = statusFilter === status;
+            return (
+              <button
+                key={status}
+                onClick={() => setStatusFilter(status)}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                  isSelected
+                    ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                <span>{getStatusText(status)}</span>
+                <span className="font-mono text-[10px] opacity-80">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Orders Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        {filteredOrders.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/80 text-slate-500 uppercase tracking-wider text-[11px] border-b border-slate-100">
+                <tr>
+                  <th className="py-3 px-4 font-bold">Order ID</th>
+                  <th className="py-3 px-4 font-bold">Customer & Phone</th>
+                  <th className="py-3 px-4 font-bold">Restaurant & Items</th>
+                  <th className="py-3 px-4 font-bold">Total & Delivery</th>
+                  <th className="py-3 px-4 font-bold">Assigned Rider</th>
+                  <th className="py-3 px-4 font-bold">Payment Status</th>
+                  <th className="py-3 px-4 font-bold">Order Status</th>
+                  <th className="py-3 px-4 font-bold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredOrders.map((order) => {
+                  const isHighlighted = highlightOrderId === order.id;
+                  const ridersList = Store.getRiders();
+                  const restName =
+                    order.items && order.items[0]?.restaurant_name
+                      ? order.items[0].restaurant_name
+                      : 'PenguFood Kitchen';
+
+                  return (
+                    <tr
+                      key={order.id}
+                      className={`transition-all duration-700 ${
+                        isHighlighted
+                          ? 'bg-orange-100/90 font-semibold ring-2 ring-orange-400 ring-inset shadow-xs'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                        <div className="flex items-center gap-2">
+                          {isHighlighted && (
+                            <span className="w-2 h-2 rounded-full bg-[#FF6B1A] animate-ping" />
+                          )}
+                          <span className="text-[#FF6B1A]">{order.order_code}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                          {new Date(order.created_at).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-slate-800">{order.customer_name}</div>
+                        <div className="font-mono text-slate-500 text-[11px]">
+                          {order.customer_phone}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate max-w-36">
+                          📍 {order.delivery_area}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 max-w-48">
+                        <div className="font-bold text-[#FF6B1A] text-[11px] truncate">
+                          🏪 {restName}
+                        </div>
+                        <div className="text-slate-700 truncate">
+                          {order.items && order.items.length > 0
+                            ? order.items.map((i) => `${i.quantity}× ${i.food_name}`).join(', ')
+                            : 'Items details'}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-mono tabular-nums">
+                        <div className="font-bold text-slate-900">
+                          {formatPrice(order.total_amount)}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          ডেলিভারি: {formatPrice(order.delivery_charge)}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={order.assigned_rider_id || ''}
+                          onChange={(e) => Store.assignRiderToOrder(order.id, e.target.value)}
+                          className="text-xs font-semibold rounded-lg px-2 py-1 border border-slate-200 bg-white text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
+                        >
+                          <option value="">-- রাইডার দিন --</option>
+                          {ridersList.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name_bn} ({r.vehicle_type === 'bike' ? '🏍️' : '🚲'})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={order.payment_status || 'pending'}
+                          onChange={(e) =>
+                            Store.updateOrderPaymentStatus(
+                              order.id,
+                              e.target.value as 'pending' | 'collected' | 'settled'
+                            )
+                          }
+                          className={`text-[11px] font-bold rounded-lg px-2 py-1 border cursor-pointer ${
+                            order.payment_status === 'settled'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : order.payment_status === 'collected'
+                              ? 'bg-blue-50 text-blue-800 border-blue-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          <option value="pending">COD Pending</option>
+                          <option value="collected">COD Collected</option>
+                          <option value="settled">Settled</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={order.status}
+                          onChange={(e) =>
+                            handleUpdateStatus(order.id, e.target.value as OrderStatus)
+                          }
+                          className={`text-xs font-semibold rounded-lg px-2 py-1 border transition-colors cursor-pointer ${
+                            order.status === 'delivered'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : order.status === 'pending'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : order.status === 'out_for_delivery'
+                              ? 'bg-purple-50 text-purple-800 border-purple-200'
+                              : order.status === 'cancelled'
+                              ? 'bg-red-50 text-red-800 border-red-200'
+                              : 'bg-orange-50 text-orange-800 border-orange-200'
+                          }`}
+                        >
+                          {statusOptions.map((st) => (
+                            <option key={st} value={st}>
+                              {getStatusText(st)}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <button
+                          onClick={() => setSelectedOrder(order)}
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 ml-auto cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Details</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-12 text-center text-slate-400">
+            No orders match the current filter.
+          </div>
+        )}
+      </div>
+
+      {/* Order Details Modal with Live Updates */}
+      {selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-[11px] text-slate-400 font-bold uppercase">Order Inspector</span>
+                <h3 className="text-xl font-bold text-slate-900 font-mono">
+                  {selectedOrder.order_code}
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedOrder(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Status & Rider Control in Modal */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-orange-50/70 border border-orange-200 rounded-xl">
+              <div>
+                <span className="text-xs text-orange-800 font-bold block mb-1">
+                  Order Status:
+                </span>
+                <select
+                  value={selectedOrder.status}
+                  onChange={(e) =>
+                    handleUpdateStatus(selectedOrder.id, e.target.value as OrderStatus)
+                  }
+                  className="w-full bg-white border border-orange-300 text-slate-800 text-xs font-bold rounded-lg px-3 py-2 focus:outline-hidden cursor-pointer"
+                >
+                  {statusOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {getStatusText(st)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <span className="text-xs text-orange-800 font-bold block mb-1">
+                  Assigned Rider (রাইডার):
+                </span>
+                <select
+                  value={selectedOrder.assigned_rider_id || ''}
+                  onChange={(e) => Store.assignRiderToOrder(selectedOrder.id, e.target.value)}
+                  className="w-full bg-white border border-orange-300 text-slate-800 text-xs font-bold rounded-lg px-3 py-2 focus:outline-hidden cursor-pointer"
+                >
+                  <option value="">-- রাইডার সিলেক্ট করুন --</option>
+                  {Store.getRiders().map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name_bn} ({r.phone})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Customer Details */}
+            <div className="grid grid-cols-2 gap-4 text-xs">
+              <div className="space-y-1">
+                <span className="text-slate-400 font-medium">Customer:</span>
+                <p className="font-bold text-slate-800">{selectedOrder.customer_name}</p>
+                <p className="font-mono text-slate-600">{selectedOrder.customer_phone}</p>
+              </div>
+              <div className="space-y-1">
+                <span className="text-slate-400 font-medium">Area / Location:</span>
+                <p className="font-bold text-slate-800">{selectedOrder.delivery_area}</p>
+                <p className="text-slate-600">{selectedOrder.delivery_address}</p>
+              </div>
+            </div>
+
+            {selectedOrder.special_instructions && (
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-700">
+                <span className="font-bold">Special Note: </span>
+                <span>{selectedOrder.special_instructions}</span>
+              </div>
+            )}
+
+            {/* Ordered Items List */}
+            <div className="border border-slate-100 rounded-xl overflow-hidden">
+              <div className="bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 border-b border-slate-100">
+                Ordered Items
+              </div>
+              <div className="p-3 space-y-2 text-xs divide-y divide-slate-100">
+                {selectedOrder.items && selectedOrder.items.length > 0 ? (
+                  selectedOrder.items.map((item) => (
+                    <div key={item.id} className="pt-2 first:pt-0 flex items-center justify-between">
+                      <div>
+                        <span className="font-bold font-mono text-slate-800">{item.quantity}× </span>
+                        <span className="font-medium text-slate-700">{item.food_name}</span>
+                        {item.portion_size && (
+                          <span className="ml-1.5 text-[10px] font-bold text-slate-500">
+                            ({item.portion_size})
+                          </span>
+                        )}
+                        {item.restaurant_name && (
+                          <span className="text-[11px] text-[#FF6B1A] font-semibold block">
+                            Kitchen: {item.restaurant_name}
+                          </span>
+                        )}
+                        {item.special_note && (
+                          <span className="text-[10px] text-amber-700 italic block">
+                            Note: {item.special_note}
+                          </span>
+                        )}
+                        <span className="text-slate-400 font-mono text-[11px] block">
+                          @{formatPrice(item.unit_price)} each
+                        </span>
+                      </div>
+                      <span className="font-mono font-bold text-slate-900 tabular-nums">
+                        {formatPrice(item.total_price)}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-slate-400 text-xs py-2">No item records attached</div>
+                )}
+              </div>
+            </div>
+
+            {/* Financial & Commission Summary */}
+            <div className="bg-slate-50 p-4 rounded-xl space-y-2 text-xs">
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Subtotal</span>
+                <span className="font-mono font-semibold">{formatPrice(selectedOrder.subtotal)}</span>
+              </div>
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Delivery Charge</span>
+                <span className="font-mono font-semibold">{formatPrice(selectedOrder.delivery_charge)}</span>
+              </div>
+              {selectedOrder.discount_amount ? (
+                <div className="flex items-center justify-between text-emerald-700 font-semibold">
+                  <span>Promo Discount ({selectedOrder.promo_code})</span>
+                  <span className="font-mono">-{formatPrice(selectedOrder.discount_amount)}</span>
+                </div>
+              ) : null}
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-slate-900">
+                <span>Total (Cash on Delivery)</span>
+                <span className="text-base text-[#FF6B1A] font-mono tabular-nums">
+                  {formatPrice(selectedOrder.total_amount)}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-[11px] text-slate-500">
+                <div>
+                  রেস্তোরাঁ কমিশন:{' '}
+                  <strong className="font-mono text-slate-800">
+                    {formatPrice(
+                      selectedOrder.commission_amount ?? Math.round(selectedOrder.subtotal * 0.12)
+                    )}
+                  </strong>
+                </div>
+                <div className="text-right">
+                  রাইডার পেমেন্ট:{' '}
+                  <strong className="font-mono text-emerald-700">
+                    {formatPrice(selectedOrder.rider_payment ?? 35)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center justify-between pt-2">
+              {selectedOrder.status !== 'cancelled' ? (
+                <button
+                  onClick={() => handleUpdateStatus(selectedOrder.id, 'cancelled')}
+                  className="px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>Cancel Order</span>
+                </button>
+              ) : (
+                <span className="text-xs text-red-600 font-semibold">Order is cancelled</span>
+              )}
+
+              <button
+                onClick={() => setSelectedOrder(null)}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
