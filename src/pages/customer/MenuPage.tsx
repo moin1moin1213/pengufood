@@ -1,44 +1,51 @@
 import {
-  ChevronDown,
-  Clock,
-  Filter,
+  ArrowLeft,
+  Flame,
+  Grid,
   Heart,
-  MapPin,
+  Layers,
   MessageCircle,
   Phone,
-  Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
-  Sparkles,
-  Star,
   Store as StoreIcon,
-  Tag,
   Utensils,
+  Wallet,
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FoodCard } from '../../components/customer/FoodCard';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { Store, subscribeToStore } from '../../services/store';
+import {
+  filterFoodsBySmartSearch,
+  parsePriceSearchQuery,
+  Store,
+  subscribeToStore,
+} from '../../services/store';
 import { Category, Food, Restaurant } from '../../types';
 
 interface MenuPageProps {
   onSelectFood: (food: Food) => void;
+  navigate?: (route: string) => void;
   initialRestaurantId?: string;
   initialCategoryId?: string;
   initialSearch?: string;
   onFilterRestaurant?: (restId: string) => void;
 }
 
+const QUICK_BUDGETS = [100, 150, 200, 250, 300];
+
 export const MenuPage: React.FC<MenuPageProps> = ({
   onSelectFood,
+  navigate,
   initialRestaurantId,
   initialCategoryId,
   initialSearch,
+  onFilterRestaurant,
 }) => {
-  const { lang, t } = useLanguage();
+  const { lang, t, formatPrice } = useLanguage();
   const { isFavorite, favoriteCount } = useFavorites();
   const [search, setSearch] = useState(initialSearch || '');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
@@ -48,11 +55,12 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     initialRestaurantId || 'all'
   );
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [showPopularOnly, setShowPopularOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'popular' | 'price-asc' | 'price-desc'>('popular');
+  const [displayMode, setDisplayMode] = useState<'grid' | 'grouped'>('grid');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [, setTick] = useState(0);
 
-  // Live real-time store listener: any dish/restaurant added in Admin immediately appears here!
   useEffect(() => {
     const unsub = subscribeToStore(() => {
       setTick((prev) => prev + 1);
@@ -60,7 +68,6 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     return () => unsub();
   }, []);
 
-  // Sync props when URL parameters change
   useEffect(() => {
     if (initialRestaurantId) {
       setSelectedRestaurantId(initialRestaurantId);
@@ -79,6 +86,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     }
   }, [initialSearch]);
 
+  const siteSettings = Store.getSiteSettings();
   const categories = Store.getCategories().filter((c) => c.is_active);
   const restaurants = Store.getRestaurants().filter((r) => r.is_active);
   const allFoods = Store.getFoods().filter((f) => f.is_available);
@@ -105,30 +113,38 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     return categories.find((c) => c.id === selectedCategoryId) || null;
   }, [categories, selectedCategoryId]);
 
-  // Comprehensive multi-factor filtering: by name, category, description, tags, restaurant
+  const searchedPrice = useMemo(() => parsePriceSearchQuery(search), [search]);
+
+  // Comprehensive multi-factor filtering: by price budget (±50-100৳), name, category, restaurant, favorites, popular
   const filteredFoods = useMemo(() => {
     const query = search.trim().toLowerCase();
+    const baseFiltered = allFoods.filter((food) => {
+      const matchesCategory =
+        selectedCategoryId === 'all' || food.category_id === selectedCategoryId;
+      const matchesRestaurant =
+        selectedRestaurantId === 'all' || food.restaurant_id === selectedRestaurantId;
+      const matchesFavorites = !showFavoritesOnly || isFavorite(food.id);
+      const matchesPopular = !showPopularOnly || Boolean(food.is_popular);
+      return matchesCategory && matchesRestaurant && matchesFavorites && matchesPopular;
+    });
 
-    return allFoods
+    if (!query) {
+      return [...baseFiltered].sort((a, b) => {
+        if (sortBy === 'price-asc') return a.price - b.price;
+        if (sortBy === 'price-desc') return b.price - a.price;
+        return (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
+      });
+    }
+
+    if (searchedPrice !== null) {
+      const priceMatches = filterFoodsBySmartSearch(baseFiltered, query, lang);
+      if (sortBy === 'price-asc') return [...priceMatches].sort((a, b) => a.price - b.price);
+      if (sortBy === 'price-desc') return [...priceMatches].sort((a, b) => b.price - a.price);
+      return priceMatches;
+    }
+
+    return baseFiltered
       .filter((food) => {
-        // 1. Category filter
-        const matchesCategory =
-          selectedCategoryId === 'all' || food.category_id === selectedCategoryId;
-
-        // 2. Restaurant filter
-        const matchesRestaurant =
-          selectedRestaurantId === 'all' || food.restaurant_id === selectedRestaurantId;
-
-        // 3. Favorites filter
-        const matchesFavorites = !showFavoritesOnly || isFavorite(food.id);
-
-        if (!matchesCategory || !matchesRestaurant || !matchesFavorites) {
-          return false;
-        }
-
-        // 4. Search query (matches food name, category name, description, tags, or restaurant)
-        if (!query) return true;
-
         const nameEn = (food.name || '').toLowerCase();
         const nameBn = (food.name_bn || '').toLowerCase();
         if (nameEn.includes(query) || nameBn.includes(query)) return true;
@@ -137,7 +153,6 @@ export const MenuPage: React.FC<MenuPageProps> = ({
         const descBn = (food.description_bn || '').toLowerCase();
         if (descEn.includes(query) || descBn.includes(query)) return true;
 
-        // Check category name in both languages
         const cat = categoryMap.get(food.category_id);
         if (cat) {
           const catNameEn = (cat.name || '').toLowerCase();
@@ -145,12 +160,10 @@ export const MenuPage: React.FC<MenuPageProps> = ({
           if (catNameEn.includes(query) || catNameBn.includes(query)) return true;
         }
 
-        // Check tags
         if (food.tags && food.tags.some((tag) => tag.toLowerCase().includes(query))) {
           return true;
         }
 
-        // Check restaurant name
         const rest = restaurantMap.get(food.restaurant_id);
         if (rest) {
           const restNameEn = (rest.name || '').toLowerCase();
@@ -170,447 +183,500 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     selectedCategoryId,
     selectedRestaurantId,
     showFavoritesOnly,
+    showPopularOnly,
     isFavorite,
     search,
+    searchedPrice,
     sortBy,
     categoryMap,
     restaurantMap,
+    lang,
   ]);
+
+  // Grouped foods by category when displayMode === 'grouped'
+  const groupedSections = useMemo(() => {
+    const groups: { category: Category; items: Food[] }[] = [];
+    categories.forEach((cat) => {
+      const items = filteredFoods.filter((f) => f.category_id === cat.id);
+      if (items.length > 0) {
+        groups.push({ category: cat, items });
+      }
+    });
+    return groups;
+  }, [categories, filteredFoods]);
 
   const hasActiveFilters =
     search.trim() !== '' ||
     selectedCategoryId !== 'all' ||
     selectedRestaurantId !== 'all' ||
-    showFavoritesOnly;
+    showFavoritesOnly ||
+    showPopularOnly;
 
   const handleClearAllFilters = () => {
     setSearch('');
     setSelectedCategoryId('all');
     setSelectedRestaurantId('all');
     setShowFavoritesOnly(false);
+    setShowPopularOnly(false);
   };
 
+  const hotlineNumber =
+    siteSettings.hotline_number || siteSettings.contact_number || '01813097020';
+  const whatsappNumber = (siteSettings.whatsapp_number || '01813097020').replace(
+    /[^0-9]/g,
+    ''
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-20 md:pb-12 pt-6">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* Header with Search & Category Bar */}
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-          {/* Header Title Row */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-[#FF6B1A] uppercase tracking-wider">
-                  {lang === 'bn' ? 'মঠবাড়িয়া ডেলিভারি মেন্যু' : 'Mathbaria Food Catalog'}
-                </span>
-                <span className="text-slate-300">·</span>
-                <span className="text-xs font-semibold text-slate-500">
-                  {filteredFoods.length} {lang === 'bn' ? 'টি খাবার পাওয়া গেছে' : 'dishes available'}
-                </span>
+    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-14 pt-4 sm:pt-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
+        {/* Top Header Card */}
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+          {/* Title & Back Row */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {navigate && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-orange-50 border border-slate-200/90 hover:border-[#FF6B1A] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
+                  aria-label={lang === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-extrabold text-[#FF6B1A] uppercase tracking-wider">
+                    {lang === 'bn' ? 'মঠবাড়িয়া ফুড মেন্যু' : 'Mathbaria Food Menu'}
+                  </span>
+                  <span className="text-slate-300">•</span>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    {lang === 'bn'
+                      ? `${filteredFoods.length} টি খাবার পাওয়া গেছে`
+                      : `${filteredFoods.length} items available`}
+                  </span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124] tracking-tight truncate">
+                  {selectedCategory
+                    ? lang === 'bn'
+                      ? selectedCategory.name_bn
+                      : selectedCategory.name
+                    : selectedRestaurant
+                    ? lang === 'bn'
+                      ? selectedRestaurant.name_bn
+                      : selectedRestaurant.name
+                    : t('menu.title')}
+                </h1>
               </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124] tracking-tight mt-0.5">
-                {t('menu.title')}
-              </h1>
             </div>
 
-            {/* Quick Reset Button if filters active */}
             {hasActiveFilters && (
               <button
                 type="button"
                 onClick={handleClearAllFilters}
-                className="self-start sm:self-auto px-3 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="shrink-0 px-3 py-2 rounded-xl border border-orange-200 bg-orange-50/70 hover:bg-orange-100 text-[#FF6B1A] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                <RotateCcw className="w-3.5 h-3.5" />
                 <span>{t('menu.reset_all')}</span>
               </button>
             )}
           </div>
 
-          {/* Search Bar with Integrated Category Dropdown */}
-          <div className="flex flex-col sm:flex-row items-stretch gap-2 bg-slate-50 p-1.5 rounded-xl border border-slate-200 focus-within:bg-white focus-within:border-[#FF6B1A] focus-within:ring-2 focus-within:ring-[#FF6B1A]/20 transition-all">
-            {/* Category Dropdown */}
-            <div className="relative shrink-0 sm:w-60">
-              <div className="relative flex items-center">
-                <Utensils className="absolute left-3 w-4 h-4 text-[#FF6B1A] pointer-events-none" />
-                <select
-                  aria-label="Filter food by category"
-                  value={selectedCategoryId}
-                  onChange={(e) => {
-                    setSelectedCategoryId(e.target.value);
-                    if (e.target.value !== 'all') {
-                      setShowFavoritesOnly(false);
-                    }
-                  }}
-                  className="w-full appearance-none pl-9 pr-8 py-2.5 bg-white sm:bg-transparent rounded-lg text-xs sm:text-sm font-semibold text-slate-800 border border-slate-200 sm:border-0 focus:outline-hidden cursor-pointer"
-                >
-                  <option value="all">
-                    {lang === 'bn' ? '🍽️ সকল ক্যাটাগরি' : '🍽️ All Categories'}
-                  </option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.icon} {lang === 'bn' ? c.name_bn : c.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="absolute right-3 w-4 h-4 text-slate-400 pointer-events-none" />
-              </div>
-            </div>
-
-            {/* Desktop Vertical Separator */}
-            <div className="hidden sm:block w-px self-stretch bg-slate-200 my-1" />
-
-            {/* Main Text Search Input */}
-            <div className="relative flex-1 flex items-center">
-              <Search className="absolute left-3 w-4 h-4 text-slate-400 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    setSearch('');
-                  }
+          {/* Search Input Box (Name, Restaurant, or Price Budget e.g. 200) */}
+          <div className="relative flex items-center bg-slate-50 rounded-xl border border-slate-200/90 focus-within:bg-white focus-within:border-[#FF6B1A] focus-within:ring-2 focus-within:ring-[#FF6B1A]/15 transition-all">
+            <Search className="absolute left-3.5 w-4 h-4 sm:w-5 sm:h-5 text-[#FF6B1A] pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSearch('');
+              }}
+              placeholder={
+                lang === 'bn'
+                  ? 'খাবারের নাম, রেস্তোরাঁ বা দাম (যেমন: ২০০) লিখে খুঁজুন...'
+                  : 'Search by dish name, restaurant, or price (e.g. 200)...'
+              }
+              className="w-full pl-10 pr-20 py-3 bg-transparent rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden font-medium"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  searchInputRef.current?.focus();
                 }}
-                placeholder={t('menu.search_placeholder')}
-                className="w-full pl-9 pr-20 py-2.5 bg-white sm:bg-transparent rounded-lg text-xs sm:text-sm text-slate-800 placeholder-slate-400 border border-slate-200 sm:border-0 focus:outline-hidden"
-              />
-
-              {/* Clear (X) Button */}
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch('');
-                    searchInputRef.current?.focus();
-                  }}
-                  className="absolute right-12 p-1 text-slate-400 hover:text-slate-600 rounded-md transition-colors cursor-pointer"
-                  title="Clear search text"
-                  aria-label="Clear search"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-
-              {/* Items Count Pill */}
-              <div className="absolute right-2 px-2 py-0.5 rounded-md bg-slate-200/80 text-[11px] font-mono font-semibold text-slate-700 pointer-events-none">
-                {filteredFoods.length}
-              </div>
+                className="absolute right-12 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg transition-colors cursor-pointer"
+                aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+            <div className="absolute right-2.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-extrabold text-slate-700 pointer-events-none shadow-2xs">
+              {filteredFoods.length}
             </div>
           </div>
 
-          {/* Quick Category Suggestion Badges */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar pt-1 text-xs">
-            <span className="text-slate-400 shrink-0 font-medium">
-              {t('menu.quick_suggestions')}
+          {/* Quick Budget Search Chips + Quick Filter Toggles */}
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 shrink-0 pr-1">
+              <Wallet className="w-3.5 h-3.5 text-[#FF6B1A]" />
+              <span>{lang === 'bn' ? 'বাজেট:' : 'Budget:'}</span>
             </span>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategoryId('all');
-                setShowFavoritesOnly(false);
-              }}
-              className={`px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                selectedCategoryId === 'all' && !showFavoritesOnly
-                  ? 'bg-[#202124] text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {lang === 'bn' ? 'সব খাবার' : 'All Items'}
-            </button>
-
-            {categories.map((c) => {
-              const isSelected = selectedCategoryId === c.id && !showFavoritesOnly;
-              const catName = lang === 'bn' ? c.name_bn : c.name;
+            {QUICK_BUDGETS.map((budget) => {
+              const isBudgetActive = searchedPrice === budget;
               return (
                 <button
-                  key={c.id}
+                  key={budget}
                   type="button"
-                  onClick={() => {
-                    setSelectedCategoryId(isSelected ? 'all' : c.id);
-                    setShowFavoritesOnly(false);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap transition-colors flex items-center gap-1 cursor-pointer ${
-                    isSelected
-                      ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  onClick={() => setSearch(isBudgetActive ? '' : String(budget))}
+                  className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                    isBudgetActive
+                      ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-[#FF6B1A] hover:text-[#FF6B1A]'
                   }`}
                 >
-                  <span>{c.icon}</span>
-                  <span>{catName}</span>
+                  {formatPrice(budget)}
                 </button>
               );
             })}
+
+            <div className="h-4 w-px bg-slate-200 shrink-0 mx-1" />
+
+            {/* Popular Toggle Chip */}
+            <button
+              type="button"
+              onClick={() => setShowPopularOnly(!showPopularOnly)}
+              className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                showPopularOnly
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                  : 'bg-amber-50/70 text-amber-800 border-amber-200/80 hover:bg-amber-100'
+              }`}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'জনপ্রিয়' : 'Popular'}</span>
+            </button>
+
+            {/* Favorites Toggle Chip */}
+            <button
+              type="button"
+              onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+              className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                showFavoritesOnly
+                  ? 'bg-rose-500 text-white border-rose-500 shadow-2xs'
+                  : 'bg-rose-50/70 text-rose-700 border-rose-200/80 hover:bg-rose-100'
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 ${
+                  showFavoritesOnly ? 'fill-white' : 'fill-rose-500 text-rose-500'
+                }`}
+              />
+              <span>{t('favorites.filter_chip')}</span>
+              <span className="text-[10px] opacity-90">({favoriteCount})</span>
+            </button>
           </div>
 
-          {/* Active Filter Chips Row (if any filter is applied) */}
-          {hasActiveFilters && (
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
-              <span className="text-slate-500 font-medium">{t('menu.active_filters')}</span>
-
-              {search.trim() && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 text-[#FF6B1A] border border-orange-200/80 font-medium">
-                  <Search className="w-3 h-3" />
-                  <span>&ldquo;{search.trim()}&rdquo;</span>
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    className="hover:text-red-600 ml-0.5 cursor-pointer"
-                    aria-label="Remove search filter"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
-
-              {selectedCategory && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 font-medium">
-                  <span>{selectedCategory.icon}</span>
-                  <span>{lang === 'bn' ? selectedCategory.name_bn : selectedCategory.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategoryId('all')}
-                    className="hover:text-red-600 ml-0.5 cursor-pointer"
-                    aria-label="Remove category filter"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
-
-              {selectedRestaurant && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-medium">
-                  <StoreIcon className="w-3 h-3 text-blue-600" />
-                  <span>
-                    {lang === 'bn' ? selectedRestaurant.name_bn : selectedRestaurant.name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRestaurantId('all')}
-                    className="hover:text-red-600 ml-0.5 cursor-pointer"
-                    aria-label="Remove restaurant filter"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
-
-              {showFavoritesOnly && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-medium">
-                  <Heart className="w-3 h-3 fill-rose-500" />
-                  <span>{t('favorites.filter_chip')}</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowFavoritesOnly(false)}
-                    className="hover:text-red-600 ml-0.5 cursor-pointer"
-                    aria-label="Remove favorites filter"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              )}
+          {/* Smart Price Search Banner when user searches by price */}
+          {searchedPrice !== null && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-orange-50/90 border border-orange-200/80 flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-800">
+                {lang === 'bn'
+                  ? `💰 ${formatPrice(searchedPrice)} বাজেটে (${formatPrice(
+                      Math.max(0, searchedPrice - 50)
+                    )} – ${formatPrice(searchedPrice + 50)} এর মধ্যে) মোট ${
+                      filteredFoods.length
+                    } টি খাবার পাওয়া গেছে`
+                  : `💰 Showing ${filteredFoods.length} dishes around ${formatPrice(
+                      searchedPrice
+                    )} (${formatPrice(Math.max(0, searchedPrice - 50))} – ${formatPrice(
+                      searchedPrice + 50
+                    )})`}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="text-xs font-bold text-[#FF6B1A] hover:underline shrink-0 cursor-pointer"
+              >
+                {lang === 'bn' ? 'মুছুন' : 'Clear'}
+              </button>
             </div>
           )}
         </div>
 
-        {/* Selected Restaurant Spotlight Banner (If filtered to a single restaurant) */}
-        {selectedRestaurant && (
-          <div className="bg-white p-5 rounded-2xl border border-orange-200 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <img
-                src={selectedRestaurant.image_url}
-                alt={selectedRestaurant.name}
-                className="w-16 h-16 rounded-xl object-cover bg-slate-100 shrink-0"
-              />
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-[#FF6B1A] uppercase">
-                    {lang === 'bn' ? 'নির্বাচিত রেস্তোরাঁ' : 'Selected Restaurant'}
-                  </span>
-                  <span className="text-slate-300">·</span>
-                  <div className="flex items-center gap-1 text-xs font-bold text-slate-800">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span>{selectedRestaurant.rating}</span>
-                  </div>
-                </div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  {lang === 'bn' ? selectedRestaurant.name_bn : selectedRestaurant.name}
-                </h2>
-                <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                  <span>
-                    {lang === 'bn' ? selectedRestaurant.address_bn : selectedRestaurant.address}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setSelectedRestaurantId('all')}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-semibold flex items-center gap-1.5 transition-colors self-end sm:self-auto"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'সকল রেস্তোরাঁ দেখুন' : 'Show All Restaurants'}</span>
-            </button>
-          </div>
-        )}
-
-        {/* Filter Controls Row */}
-        <div className="bg-white p-4 rounded-xl border border-slate-200/90 shadow-2xs space-y-4">
-          {/* Restaurant Selector Tabs */}
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
-              <StoreIcon className="w-3.5 h-3.5 text-[#FF6B1A]" />
-              <span>রেস্তোরাঁ ফিল্টার / Filter by Restaurant:</span>
-            </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-              <button
-                onClick={() => setSelectedRestaurantId('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                  selectedRestaurantId === 'all'
-                    ? 'bg-[#202124] text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {lang === 'bn' ? 'সকল রেস্তোরাঁ' : 'All Restaurants'} ({allFoods.length})
-              </button>
-
-              {restaurants.map((r) => {
-                const count = allFoods.filter((f) => f.restaurant_id === r.id).length;
-                const isSelected = selectedRestaurantId === r.id;
-                const rName = lang === 'bn' ? r.name_bn : r.name;
-                return (
-                  <button
-                    key={r.id}
-                    onClick={() => setSelectedRestaurantId(r.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-                      isSelected
-                        ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    <span>{rName}</span>
-                    <span className="font-mono text-[10px] opacity-80">({count})</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Category Tabs */}
-          <div className="pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
-              <Utensils className="w-3.5 h-3.5 text-slate-400" />
-              <span>ক্যাটাগরি / Food Category:</span>
-            </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              <button
-                onClick={() => {
-                  setSelectedCategoryId('all');
-                  setShowFavoritesOnly(false);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  selectedCategoryId === 'all' && !showFavoritesOnly
-                    ? 'bg-[#FF6B1A] text-white shadow-2xs font-bold'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {t('menu.all_categories')}
-              </button>
-
-              {/* Quick Favorites Filter Chip */}
-              <button
-                onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
-                  showFavoritesOnly
-                    ? 'bg-rose-500 text-white shadow-2xs font-bold'
-                    : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/70'
-                }`}
-                title="Filter by favorite dishes"
-              >
-                <Heart className={`w-3.5 h-3.5 ${showFavoritesOnly ? 'fill-white' : 'fill-rose-500 text-rose-500'}`} />
-                <span>{t('favorites.filter_chip')}</span>
-                <span className="font-mono text-[10px] opacity-90">({favoriteCount})</span>
-              </button>
-
-              {categories.map((c) => {
-                const isSelected = selectedCategoryId === c.id && !showFavoritesOnly;
-                const name = lang === 'bn' ? c.name_bn : c.name;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => {
-                      setSelectedCategoryId(c.id);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#FF6B1A] text-white shadow-2xs font-bold'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    <span>{c.icon}</span>
-                    <span>{name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Sort Selection */}
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-            <div className="text-slate-500 font-medium">
-              দেখাচ্ছে {filteredFoods.length} টি পদ
-              {showFavoritesOnly && (
-                <span className="ml-1 text-rose-600 font-bold">
-                  (পছন্দের তালিকা ফিল্টার সক্রিয়)
-                </span>
+        {/* Category Strip with Icons & Item Counts */}
+        {categories.length > 0 && (
+          <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+                <Utensils className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                <span>{lang === 'bn' ? 'ক্যাটাগরি অনুযায়ী দেখুন' : 'Filter by Category'}</span>
+              </span>
+              {navigate && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/categories')}
+                  className="text-[11px] font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                >
+                  {lang === 'bn' ? 'সকল ক্যাটাগরি পেজ >' : 'All Categories Page >'}
+                </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-              <span className="font-medium text-slate-600">সাজান / Sort:</span>
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryId('all')}
+                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                  selectedCategoryId === 'all'
+                    ? 'bg-[#202124] text-white border-[#202124] shadow-2xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-[#FF6B1A]'
+                }`}
+              >
+                <span>🍽️</span>
+                <span>{lang === 'bn' ? 'সব খাবার' : 'All Items'}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                    selectedCategoryId === 'all'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {allFoods.length}
+                </span>
+              </button>
+
+              {categories.map((c) => {
+                const isSelected = selectedCategoryId === c.id;
+                const catName = lang === 'bn' ? c.name_bn : c.name;
+                const count = allFoods.filter((f) => f.category_id === c.id).length;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedCategoryId(isSelected ? 'all' : c.id)}
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-[#FF6B1A]'
+                    }`}
+                  >
+                    <span>{c.icon || '🍽️'}</span>
+                    <span>{catName}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200/80 text-slate-600'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Restaurant Filter Bar (Only shown if there are active restaurants) */}
+        {restaurants.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <button
+              type="button"
+              onClick={() => setSelectedRestaurantId('all')}
+              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                selectedRestaurantId === 'all'
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                  : 'bg-white text-slate-700 border-slate-200/90 hover:border-[#FF6B1A]'
+              }`}
+            >
+              <StoreIcon className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'সকল রেস্তোরাঁ' : 'All Restaurants'}</span>
+            </button>
+
+            {restaurants.map((rest) => {
+              const isSelected = selectedRestaurantId === rest.id;
+              const restName = lang === 'bn' ? rest.name_bn : rest.name;
+              return (
+                <button
+                  key={rest.id}
+                  type="button"
+                  onClick={() => setSelectedRestaurantId(isSelected ? 'all' : rest.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-200/90 hover:border-[#FF6B1A]'
+                  }`}
+                >
+                  {rest.image_url ? (
+                    <img
+                      src={rest.image_url}
+                      alt={restName}
+                      referrerPolicy="no-referrer"
+                      className="w-4 h-4 rounded-full object-cover"
+                    />
+                  ) : (
+                    <StoreIcon className="w-3.5 h-3.5" />
+                  )}
+                  <span>{restName}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Toolbar: Count, View Mode Toggle & Sort */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-xl border border-slate-200/90 shadow-2xs text-xs">
+          <div className="font-bold text-slate-600 flex items-center gap-1.5 flex-wrap">
+            <span>
+              {lang === 'bn'
+                ? `মোট ${filteredFoods.length} টি পদ দেখানো হচ্ছে`
+                : `Showing ${filteredFoods.length} dishes`}
+            </span>
+            {showFavoritesOnly && (
+              <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-600 font-bold border border-rose-200/70">
+                {lang === 'bn' ? 'পছন্দের তালিকা' : 'Favorites'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 ml-auto">
+            {/* View Mode Toggle when showing all categories */}
+            {selectedCategoryId === 'all' && groupedSections.length > 1 && (
+              <div className="hidden sm:flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setDisplayMode('grid')}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                    displayMode === 'grid'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Grid className="w-3 h-3" />
+                  <span>{lang === 'bn' ? 'গ্রিড' : 'Grid'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDisplayMode('grouped')}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                    displayMode === 'grouped'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  <span>{lang === 'bn' ? 'ক্যাটাগরি ভাগ' : 'Grouped'}</span>
+                </button>
+              </div>
+            )}
+
+            {/* Sort Dropdown */}
+            <div className="flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF6B1A]" />
+              <span className="font-bold text-slate-600">
+                {lang === 'bn' ? 'সাজান:' : 'Sort:'}
+              </span>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 text-xs text-slate-800 font-medium focus:outline-hidden"
+                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-800 font-bold focus:outline-hidden focus:border-[#FF6B1A] cursor-pointer"
               >
-                <option value="popular">{lang === 'bn' ? 'জনপ্রিয়তা' : 'Most Popular'}</option>
-                <option value="price-asc">{lang === 'bn' ? 'কম মূল্য আগে' : 'Price: Low to High'}</option>
-                <option value="price-desc">{lang === 'bn' ? 'বেশি মূল্য আগে' : 'Price: High to Low'}</option>
+                <option value="popular">
+                  {lang === 'bn' ? 'জনপ্রিয়তা' : 'Most Popular'}
+                </option>
+                <option value="price-asc">
+                  {lang === 'bn' ? 'কম দাম আগে' : 'Price: Low to High'}
+                </option>
+                <option value="price-desc">
+                  {lang === 'bn' ? 'বেশি দাম আগে' : 'Price: High to Low'}
+                </option>
               </select>
             </div>
           </div>
         </div>
 
-        {/* Food Grid */}
+        {/* Food Items Listing */}
         {filteredFoods.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {filteredFoods.map((food) => (
-              <FoodCard
-                key={food.id}
-                food={food}
-                onSelect={onSelectFood}
-                onSelectRestaurant={(restId) => setSelectedRestaurantId(restId)}
-              />
-            ))}
-          </div>
+          displayMode === 'grouped' && selectedCategoryId === 'all' && groupedSections.length > 0 ? (
+            <div className="space-y-6">
+              {groupedSections.map(({ category, items }) => (
+                <section key={category.id} className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
+                    <h2 className="text-base sm:text-lg font-extrabold text-[#202124] flex items-center gap-2">
+                      <span>{category.icon || '🍽️'}</span>
+                      <span>{lang === 'bn' ? category.name_bn : category.name}</span>
+                      <span className="text-xs font-bold text-slate-400">
+                        ({items.length})
+                      </span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategoryId(category.id);
+                        setDisplayMode('grid');
+                      }}
+                      className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'শুধু এই ক্যাটাগরি >' : 'Only this category >'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-5">
+                    {items.map((food) => (
+                      <FoodCard
+                        key={food.id}
+                        food={food}
+                        onSelect={onSelectFood}
+                        onSelectRestaurant={(restId) =>
+                          onFilterRestaurant
+                            ? onFilterRestaurant(restId)
+                            : setSelectedRestaurantId(restId)
+                        }
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-5">
+              {filteredFoods.map((food) => (
+                <FoodCard
+                  key={food.id}
+                  food={food}
+                  onSelect={onSelectFood}
+                  onSelectRestaurant={(restId) =>
+                    onFilterRestaurant
+                      ? onFilterRestaurant(restId)
+                      : setSelectedRestaurantId(restId)
+                  }
+                />
+              ))}
+            </div>
+          )
         ) : (
-          <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center">
+          <div className="bg-white p-10 sm:p-12 rounded-2xl border border-slate-200 text-center">
             {showFavoritesOnly ? (
-              <>
-                <Heart className="w-12 h-12 text-rose-400 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-700">{t('favorites.empty_title')}</h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+              <div className="max-w-md mx-auto space-y-3">
+                <Heart className="w-12 h-12 text-rose-400 mx-auto" />
+                <h3 className="text-base font-bold text-slate-800">
+                  {t('favorites.empty_title')}
+                </h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
                   {t('favorites.empty_desc')}
                 </p>
                 <button
+                  type="button"
                   onClick={() => setShowFavoritesOnly(false)}
-                  className="mt-4 px-4 py-2 bg-[#FF6B1A] text-white text-xs font-semibold rounded-lg hover:bg-[#E85B0D] transition-colors cursor-pointer"
+                  className="mt-2 px-4 py-2 bg-[#FF6B1A] text-white text-xs font-bold rounded-xl hover:bg-[#E85B0D] transition-colors cursor-pointer"
                 >
-                  সকল খাবার দেখুন / Show All Foods
+                  {lang === 'bn' ? 'সকল খাবার দেখুন' : 'Show All Foods'}
                 </button>
-              </>
+              </div>
             ) : allFoods.length === 0 ? (
               <div className="max-w-md mx-auto space-y-4">
                 <div className="w-16 h-16 rounded-3xl bg-orange-50 border border-orange-100 flex items-center justify-center mx-auto text-[#FF6B1A] shadow-xs">
@@ -630,24 +696,29 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                   </p>
                 </div>
 
-                {/* Contact CTA */}
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                   <a
-                    href="https://wa.me/8801813097020?text=Hi%20PenguFood%20Mathbaria,%20I%20want%20to%20order%20food"
+                    href={`https://wa.me/88${whatsappNumber}?text=Hi%20PenguFood%20Mathbaria,%20I%20want%20to%20order%20food`}
                     target="_blank"
                     rel="noreferrer"
                     className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>হোয়াটসঅ্যাপ: 01813097020</span>
+                    <span>
+                      {lang === 'bn'
+                        ? `হোয়াটসঅ্যাপ: ${hotlineNumber}`
+                        : `WhatsApp: ${hotlineNumber}`}
+                    </span>
                   </a>
 
                   <a
-                    href="tel:01813097020"
+                    href={`tel:${hotlineNumber}`}
                     className="px-4 py-2.5 bg-[#202124] hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                   >
                     <Phone className="w-4 h-4" />
-                    <span>কল: 01813097020</span>
+                    <span>
+                      {lang === 'bn' ? `কল: ${hotlineNumber}` : `Call: ${hotlineNumber}`}
+                    </span>
                   </a>
                 </div>
               </div>
@@ -664,13 +735,9 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                     : t('menu.no_items')}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                  {search.trim() || selectedCategoryId !== 'all'
-                    ? lang === 'bn'
-                      ? 'বানান সঠিক আছে কিনা দেখুন অথবা ক্যাটাগরি ও রেস্তোরাঁ ফিল্টার পরিবর্তন করে চেষ্টা করুন।'
-                      : 'Please check your spelling, try another category or restaurant, or clear your filters.'
-                    : lang === 'bn'
-                    ? 'অন্য কোনো খাবার সার্চ করুন অথবা রেস্তোরাঁ ও ক্যাটাগরি ফিল্টার পরিবর্তন করুন।'
-                    : 'Try searching for other dishes or change the selected filters.'}
+                  {lang === 'bn'
+                    ? 'অন্য কোনো নাম বা বাজেট লিখে খুঁজুন অথবা সব ফিল্টার মুছে পুনরায় চেষ্টা করুন।'
+                    : 'Try searching with a different keyword or budget, or reset your active filters.'}
                 </p>
 
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -678,7 +745,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setSearch('')}
-                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>{t('menu.clear_search')}</span>
@@ -687,7 +754,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                   <button
                     type="button"
                     onClick={handleClearAllFilters}
-                    className="px-4 py-2 bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+                    className="px-4 py-2 bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>{t('menu.reset_all')}</span>

@@ -14,7 +14,7 @@ interface LanguageContextType {
 const translations: Record<string, { bn: string; en: string }> = {
   // Brand & Nav
   'brand.name': { bn: 'পেঙ্গুফুড', en: 'PenguFood' },
-  'brand.tagline': { bn: 'মঠবাড়িয়ার নির্ভরযোগ্য খাবার ডেলিভারি', en: 'Reliable Food Delivery in Mathbaria' },
+  'brand.tagline': { bn: 'দ্রুত ও নির্ভরযোগ্য ফুড ডেলিভারি', en: 'Fast & Reliable Food Delivery' },
   'nav.home': { bn: 'হোম', en: 'Home' },
   'nav.menu': { bn: 'মেন্যু', en: 'Menu' },
   'nav.cart': { bn: 'কার্ট', en: 'Cart' },
@@ -23,15 +23,15 @@ const translations: Record<string, { bn: string; en: string }> = {
   'nav.admin': { bn: 'অ্যাডমিন প্যানেল', en: 'Admin Panel' },
   'nav.login': { bn: 'লগইন', en: 'Login' },
   'nav.logout': { bn: 'লগআউট', en: 'Logout' },
-  'location.label': { bn: 'মঠবাড়িয়া, বাংলাদেশ', en: 'Mathbaria, Bangladesh' },
+  'location.label': { bn: 'লোকেশন পরিবর্তন করুন', en: 'Select Location' },
 
   // Home
   'home.search_placeholder': { bn: 'পছন্দের খাবার বা রেস্তোরাঁ খুঁজুন...', en: 'Search for food or restaurant...' },
   'home.categories_title': { bn: 'খাবারের ক্যাটাগরি', en: 'Food Categories' },
   'home.categories_subtitle': { bn: 'আপনার স্বাদের সেরা খাবার বেছে নিন', en: 'Choose the best food for your taste' },
-  'home.featured_restaurants': { bn: 'জনপ্রিয় রেস্তোরাঁ', en: 'Featured Restaurants' },
-  'home.featured_subtitle': { bn: 'মঠবাড়িয়ার শীর্ষস্থানীয় রেস্তোরাঁ ও ক্যাফে', en: 'Top restaurants & cafes in Mathbaria' },
-  'home.popular_foods': { bn: 'সবচেয়ে জনপ্রিয় খাবার', en: 'Most Popular Foods' },
+  'home.featured_restaurants': { bn: 'রেস্টুরেন্ট সমূহ', en: 'All Restaurants' },
+  'home.featured_subtitle': { bn: 'আপনার এলাকার সকল রেস্তোরাঁ ও ক্যাফে — ক্লিক করে রেস্তোরাঁর ভেতরে প্রবেশ করুন', en: 'All restaurants & cafes in your area — tap any store to explore' },
+  'home.popular_foods': { bn: 'জনপ্রিয় আইটেম', en: 'Popular Items' },
   'home.recommended_foods': { bn: 'বিশেষ সুপারিশকৃত খাবার', en: 'Recommended For You' },
   'home.view_all': { bn: 'সবগুলো দেখুন', en: 'View All' },
   'home.fast_delivery_banner': { bn: 'গরম গরম খাবার সরাসরি আপনার দরজায়', en: 'Hot and fresh food delivered right to your doorstep' },
@@ -39,7 +39,7 @@ const translations: Record<string, { bn: string; en: string }> = {
 
   // Menu
   'menu.title': { bn: 'আমাদের সম্পূর্ণ ফুড মেন্যু', en: 'Our Complete Food Menu' },
-  'menu.subtitle': { bn: 'মঠবাড়িয়ার রেস্তোরাঁ ও মজাদার খাবারের সম্পূর্ণ তালিকা', en: 'Complete catalog of top restaurants & dishes in Mathbaria' },
+  'menu.subtitle': { bn: 'জনপ্রিয় রেস্তোরাঁ ও মজাদার খাবারের সম্পূর্ণ তালিকা', en: 'Complete catalog of top restaurants & dishes' },
   'menu.all_categories': { bn: 'সকল খাবার', en: 'All Items' },
   'menu.filter_search': { bn: 'খাবারের নাম বা ক্যাটাগরি দিয়ে খুঁজুন', en: 'Search food by name or category' },
   'menu.search_placeholder': { bn: 'খাবারের নাম বা ক্যাটাগরি খুঁজুন (যেমন: কাচ্চি, বিরিয়ানি, মিষ্টি, কাবাব)...', en: 'Search food or category (e.g. Kacchi, Biryani, Sweets, Kabab)...' },
@@ -92,10 +92,10 @@ const translations: Record<string, { bn: string; en: string }> = {
   'checkout.title': { bn: 'অর্ডার সম্পন্ন করুন', en: 'Complete Order' },
   'checkout.customer_info': { bn: 'গ্রাহকের তথ্য ও ঠিকানা', en: 'Customer & Delivery Info' },
   'checkout.name': { bn: 'আপনার পূর্ণ নাম', en: 'Full Name' },
-  'checkout.name_placeholder': { bn: 'যেমন: মঈন ফরাজী', en: 'e.g. Moin Farazi' },
+  'checkout.name_placeholder': { bn: 'আপনার নাম', en: 'Your Name' },
   'checkout.phone': { bn: 'সচল মোবাইল নম্বর', en: 'Phone Number' },
-  'checkout.phone_placeholder': { bn: 'যেমন: 01813097020', en: 'e.g. 01813097020' },
-  'checkout.delivery_area': { bn: 'মঠবাড়িয়ার ডেলিভারি এলাকা', en: 'Delivery Area in Mathbaria' },
+  'checkout.phone_placeholder': { bn: 'আপনার মোবাইল নাম্বার', en: 'Your Mobile Number' },
+  'checkout.delivery_area': { bn: 'ডেলিভারি এলাকা / জোন', en: 'Delivery Area / Zone' },
   'checkout.select_area': { bn: '-- এলাকা নির্বাচন করুন --', en: '-- Select Delivery Area --' },
   'checkout.address': { bn: 'পূর্ণ ডেলিভারি ঠিকানা', en: 'Full Delivery Address' },
   'checkout.address_placeholder': { bn: 'বাড়ি নং, রোড নং, ল্যান্ডমার্ক বা পরিচিত স্থান...', en: 'House no, Road no, landmark or well-known spot...' },

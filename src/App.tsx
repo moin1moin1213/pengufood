@@ -23,13 +23,17 @@ import { AdminRestaurantsPage } from './pages/admin/AdminRestaurantsPage';
 import { AdminRidersPage } from './pages/admin/AdminRidersPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 import { CartPage } from './pages/customer/CartPage';
+import { CategoriesPage } from './pages/customer/CategoriesPage';
 import { CheckoutPage } from './pages/customer/CheckoutPage';
 import { HomePage } from './pages/customer/HomePage';
 import { MenuPage } from './pages/customer/MenuPage';
 import { OrdersHistoryPage } from './pages/customer/OrdersHistoryPage';
 import { OrderTrackingPage } from './pages/customer/OrderTrackingPage';
+import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
-import { Store } from './services/store';
+import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
+import { syncCatalogForSocialPreview } from './services/share';
+import { Store, subscribeToStore } from './services/store';
 import { Food } from './types';
 
 function AppContent() {
@@ -45,15 +49,22 @@ function AppContent() {
   const { isAdmin } = useAuth();
   const { toast } = useFavorites();
 
-  // Initialize Store from Supabase on mount
+  // Initialize Store from Supabase on mount and keep social OG preview cache synced
   useEffect(() => {
-    Store.init();
+    Store.init().then(() => {
+      syncCatalogForSocialPreview();
+    });
+    syncCatalogForSocialPreview();
+    const unsub = subscribeToStore(() => {
+      syncCatalogForSocialPreview();
+    });
+    return () => unsub();
   }, []);
 
   // Handle browser back/forward buttons
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentRoute((window.location.pathname + window.location.search) || '/');
+      setCurrentRoute((window.location.pathname + window.location.search) || '');
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -84,6 +95,26 @@ function AppContent() {
   const [pathname, searchStr] = currentRoute.split('?');
   const queryParams = new URLSearchParams(searchStr || '');
 
+  // Keep client-side document.title clean (no "পেঙ্গুফুড মঠবাড়িয়া") and matched to route
+  useEffect(() => {
+    if (pathname.startsWith('/food/')) {
+      const foodId = pathname.replace('/food/', '');
+      const food = Store.getFoodById(foodId);
+      if (food) {
+        document.title = `${food.name_bn || food.name} – ৳${food.price} | PenguFood`;
+        return;
+      }
+    } else if (pathname.startsWith('/restaurant/')) {
+      const restId = pathname.replace('/restaurant/', '');
+      const rest = Store.getRestaurantById(restId);
+      if (rest) {
+        document.title = `${rest.name_bn || rest.name} | PenguFood`;
+        return;
+      }
+    }
+    document.title = 'PenguFood – Family time, Food time';
+  }, [pathname]);
+
   const isAdminRoute = pathname.startsWith('/admin');
   const isAdminLogin = pathname === '/admin/login';
 
@@ -100,16 +131,45 @@ function AppContent() {
       return <HomePage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
     }
 
+    if (pathname === '/categories') {
+      return <CategoriesPage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
+    }
+
+    if (pathname === '/popular') {
+      return <PopularItemsPage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
+    }
+
+    if (pathname.startsWith('/restaurant/')) {
+      const restId = pathname.replace('/restaurant/', '');
+      return (
+        <RestaurantStorePage
+          restaurantId={restId}
+          navigate={navigate}
+          onSelectFood={(food) => setSelectedFood(food)}
+        />
+      );
+    }
+
     if (pathname === '/menu') {
       const restaurantParam = queryParams.get('restaurant') || undefined;
+      if (restaurantParam) {
+        return (
+          <RestaurantStorePage
+            restaurantId={restaurantParam}
+            navigate={navigate}
+            onSelectFood={(food) => setSelectedFood(food)}
+          />
+        );
+      }
       const categoryParam = queryParams.get('category') || undefined;
       const searchParam = queryParams.get('search') || undefined;
       return (
         <MenuPage
-          initialRestaurantId={restaurantParam}
+          navigate={navigate}
           initialCategoryId={categoryParam}
           initialSearch={searchParam}
           onSelectFood={(food) => setSelectedFood(food)}
+          onFilterRestaurant={(restId) => navigate(`/restaurant/${restId}`)}
         />
       );
     }
@@ -117,14 +177,12 @@ function AppContent() {
     if (pathname.startsWith('/food/')) {
       const foodId = pathname.replace('/food/', '');
       const food = Store.getFoodById(foodId);
-      if (food) {
-        return (
-          <div className="py-8">
-            <FoodModal food={food} onClose={() => navigate('/menu')} />
-          </div>
-        );
-      }
-      return <MenuPage onSelectFood={(f) => setSelectedFood(f)} />;
+      return (
+        <>
+          <HomePage navigate={navigate} onSelectFood={(f) => setSelectedFood(f)} />
+          {food && <FoodModal food={food} onClose={() => navigate('/')} />}
+        </>
+      );
     }
 
     if (pathname === '/cart') {
@@ -197,7 +255,9 @@ function AppContent() {
             {pathname.startsWith('/admin/delivery') && <AdminDeliveryPage />}
             {pathname.startsWith('/admin/promotions') && <AdminPromotionsPage />}
             {pathname.startsWith('/admin/finance') && <AdminFinancePage />}
-            {pathname.startsWith('/admin/settings') && <AdminSettingsPage />}
+            {pathname.startsWith('/admin/settings') && (
+              <AdminSettingsPage navigate={navigate} />
+            )}
           </main>
         </div>
       </div>

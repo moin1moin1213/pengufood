@@ -1,5 +1,6 @@
-import { Clock, MapPin, Star } from 'lucide-react';
-import React from 'react';
+import { Check, Clock, MapPin, Share2, Star } from 'lucide-react';
+import React, { useState } from 'react';
+import { shareRestaurantItem } from '../../services/share';
 import { Language, Restaurant, RestaurantCardDesign } from '../../types';
 
 export interface ThemePresetConfig {
@@ -125,9 +126,39 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
   onClick,
   className = '',
 }) => {
+  const [copiedShare, setCopiedShare] = useState(false);
   const design: RestaurantCardDesign = restaurant.card_design || getDefaultCardDesign(index);
   const rName = lang === 'bn' ? restaurant.name_bn || restaurant.name : restaurant.name;
   const rAddress = lang === 'bn' ? restaurant.address_bn || restaurant.address : restaurant.address;
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const res = await shareRestaurantItem(restaurant, lang);
+    if (res === 'copied' || res === 'shared') {
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2000);
+    }
+  };
+
+  const shareBtn = (
+    <button
+      type="button"
+      onClick={handleShare}
+      title={lang === 'bn' ? 'রেস্তোরাঁ শেয়ার করুন' : 'Share restaurant'}
+      aria-label="Share restaurant"
+      className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-xs shrink-0 ${
+        copiedShare
+          ? 'bg-emerald-600 text-white'
+          : 'bg-white/90 hover:bg-white text-slate-700 hover:text-[#FF6B1A]'
+      }`}
+    >
+      {copiedShare ? (
+        <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2.5]" />
+      ) : (
+        <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 stroke-[2]" />
+      )}
+    </button>
+  );
 
   const borderClass =
     design.borderStyle === 'glow'
@@ -144,6 +175,42 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     design.themePreset === 'clean_white' ||
     design.bgColor?.toUpperCase() === '#FFFFFF' ||
     design.bgColor?.toUpperCase() === '#FFF7ED';
+
+  // 0. FULL OFFER CARD (100% Full Creative Image - No name/text on top, pure offer poster)
+  if (design.layoutStyle === 'offer' || design.show_full_offer_card) {
+    const offerImg = design.offer_banner_url || restaurant.image_url;
+    return (
+      <div
+        onClick={onClick}
+        className={`relative rounded-2xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-40 sm:h-48 flex flex-col justify-between ${borderClass} ${className}`}
+        style={{ background: gradientBg }}
+      >
+        <img
+          src={offerImg}
+          alt={rName}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+        />
+
+        {/* Minimal float action in top corner: only Share and optional tiny offer tag if present, no name on top */}
+        <div className="relative z-10 p-1.5 sm:p-2 flex items-center justify-between w-full pointer-events-none">
+          {design.badgeText ? (
+            <span
+              className="px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-extrabold text-white truncate max-w-[65%] shadow-md pointer-events-auto"
+              style={{ backgroundColor: design.badgeColor || '#FF6B1A' }}
+            >
+              {design.badgeText}
+            </span>
+          ) : (
+            <span />
+          )}
+          <div className="pointer-events-auto">
+            {shareBtn}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // 1. OVERLAY POSTER STYLE
   if (design.layoutStyle === 'overlay') {
@@ -168,11 +235,11 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           }}
         />
 
-        {/* Top Row: Badge & Rating */}
+        {/* Top Row: Badge, Share & Rating */}
         <div className="relative z-10 p-2 sm:p-2.5 flex items-center justify-between gap-1">
           {design.badgeText ? (
             <span
-              className="px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-extrabold text-white truncate max-w-[70%] shadow-2xs"
+              className="px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-extrabold text-white truncate max-w-[55%] shadow-2xs"
               style={{ backgroundColor: design.badgeColor || '#FF6B1A' }}
             >
               {design.badgeText}
@@ -180,10 +247,13 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           ) : (
             <span />
           )}
-          <span className="px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-xs text-white text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-            <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-            {restaurant.rating}
-          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            {shareBtn}
+            <span className="px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-xs text-white text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5 shrink-0">
+              <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+              {restaurant.rating}
+            </span>
+          </div>
         </div>
 
         {/* Bottom Info */}
@@ -214,7 +284,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
         <div className="w-full flex items-center justify-between gap-1">
           {design.badgeText ? (
             <span
-              className="px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold text-white truncate max-w-[65%]"
+              className="px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold text-white truncate max-w-[55%]"
               style={{ backgroundColor: design.badgeColor || '#1E293B' }}
             >
               {design.badgeText}
@@ -222,14 +292,17 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           ) : (
             <span />
           )}
-          <span
-            className={`px-1 py-0.5 rounded text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5 ${
-              isLightBg ? 'bg-slate-100 text-slate-800' : 'bg-black/25 text-white'
-            }`}
-          >
-            <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-            {restaurant.rating}
-          </span>
+          <div className="flex items-center gap-1">
+            {shareBtn}
+            <span
+              className={`px-1 py-0.5 rounded text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5 ${
+                isLightBg ? 'bg-slate-100 text-slate-800' : 'bg-black/25 text-white'
+              }`}
+            >
+              <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+              {restaurant.rating}
+            </span>
+          </div>
         </div>
 
         {/* Center Circular Photo */}
@@ -272,12 +345,13 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           />
           {design.badgeText && (
             <span
-              className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[8px] sm:text-[10px] font-extrabold text-white shadow-2xs truncate max-w-[85%]"
+              className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[8px] sm:text-[10px] font-extrabold text-white shadow-2xs truncate max-w-[65%]"
               style={{ backgroundColor: design.badgeColor || '#FF6B1A' }}
             >
               {design.badgeText}
             </span>
           )}
+          <div className="absolute top-1.5 right-1.5 z-10">{shareBtn}</div>
         </div>
 
         <div className="px-1 pt-1 pb-0.5 flex-1 flex flex-col justify-between">
@@ -313,12 +387,13 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
         />
         {design.badgeText && (
           <span
-            className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold text-white shadow-xs truncate max-w-[68%]"
+            className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold text-white shadow-xs truncate max-w-[65%]"
             style={{ backgroundColor: design.badgeColor || '#1E293B' }}
           >
             {design.badgeText}
           </span>
         )}
+        <div className="absolute top-1.5 right-1.5 z-10">{shareBtn}</div>
         <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur-xs text-white text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5">
           <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
           {restaurant.rating}

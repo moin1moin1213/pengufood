@@ -23,7 +23,12 @@ interface FavoritesContextType {
   dismissToast: () => void;
 }
 
-const FAVORITES_STORAGE_KEY = 'pengufood_favorites_ids_v1';
+const GUEST_SESSION_FAVORITES_KEY = 'pengufood_guest_session_favorites_v1';
+const USER_FAVORITES_PREFIX = 'pengufood_user_favorites_';
+
+function getUserFavoritesStorageKey(phoneOrId: string): string {
+  return `${USER_FAVORITES_PREFIX}${phoneOrId.replace(/\D/g, '') || phoneOrId}`;
+}
 
 const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
 
@@ -31,13 +36,24 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { currentUser, updateCurrentUser } = useAuth();
   const { lang, t } = useLanguage();
 
-  // Load initial favorites from localStorage
+  // Load initial favorites: if logged in, load from user's permanent storage; if guest, load from sessionStorage only
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem(FAVORITES_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
+        if (currentUser && currentUser.role === 'customer') {
+          const userKey = getUserFavoritesStorageKey(currentUser.phone || currentUser.id);
+          const storedUser = localStorage.getItem(userKey);
+          if (storedUser) {
+            const parsed = JSON.parse(storedUser);
+            if (Array.isArray(parsed)) return parsed;
+          }
+          if (Array.isArray(currentUser.favorite_food_ids)) {
+            return currentUser.favorite_food_ids;
+          }
+        }
+        const sessionStored = sessionStorage.getItem(GUEST_SESSION_FAVORITES_KEY);
+        if (sessionStored) {
+          const parsed = JSON.parse(sessionStored);
           if (Array.isArray(parsed)) return parsed;
         }
       } catch {
@@ -58,26 +74,67 @@ export const FavoritesProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return unsub;
   }, []);
 
-  // Sync favorites when currentUser logs in or changes
+  // Sync favorites when currentUser logs in or logs out
   useEffect(() => {
-    if (currentUser && currentUser.favorite_food_ids) {
-      setFavoriteIds((prev) => {
-        const combined = Array.from(new Set([...prev, ...(currentUser.favorite_food_ids || [])]));
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(combined));
+    if (typeof window === 'undefined') return;
+
+    if (currentUser && currentUser.role === 'customer') {
+      try {
+        const userKey = getUserFavoritesStorageKey(currentUser.phone || currentUser.id);
+        const storedUserRaw = localStorage.getItem(userKey);
+        const storedUserIds: string[] = storedUserRaw ? JSON.parse(storedUserRaw) : [];
+        const profileIds: string[] = Array.isArray(currentUser.favorite_food_ids)
+          ? currentUser.favorite_food_ids
+          : [];
+        const sessionRaw = sessionStorage.getItem(GUEST_SESSION_FAVORITES_KEY);
+        const sessionIds: string[] = sessionRaw ? JSON.parse(sessionRaw) : [];
+
+        // Merge any session favorites picked before logging in into the user's permanent account favorites
+        const combined = Array.from(
+          new Set([
+            ...(Array.isArray(sessionIds) ? sessionIds : []),
+            ...(Array.isArray(storedUserIds) ? storedUserIds : []),
+            ...profileIds,
+          ])
+        );
+
+        setFavoriteIds(combined);
+        localStorage.setItem(userKey, JSON.stringify(combined));
+        if (combined.length !== profileIds.length) {
+          updateCurrentUser({ favorite_food_ids: combined });
         }
-        return combined;
-      });
+      } catch {
+        // ignore
+      }
+    } else {
+      // Logged out / Guest: only show current session favorites (clears when app closes)
+      try {
+        const sessionRaw = sessionStorage.getItem(GUEST_SESSION_FAVORITES_KEY);
+        const sessionIds: string[] = sessionRaw ? JSON.parse(sessionRaw) : [];
+        setFavoriteIds(Array.isArray(sessionIds) ? sessionIds : []);
+      } catch {
+        setFavoriteIds([]);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id]);
 
   // Persist favorites whenever they change
   const persistFavorites = (newIds: string[]) => {
     setFavoriteIds(newIds);
     if (typeof window !== 'undefined') {
-      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(newIds));
+      try {
+        if (currentUser && currentUser.role === 'customer') {
+          const userKey = getUserFavoritesStorageKey(currentUser.phone || currentUser.id);
+          localStorage.setItem(userKey, JSON.stringify(newIds));
+        } else {
+          sessionStorage.setItem(GUEST_SESSION_FAVORITES_KEY, JSON.stringify(newIds));
+        }
+      } catch {
+        // ignore storage error
+      }
     }
-    if (currentUser) {
+    if (currentUser && currentUser.role === 'customer') {
       updateCurrentUser({ favorite_food_ids: newIds });
     }
   };

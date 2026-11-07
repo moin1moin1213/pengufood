@@ -1,0 +1,75 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { ENV } from './backend/config/env';
+import { backendApiRouter } from './backend/index';
+import { applySecurityHeaders } from './backend/middleware/security';
+import { buildDynamicOgHtml } from './backend/routes/seoMediaRoutes';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+/**
+ * PenguFood 3-Tier Application Entry Point
+ *
+ * Tier 1 (Database): Supabase PostgreSQL & Storage
+ * Tier 2 (Dedicated Backend): /backend/* (Express API Router, Scrypt/HMAC Auth Vault, RBAC Proxy, Server-Only Env)
+ * Tier 3 (Frontend SPA): /src/* (React + Vite Client — zero API keys or secrets in bundle)
+ */
+async function startServer() {
+  const app = express();
+
+  app.use(express.json({ limit: '15mb' }));
+  app.use(applySecurityHeaders);
+
+  // Mount the dedicated, isolated Backend API Service under /api
+  app.use('/api', backendApiRouter);
+
+  if (process.env.NODE_ENV === 'production') {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', async (req: Request, res: Response) => {
+      try {
+        const rawHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf-8');
+        const html = await buildDynamicOgHtml(rawHtml, req);
+        res.setHeader('Content-Type', 'text/html');
+        res.send(html);
+      } catch {
+        res.sendFile(path.join(distPath, 'index.html'));
+      }
+    });
+  } else {
+    process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING = 'true';
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      },
+      appType: 'custom',
+    });
+    app.use(vite.middlewares);
+    app.get('*', async (req: Request, res: Response, next) => {
+      if (req.originalUrl.startsWith('/api/')) return next();
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const finalHtml = await buildDynamicOgHtml(transformed, req);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(finalHtml);
+      } catch (e) {
+        next(e);
+      }
+    });
+  }
+
+  const port = ENV.PORT || 3000;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`PenguFood 3-Tier Server running on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer();

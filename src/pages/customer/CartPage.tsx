@@ -30,6 +30,10 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
     deliveryFee,
     discountAmount,
     grandTotal,
+    selectedCity,
+    setSelectedCity,
+    activeCities,
+    availableAreas,
     selectedArea,
     setSelectedArea,
     vehiclePreference,
@@ -189,32 +193,49 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
 
           {/* Delivery, Promo Code & Order Summary Sidebar */}
           <div className="md:col-span-5 space-y-4">
-            {/* Delivery Area & Vehicle Picker */}
+            {/* Multi-City, Delivery Area & Vehicle Picker */}
             <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-bold text-[#202124] uppercase tracking-wider">
                   <MapPin className="w-4 h-4 text-[#FF6B1A]" />
-                  <span>{t('checkout.delivery_area')}</span>
+                  <span>{lang === 'bn' ? 'শহর ও ডেলিভারি এলাকা' : 'City & Delivery Area'}</span>
                 </div>
                 <span className="text-[11px] font-mono font-semibold text-slate-500">
                   {lang === 'bn' ? selectedArea.estimatedTimeBn : selectedArea.estimatedTime}
                 </span>
               </div>
 
-              <select
-                value={selectedArea.id}
-                onChange={(e) => {
-                  const area = MATHBARIA_DELIVERY_AREAS.find((a) => a.id === e.target.value);
-                  if (area) setSelectedArea(area);
-                }}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-hidden focus:border-[#FF6B1A]"
-              >
-                {MATHBARIA_DELIVERY_AREAS.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {lang === 'bn' ? a.name_bn : a.name}
-                  </option>
-                ))}
-              </select>
+              <div className="grid grid-cols-1 gap-2.5">
+                <select
+                  value={selectedCity.id}
+                  onChange={(e) => {
+                    const city = activeCities.find((c) => c.id === e.target.value);
+                    if (city) setSelectedCity(city);
+                  }}
+                  className="w-full bg-orange-50/60 border border-orange-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-800 focus:outline-hidden focus:border-[#FF6B1A]"
+                >
+                  {activeCities.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      📍 {lang === 'bn' ? c.name_bn : c.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={selectedArea.id}
+                  onChange={(e) => {
+                    const area = availableAreas.find((a) => a.id === e.target.value);
+                    if (area) setSelectedArea(area);
+                  }}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-hidden focus:border-[#FF6B1A]"
+                >
+                  {availableAreas.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {lang === 'bn' ? a.name_bn : a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               {/* Rider Vehicle Type Selection (Bike vs Cycle) */}
               <div className="pt-1">

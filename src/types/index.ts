@@ -15,14 +15,16 @@ export interface Profile {
   id: string;
   full_name: string;
   phone: string;
+  password?: string;
   role: UserRole;
+  avatar_url?: string;
   address?: string;
   delivery_area?: string;
   favorite_food_ids?: string[];
   created_at: string;
 }
 
-export type RestaurantCardLayout = 'overlay' | 'split' | 'circle' | 'compact';
+export type RestaurantCardLayout = 'overlay' | 'split' | 'circle' | 'compact' | 'offer';
 export type RestaurantCardBorder = 'none' | 'solid' | 'glow';
 
 export interface RestaurantCardDesign {
@@ -43,13 +45,27 @@ export interface RestaurantCardDesign {
   badgeColor: string;
   layoutStyle: RestaurantCardLayout;
   borderStyle: RestaurantCardBorder;
+  show_full_offer_card?: boolean; // When true, displays 100% full creative/offer banner with no name/rating text on top
+  offer_banner_url?: string; // Optional custom offer card image
+}
+
+export interface ServiceCity {
+  id: string;
+  name: string;
+  name_bn: string;
+  district?: string;
+  district_bn?: string;
+  is_active: boolean;
 }
 
 export interface Restaurant {
   id: string;
+  location_id?: string; // Multi-location partitioning ID (e.g. 'city-mathbaria', 'city-barishal', 'city-dhaka')
+  city_id?: string; // Multi-city support (synced with location_id)
   name: string;
   name_bn: string;
   image_url: string;
+  banner_url?: string; // Header cover image for restaurant page
   rating: number;
   review_count: number;
   delivery_time: string;
@@ -77,6 +93,7 @@ export interface Category {
 
 export interface Food {
   id: string;
+  location_id?: string;
   restaurant_id: string;
   category_id: string;
   name: string;
@@ -111,11 +128,15 @@ export interface OrderItem {
 export interface Order {
   id: string;
   order_code: string;
+  location_id?: string; // Multi-location partitioning ID
+  city_id?: string;
+  city_name?: string;
   customer_id?: string;
   customer_name: string;
   customer_phone: string;
   delivery_address: string;
   delivery_area: string;
+  live_location_url?: string; // Optional Google Maps / WhatsApp live location shared by customer
   special_instructions?: string;
   subtotal: number;
   delivery_charge: number;
@@ -138,6 +159,8 @@ export interface Order {
 
 export interface Rider {
   id: string;
+  location_id?: string; // Multi-location partitioning ID
+  city_id?: string;
   name: string;
   name_bn: string;
   phone: string;
@@ -169,6 +192,8 @@ export interface PromoCode {
   created_at: string;
 }
 
+export type BannerLinkType = 'food' | 'restaurant' | 'menu' | 'custom';
+
 export interface CampaignBanner {
   id: string;
   title: string;
@@ -178,6 +203,14 @@ export interface CampaignBanner {
   promo_code?: string;
   image_url: string;
   is_active: boolean;
+  link_type?: BannerLinkType;
+  target_food_id?: string;
+  target_restaurant_id?: string;
+  target_url?: string;
+  show_button?: boolean;
+  button_text?: string;
+  button_text_bn?: string;
+  button_color?: string;
   created_at: string;
 }
 
@@ -195,6 +228,18 @@ export interface DeliverySetting {
   description_bn?: string;
 }
 
+export interface CustomNotification {
+  id: string;
+  title: string;
+  title_bn: string;
+  message: string;
+  message_bn: string;
+  type: 'offer' | 'announcement' | 'alert' | 'order_update';
+  target_phone?: string;
+  target_route?: string;
+  created_at: string;
+}
+
 export interface SiteSettings {
   id: string;
   business_name: string;
@@ -208,6 +253,12 @@ export interface SiteSettings {
   announcement_bn: string;
   is_announcement_active: boolean;
   banner_url?: string;
+  banner_slide_mode?: 'auto' | 'manual';
+  banner_slide_interval?: number;
+  auto_whatsapp_order?: boolean;
+  auto_whatsapp_admin_status?: boolean;
+  whatsapp_webhook_url?: string;
+  whatsapp_api_token?: string;
 }
 
 export interface CartItem {
@@ -218,3 +269,4 @@ export interface CartItem {
 }
 
 export type Language = 'bn' | 'en';
+

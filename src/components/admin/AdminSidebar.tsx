@@ -35,15 +35,15 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   onClose,
 }) => {
   const { lang, t } = useLanguage();
-  const { logout, currentUser } = useAuth();
+  const { logout, currentUser, isSuperAdmin, unlockSuperAdmin, lockSuperAdmin } = useAuth();
 
   const orders = Store.getOrders();
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
 
-  const navItems = [
+  const baseNavItems = [
     {
       id: 'overview',
-      label: lang === 'bn' ? 'ড্যাশবোর্ড (Dashboard)' : t('admin.overview'),
+      label: lang === 'bn' ? 'ড্যাশবোর্ড' : t('admin.overview'),
       route: '/admin',
       icon: LayoutDashboard,
       badge: null,
@@ -67,7 +67,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'foods',
-      label: lang === 'bn' ? 'খাবারের মেন্যু (Foods)' : t('admin.foods'),
+      label: lang === 'bn' ? 'খাবারের মেন্যু' : t('admin.foods'),
       route: '/admin/foods',
       icon: UtensilsCrossed,
       badge: null,
@@ -75,7 +75,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'categories',
-      label: lang === 'bn' ? 'ক্যাটাগরি (Categories)' : t('admin.categories'),
+      label: lang === 'bn' ? 'ক্যাটাগরি' : t('admin.categories'),
       route: '/admin/categories',
       icon: Layers,
       badge: null,
@@ -99,7 +99,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'promotions',
-      label: lang === 'bn' ? 'প্রমোশন ও কুপন' : 'Offers & Promotions',
+      label: lang === 'bn' ? 'প্রমোশন ও স্লাইড ব্যানার' : 'Offers & Banners',
       route: '/admin/promotions',
       icon: Megaphone,
       badge: null,
@@ -121,18 +121,30 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       badge: null,
       badgeColor: '',
     },
-    {
-      id: 'settings',
-      label: lang === 'bn' ? 'সেটিংস (Settings)' : t('admin.settings'),
-      route: '/admin/settings',
-      icon: Settings,
-      badge: null,
-      badgeColor: '',
-    },
   ];
+
+  // Settings belongs EXCLUSIVELY to Super Admin (unlocked via 4 clicks on Logo)
+  const navItems = isSuperAdmin
+    ? [
+        ...baseNavItems,
+        {
+          id: 'settings',
+          label: lang === 'bn' ? 'সুপার অ্যাডমিন সেটিংস' : 'Super Admin Settings',
+          route: '/admin/settings',
+          icon: Settings,
+          badge: 'SUPER',
+          badgeColor: 'bg-amber-500 text-slate-950',
+        },
+      ]
+    : baseNavItems;
 
   const handleNav = (route: string) => {
     navigate(route);
+    onClose();
+  };
+
+  const handleFourClicksSuperAdmin = () => {
+    navigate('/admin/settings');
     onClose();
   };
 
@@ -152,9 +164,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           isOpen ? 'translate-x-0' : '-translate-x-full'
         } border-r border-neutral-800 shadow-xl`}
       >
-        {/* Brand Header */}
+        {/* Brand Header - 4 clicks on Logo unlocks Super Admin */}
         <div className="h-16 px-6 flex items-center justify-between border-b border-neutral-800">
-          <Logo size="md" variant="light" showTagline onClick={() => handleNav('/admin')} />
+          <Logo
+            size="md"
+            variant="light"
+            showTagline
+            onFourClicks={handleFourClicksSuperAdmin}
+          />
           <button
             onClick={onClose}
             className="p-1 rounded-lg text-neutral-400 hover:text-white lg:hidden"
@@ -163,15 +180,21 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           </button>
         </div>
 
-        {/* Location Tag */}
+        {/* Location & Role Tag */}
         <div className="px-6 py-2.5 bg-neutral-900/60 border-b border-neutral-800/80 flex items-center justify-between text-[11px] text-neutral-400">
           <span className="flex items-center gap-1.5 font-medium">
             <MapPin className="w-3.5 h-3.5 text-[#FF6B1A]" />
-            <span>মঠবাড়িয়া সেন্ট্রাল</span>
+            <span>{lang === 'bn' ? 'মঠবাড়িয়া সেন্ট্রাল' : 'Mathbaria Central'}</span>
           </span>
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px]">
-            MASTER ADMIN
-          </span>
+          {isSuperAdmin ? (
+            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 font-mono font-bold text-[10px]">
+              SUPER ADMIN
+            </span>
+          ) : (
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px]">
+              ADMIN
+            </span>
+          )}
         </div>
 
         {/* Navigation List */}
@@ -199,8 +222,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 </div>
                 {item.badge !== null && (
                   <span
-                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full text-white ${
-                      isActive ? 'bg-white/20' : item.badgeColor
+                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
+                      isActive ? 'bg-white/20 text-white' : `${item.badgeColor} text-white`
                     }`}
                   >
                     {item.badge}
@@ -219,26 +242,36 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           >
             <div className="flex items-center gap-2">
               <ExternalLink className="w-3.5 h-3.5 text-[#FF6B1A]" />
-              <span>কাস্টমার ওয়েবসাইট</span>
+              <span>{lang === 'bn' ? 'কাস্টমার ওয়েবসাইট' : 'Customer Website'}</span>
             </div>
-            <span className="text-[10px] text-neutral-400">View Site</span>
           </button>
 
           <div className="flex items-center justify-between pt-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-[#FF6B1A] flex items-center justify-center text-xs font-bold font-mono">
-                P
+              <div
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold font-mono ${
+                  isSuperAdmin ? 'bg-amber-500 text-slate-950' : 'bg-[#FF6B1A] text-white'
+                }`}
+              >
+                {isSuperAdmin ? 'SA' : 'AD'}
               </div>
               <div>
                 <p className="text-xs font-bold leading-tight">
-                  {currentUser?.full_name || 'Admin'}
+                  {isSuperAdmin
+                    ? lang === 'bn'
+                      ? 'সুপার অ্যাডমিন'
+                      : 'Super Admin'
+                    : currentUser?.full_name || (lang === 'bn' ? 'অ্যাডমিন' : 'Admin')}
                 </p>
-                <p className="text-[10px] text-neutral-400 font-mono">Master Dispatcher</p>
+                <p className="text-[10px] text-neutral-400 font-mono">
+                  {isSuperAdmin ? 'Full System Control' : 'Order Dispatcher'}
+                </p>
               </div>
             </div>
 
             <button
               onClick={() => {
+                lockSuperAdmin();
                 logout();
                 navigate('/admin/login');
               }}

@@ -44,6 +44,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   const mobilePreviewSliderRef = useRef<HTMLDivElement | null>(null);
 
   // Basic Info Form
+  const [cityId, setCityId] = useState('city-mathbaria');
   const [name, setName] = useState('');
   const [nameBn, setNameBn] = useState('');
   const [address, setAddress] = useState('');
@@ -55,7 +56,10 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   const [accountPhone, setAccountPhone] = useState('');
   const [accountPassword, setAccountPassword] = useState('123456');
   const [imageUrl, setImageUrl] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
   const [isActive, setIsActive] = useState(true);
+
+  const cities = Store.getCities();
 
   // Custom Card Design State
   const [cardDesign, setCardDesign] = useState<RestaurantCardDesign>(() =>
@@ -76,10 +80,11 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   const handleOpenAdd = () => {
     const nextIndex = restaurants.length;
     setEditingRestaurant(null);
+    setCityId(cities[0]?.id || 'city-mathbaria');
     setName('');
     setNameBn('');
-    setAddress('Mathbaria Sadar');
-    setAddressBn('মঠবাড়িয়া সদর');
+    setAddress('');
+    setAddressBn('');
     setDeliveryTime('২৫-৩৫ মিনিট');
     setMinOrder(100);
     setRating(4.8);
@@ -87,6 +92,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     setAccountPhone('');
     setAccountPassword('123456');
     setImageUrl('');
+    setBannerUrl('');
     setIsActive(true);
     setCardDesign(getDefaultCardDesign(nextIndex));
     setIsModalOpen(true);
@@ -94,6 +100,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
   const handleOpenEdit = (rest: Restaurant, index = 0) => {
     setEditingRestaurant(rest);
+    setCityId(rest.city_id || 'city-mathbaria');
     setName(rest.name);
     setNameBn(rest.name_bn);
     setAddress(rest.address);
@@ -105,6 +112,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     setAccountPhone(rest.account_phone || '');
     setAccountPassword(rest.account_password || '123456');
     setImageUrl(rest.image_url);
+    setBannerUrl(rest.banner_url || '');
     setIsActive(rest.is_active);
     setCardDesign(rest.card_design || getDefaultCardDesign(index));
     setIsModalOpen(true);
@@ -128,11 +136,13 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     e.preventDefault();
     const data: Restaurant = {
       id: editingRestaurant ? editingRestaurant.id : `real-rest-${Date.now()}`,
+      city_id: cityId,
       name: name.trim() || nameBn.trim() || 'Restaurant Name',
       name_bn: nameBn.trim() || name.trim() || 'রেস্তোরাঁর নাম',
       image_url:
         imageUrl.trim() ||
         'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
+      banner_url: bannerUrl.trim() || undefined,
       rating: Number(rating) || 4.8,
       review_count: editingRestaurant ? editingRestaurant.review_count : 12,
       delivery_time: deliveryTime.trim() || '২৫-৩৫ মিনিট',
@@ -178,6 +188,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     image_url:
       imageUrl.trim() ||
       'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
+    banner_url: bannerUrl.trim() || undefined,
     rating: Number(rating) || 4.9,
     review_count: 25,
     delivery_time: deliveryTime.trim() || '২৫-৩৫ মিনিট',
@@ -644,11 +655,12 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                   <label className="block text-xs font-bold text-slate-700 mb-2">
                     ১. কার্ডের লেআউট স্টাইল বেছে নিন (Layout Style)
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {(
                       [
                         { id: 'split', label: 'Split Card', sub: 'উপরে ছবি, নিচে রঙ' },
-                        { id: 'overlay', label: 'Full Poster', sub: 'পুরো কার্ডে ছবি' },
+                        { id: 'overlay', label: 'Full Poster', sub: 'ছবির উপর নাম' },
+                        { id: 'offer', label: '🔥 Offer Card', sub: '১০০% ফুল ব্যানার (নাম ছাড়া)' },
                         { id: 'circle', label: 'Circle Frame', sub: 'গোল ফ্রেমে ছবি' },
                         { id: 'compact', label: 'Glass Box', sub: 'ইনসেট ফ্রেম কার্ড' },
                       ] as { id: RestaurantCardLayout; label: string; sub: string }[]
@@ -659,7 +671,11 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                           key={layout.id}
                           type="button"
                           onClick={() =>
-                            setCardDesign((prev) => ({ ...prev, layoutStyle: layout.id }))
+                            setCardDesign((prev) => ({
+                              ...prev,
+                              layoutStyle: layout.id,
+                              show_full_offer_card: layout.id === 'offer',
+                            }))
                           }
                           className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                             active
@@ -675,6 +691,16 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                       );
                     })}
                   </div>
+
+                  {/* Offer Mode Info Note */}
+                  {cardDesign.layoutStyle === 'offer' && (
+                    <div className="mt-2.5 p-2.5 rounded-xl bg-orange-100/70 border border-orange-200 text-xs text-orange-900 flex items-start gap-2">
+                      <span className="text-sm">💡</span>
+                      <div>
+                        <strong>অফার কার্ড মোড সক্রিয়:</strong> এই কার্ডটিতে রেস্তোরাঁর পুরো অফার ব্যানার/পোস্টারটি সম্পূর্ণ কার্ড জুড়ে সুন্দরভাবে শো করবে, উপরে কোনো নাম বা রেটিং লেখার ঢাকা থাকবে না। গ্রাহক ক্লিক করলেই রেস্তোরাঁয় ঢুকতে পারবে।
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Theme Presets */}
@@ -853,7 +879,24 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
               </div>
 
               {/* RESTAURANT DETAILS & DIRECT IMAGE UPLOAD */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    লোকেশন / শহর (City/Zone) *
+                  </label>
+                  <select
+                    value={cityId}
+                    onChange={(e) => setCityId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-orange-200 bg-orange-50/40 text-xs font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  >
+                    <option value="all">🌍 সকল লোকেশনে দৃশ্যমান (All Cities)</option>
+                    {cities.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        📍 {c.name_bn} ({c.name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     রেস্তোরাঁর নাম (বাংলা) *
@@ -866,7 +909,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                       setNameBn(e.target.value);
                       if (!name) setName(e.target.value);
                     }}
-                    placeholder="যেমন: কাচ্চি ডাইন মঠবাড়িয়া"
+                    placeholder="যেমন: কাচ্চি ডাইন"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
@@ -878,18 +921,26 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Kacchi Dine Mathbaria"
+                    placeholder="e.g. Kacchi Dine"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
               </div>
 
-              <DirectImageUpload
-                value={imageUrl}
-                onChange={setImageUrl}
-                label="রেস্তোরাঁর ছবি সরাসরি গ্যালারি/ফাইল থেকে আপলোড করুন *"
-                required
-              />
+              <div className="space-y-4">
+                <DirectImageUpload
+                  value={imageUrl}
+                  onChange={setImageUrl}
+                  label="রেস্তোরাঁর লোগো/মূল ছবি (Logo/Profile Image) *"
+                  required
+                />
+
+                <DirectImageUpload
+                  value={bannerUrl}
+                  onChange={setBannerUrl}
+                  label="রেস্তোরাঁর কভার ফটো / ব্যানার (Cover Photo for Store Page Header — ঐচ্ছিক)"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -900,19 +951,19 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     type="text"
                     value={addressBn}
                     onChange={(e) => setAddressBn(e.target.value)}
-                    placeholder="সদর রোড, মঠবাড়িয়া"
+                    placeholder="সদর রোড / বাজার এলাকা"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Address in Mathbaria (English)
+                    Address (English)
                   </label>
                   <input
                     type="text"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Sadar Road, Mathbaria"
+                    placeholder="Sadar Road / Market Area"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>

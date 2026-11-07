@@ -26,11 +26,14 @@ export const AdminRidersPage: React.FC = () => {
   const { lang, formatPrice } = useLanguage();
   const [riders, setRiders] = useState<Rider[]>(() => Store.getRiders());
   const [orders, setOrders] = useState<Order[]>(() => Store.getOrders());
+  const [cities, setCities] = useState(() => Store.getCities());
+  const [filterLocationId, setFilterLocationId] = useState<string>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRider, setEditingRider] = useState<Rider | null>(null);
   const [selectedRiderHistory, setSelectedRiderHistory] = useState<Rider | null>(null);
 
   // Rider Form State
+  const [locationId, setLocationId] = useState('city-mathbaria');
   const [name, setName] = useState('');
   const [nameBn, setNameBn] = useState('');
   const [phone, setPhone] = useState('');
@@ -47,6 +50,7 @@ export const AdminRidersPage: React.FC = () => {
     const refresh = () => {
       setRiders(Store.getRiders());
       setOrders(Store.getOrders());
+      setCities(Store.getCities());
     };
     refresh();
     const unsub = subscribeToStore(refresh);
@@ -55,6 +59,7 @@ export const AdminRidersPage: React.FC = () => {
 
   const handleOpenAdd = () => {
     setEditingRider(null);
+    setLocationId(filterLocationId !== 'all' ? filterLocationId : 'city-mathbaria');
     setName('');
     setNameBn('');
     setPhone('');
@@ -71,6 +76,7 @@ export const AdminRidersPage: React.FC = () => {
 
   const handleOpenEdit = (rider: Rider) => {
     setEditingRider(rider);
+    setLocationId(rider.location_id || rider.city_id || 'city-mathbaria');
     setName(rider.name);
     setNameBn(rider.name_bn);
     setPhone(rider.phone);
@@ -89,6 +95,8 @@ export const AdminRidersPage: React.FC = () => {
     e.preventDefault();
     const saved: Rider = {
       id: editingRider ? editingRider.id : `rider-${Date.now()}`,
+      location_id: locationId,
+      city_id: locationId,
       name: name.trim() || nameBn.trim() || 'Rider',
       name_bn: nameBn.trim() || name.trim() || 'রাইডার',
       phone: phone.trim(),
@@ -157,13 +165,28 @@ export const AdminRidersPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ নতুন রাইডার রেজিস্ট্রেশন</span>
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <select
+            value={filterLocationId}
+            onChange={(e) => setFilterLocationId(e.target.value)}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 cursor-pointer focus:outline-hidden focus:border-[#FF6B1A]"
+          >
+            <option value="all">📍 সকল শহর / All Locations ({riders.length})</option>
+            {cities.map((c) => (
+              <option key={c.id} value={c.id}>
+                📍 {lang === 'bn' ? c.name_bn : c.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            onClick={handleOpenAdd}
+            className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ নতুন রাইডার রেজিস্ট্রেশন</span>
+          </button>
+        </div>
       </div>
 
       {/* Top Summary Cards */}
@@ -257,7 +280,15 @@ export const AdminRidersPage: React.FC = () => {
 
       {/* Riders List Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {riders.map((rider) => {
+        {riders
+          .filter(
+            (r) =>
+              filterLocationId === 'all' ||
+              (r.location_id || r.city_id || 'city-mathbaria') === filterLocationId
+          )
+          .map((rider) => {
+          const riderLocId = rider.location_id || rider.city_id || 'city-mathbaria';
+          const riderCityObj = cities.find((c) => c.id === riderLocId);
           const riderOrders = orders.filter((o) => o.assigned_rider_id === rider.id);
           const activeRiderOrders = riderOrders.filter(
             (o) => o.status !== 'delivered' && o.status !== 'cancelled'
@@ -310,6 +341,9 @@ export const AdminRidersPage: React.FC = () => {
                             </>
                           )}
                         </button>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                          📍 {riderCityObj ? (lang === 'bn' ? riderCityObj.name_bn : riderCityObj.name) : 'মঠবাড়িয়া'}
+                        </span>
                       </div>
 
                       <div className="flex items-center gap-2 text-xs text-slate-500 mt-1 font-mono">
@@ -458,6 +492,23 @@ export const AdminRidersPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  শহর / লোকেশন পার্টিশন (`location_id`) *
+                </label>
+                <select
+                  value={locationId}
+                  onChange={(e) => setLocationId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                >
+                  {cities.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      📍 {c.name_bn} ({c.name}) — [{c.id}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">

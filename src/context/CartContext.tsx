@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
+  DEFAULT_SERVICE_CITIES,
   DeliveryArea,
   MATHBARIA_DELIVERY_AREAS,
   Store,
   subscribeToStore,
 } from '../services/store';
-import { CartItem, Food, PromoCode } from '../types';
+import { CartItem, Food, PromoCode, ServiceCity } from '../types';
 
 interface CartContextType {
   items: CartItem[];
@@ -14,6 +15,10 @@ interface CartContextType {
   deliveryFee: number;
   discountAmount: number;
   grandTotal: number;
+  selectedCity: ServiceCity;
+  setSelectedCity: (city: ServiceCity) => void;
+  activeCities: ServiceCity[];
+  availableAreas: DeliveryArea[];
   selectedArea: DeliveryArea;
   setSelectedArea: (area: DeliveryArea) => void;
   vehiclePreference: 'bike' | 'cycle';
@@ -35,6 +40,8 @@ interface CartContextType {
 }
 
 const CART_STORAGE_KEY = 'pengufood_cart_v1';
+const SELECTED_CITY_STORAGE_KEY = 'pengufood_selected_city_v1';
+const SELECTED_AREA_STORAGE_KEY = 'pengufood_selected_area_v1';
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
@@ -63,7 +70,68 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return [];
   });
 
-  const [selectedArea, setSelectedArea] = useState<DeliveryArea>(MATHBARIA_DELIVERY_AREAS[0]);
+  const activeCities = Store.getActiveCities();
+
+  const [selectedCity, setSelectedCityState] = useState<ServiceCity>(() => {
+    const cities = Store.getActiveCities();
+    if (typeof window !== 'undefined') {
+      const savedId = localStorage.getItem(SELECTED_CITY_STORAGE_KEY);
+      if (savedId) {
+        const found = cities.find((c) => c.id === savedId);
+        if (found) return found;
+      }
+    }
+    return cities[0] || DEFAULT_SERVICE_CITIES[0];
+  });
+
+  const availableAreas = Store.getDeliveryAreas(selectedCity.id);
+
+  const [selectedArea, setSelectedAreaState] = useState<DeliveryArea>(() => {
+    const areas = Store.getDeliveryAreas(selectedCity.id);
+    if (typeof window !== 'undefined') {
+      const savedAreaId = localStorage.getItem(SELECTED_AREA_STORAGE_KEY);
+      if (savedAreaId) {
+        const found = areas.find((a) => a.id === savedAreaId);
+        if (found) return found;
+      }
+    }
+    return areas[0] || MATHBARIA_DELIVERY_AREAS[0];
+  });
+
+  const setSelectedCity = (city: ServiceCity) => {
+    setSelectedCityState(city);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(SELECTED_CITY_STORAGE_KEY, city.id);
+      } catch {
+        // ignore
+      }
+    }
+    // Automatically select the first delivery area belonging to the newly selected city
+    const nextAreas = Store.getDeliveryAreas(city.id);
+    if (nextAreas.length > 0) {
+      setSelectedAreaState(nextAreas[0]);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(SELECTED_AREA_STORAGE_KEY, nextAreas[0].id);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
+
+  const setSelectedArea = (area: DeliveryArea) => {
+    setSelectedAreaState(area);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(SELECTED_AREA_STORAGE_KEY, area.id);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const [vehiclePreference, setVehiclePreference] = useState<'bike' | 'cycle'>('bike');
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
   const [promoMessage, setPromoMessage] = useState('');
@@ -184,6 +252,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deliveryFee,
         discountAmount,
         grandTotal,
+        selectedCity,
+        setSelectedCity,
+        activeCities,
+        availableAreas,
         selectedArea,
         setSelectedArea,
         vehiclePreference,

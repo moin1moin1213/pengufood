@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+.admin-auth-vault.json
+.seo-catalog-cache.json
+key.properties
+*.jks
+*.keystore
+*.p12
+*.pem

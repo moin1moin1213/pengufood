@@ -17,20 +17,18 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setIsLoading(true);
 
-    setTimeout(() => {
-      const res = loginAsAdmin(password);
-      if (res.success) {
-        navigate('/admin');
-      } else {
-        setErrorMsg(res.message || 'ভুল অ্যাডমিন পাসওয়ার্ড / Invalid administrator credentials');
-        setIsLoading(false);
-      }
-    }, 200);
+    const res = await loginAsAdmin(password);
+    if (res.success) {
+      navigate('/admin');
+    } else {
+      setErrorMsg(res.message || 'ভুল অ্যাডমিন পাসওয়ার্ড / Invalid administrator credentials');
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -41,7 +39,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
           {lang === 'bn' ? 'অ্যাডমিন ডেসপ্যাচ পোর্টাল' : 'Admin Dispatch Portal'}
         </h2>
         <p className="mt-1 text-xs text-neutral-400">
-          Mathbaria Central Operations & Real-time Order Control
+          Multi-City Central Operations & Real-time Order Control
         </p>
       </div>
 

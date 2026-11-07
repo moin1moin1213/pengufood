@@ -6,6 +6,7 @@ interface LogoProps {
   showTagline?: boolean;
   className?: string;
   onClick?: () => void;
+  onFourClicks?: () => void;
 }
 
 export const Logo: React.FC<LogoProps> = ({
@@ -14,6 +15,7 @@ export const Logo: React.FC<LogoProps> = ({
   showTagline = false,
   className = '',
   onClick,
+  onFourClicks,
 }) => {
   const iconSizes = {
     sm: 'w-7 h-7',
@@ -32,21 +34,31 @@ export const Logo: React.FC<LogoProps> = ({
 
   const handleClick = () => {
     const now = Date.now();
-    if (now - lastClickRef.current < 600) {
+    if (now - lastClickRef.current < 900) {
       clickCountRef.current += 1;
-      if (clickCountRef.current >= 3) {
-        clickCountRef.current = 0;
-        // Secret Admin Portal Trigger!
-        if (typeof window !== 'undefined') {
-          window.history.pushState({}, '', '/admin');
-          window.dispatchEvent(new PopStateEvent('popstate'));
-          return;
-        }
-      }
     } else {
       clickCountRef.current = 1;
     }
     lastClickRef.current = now;
+
+    // Inside Admin Panel: 4 clicks on Logo unlocks Super Admin Settings!
+    if (onFourClicks) {
+      if (clickCountRef.current >= 4) {
+        clickCountRef.current = 0;
+        onFourClicks();
+      }
+      return;
+    }
+
+    // Customer site: 3 clicks on Logo opens Admin Login/Portal
+    if (clickCountRef.current >= 3) {
+      clickCountRef.current = 0;
+      if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', '/admin');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        return;
+      }
+    }
 
     if (onClick) {
       onClick();

@@ -1,19 +1,14 @@
 import {
-  AlertCircle,
   Bell,
-  Calendar,
   CheckCircle2,
   Clock,
   Eye,
-  Filter,
   MapPin,
+  MessageCircle,
   Package,
-  Phone,
-  Radio,
   RefreshCw,
   Search,
   Sparkles,
-  User,
   Volume2,
   VolumeX,
   X,
@@ -24,6 +19,13 @@ import { useLanguage } from '../../context/LanguageContext';
 import { Store, subscribeToStore } from '../../services/store';
 import { getSupabaseClient, isSupabaseConnected } from '../../services/supabase';
 import { Order, OrderStatus } from '../../types';
+import {
+  buildCustomerOrderWhatsAppMessage,
+  buildRiderOrderAssignmentMessage,
+  getWhatsAppBusinessUrl,
+  getWhatsAppUrl,
+  triggerAutoWhatsAppOrder,
+} from '../../utils/whatsapp';
 
 interface NewOrderNotification {
   id: string;
@@ -58,6 +60,15 @@ export const AdminOrdersPage: React.FC = () => {
   const [newOrderAlert, setNewOrderAlert] = useState<NewOrderNotification | null>(null);
   const [highlightOrderId, setHighlightOrderId] = useState<string | null>(null);
   const [statusChangeToast, setStatusChangeToast] = useState<StatusChangeNotification | null>(null);
+  const [autoWaEnabled, setAutoWaEnabled] = useState<boolean>(
+    () => Store.getSiteSettings().auto_whatsapp_admin_status ?? true
+  );
+
+  const toggleAutoWa = () => {
+    const next = !autoWaEnabled;
+    setAutoWaEnabled(next);
+    Store.updateSiteSettings({ auto_whatsapp_admin_status: next });
+  };
 
   // Keep soundEnabledRef in sync
   useEffect(() => {
@@ -281,6 +292,9 @@ export const AdminOrdersPage: React.FC = () => {
       if (selectedOrder?.id === orderId) {
         setSelectedOrder(updated);
       }
+      // Trigger Auto WhatsApp to Customer when status changes
+      const settings = Store.getSiteSettings();
+      triggerAutoWhatsAppOrder(updated, settings, 'status_update', autoWaEnabled);
     }
   };
 
@@ -374,50 +388,40 @@ export const AdminOrdersPage: React.FC = () => {
               {t('admin.orders')}
             </h1>
 
-            {/* Supabase Realtime Indicator Pill */}
-            <div
-              className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-2 transition-all ${
-                isRealtimeConnected
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : isSupabaseConnected()
-                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}
-              title={
-                isRealtimeConnected
-                  ? 'Connected to Supabase Realtime (Instant auto-refresh)'
-                  : 'Connecting to Realtime channel...'
-              }
-            >
+            {/* Live Order Feed Indicator Pill */}
+            <div className="px-3 py-1 rounded-full text-xs font-bold border bg-emerald-50 text-emerald-800 border-emerald-200 flex items-center gap-2">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  isRealtimeConnected
-                    ? 'bg-emerald-500 animate-pulse'
-                    : isSupabaseConnected()
-                    ? 'bg-amber-500 animate-ping'
-                    : 'bg-slate-400'
+                  isRealtimeConnected ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500'
                 }`}
               />
-              <span className="hidden sm:inline">
-                {isRealtimeConnected
-                  ? 'Supabase Realtime Live'
-                  : isSupabaseConnected()
-                  ? 'Connecting Realtime...'
-                  : 'Store Polling Mode'}
-              </span>
-              <span className="sm:hidden font-mono text-[10px]">
-                {isRealtimeConnected ? 'LIVE' : 'SYNC'}
-              </span>
+              <span className="hidden sm:inline">Live Order Feed</span>
+              <span className="sm:hidden font-mono text-[10px]">LIVE</span>
             </div>
           </div>
 
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Mathbaria real-time order dispatcher • Live synced with Supabase PostgreSQL
+            মঠবাড়িয়া রিয়েল-টাইম অর্ডার ডিসপ্যাচার ও অটো হোয়াটসঅ্যাপ নোটিফিকেশন কন্ট্রোল
           </p>
         </div>
 
-        {/* Action Controls: Sound Alert, Refresh, Clear */}
+        {/* Action Controls: Auto WhatsApp, Sound Alert, Refresh, Clear */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/* Auto WhatsApp Toggle */}
+          <button
+            type="button"
+            onClick={toggleAutoWa}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+              autoWaEnabled
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+            }`}
+            title="স্ট্যাটাস পরিবর্তন করলে কাস্টমারের হোয়াটসঅ্যাপে অটো মেসেজ যাবে"
+          >
+            <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Auto WhatsApp: {autoWaEnabled ? 'ON' : 'OFF'}</span>
+          </button>
+
           {/* Sound Alert Toggle */}
           <button
             type="button"
@@ -680,18 +684,34 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <select
-                          value={order.assigned_rider_id || ''}
-                          onChange={(e) => Store.assignRiderToOrder(order.id, e.target.value)}
-                          className="text-xs font-semibold rounded-lg px-2 py-1 border border-slate-200 bg-white text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
-                        >
-                          <option value="">-- রাইডার দিন --</option>
-                          {ridersList.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name_bn} ({r.vehicle_type === 'bike' ? '🏍️' : '🚲'})
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={order.assigned_rider_id || ''}
+                            onChange={(e) => Store.assignRiderToOrder(order.id, e.target.value)}
+                            className="text-xs font-semibold rounded-lg px-2 py-1 border border-slate-200 bg-white text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
+                          >
+                            <option value="">-- রাইডার দিন --</option>
+                            {ridersList.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name_bn} ({r.vehicle_type === 'bike' ? '🏍️' : '🚲'})
+                              </option>
+                            ))}
+                          </select>
+                          {order.assigned_rider_phone && (
+                            <a
+                              href={getWhatsAppBusinessUrl(
+                                order.assigned_rider_phone,
+                                buildRiderOrderAssignmentMessage(order, order.assigned_rider_name)
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1 rounded-md bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 transition-colors shrink-0"
+                              title="রাইডারকে WhatsApp Business-এ অর্ডারের সকল বিবরণ পাঠান"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <select
@@ -741,13 +761,28 @@ export const AdminOrdersPage: React.FC = () => {
                         </select>
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => setSelectedOrder(order)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 ml-auto cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Details</span>
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <a
+                            href={getWhatsAppUrl(
+                              order.customer_phone,
+                              buildCustomerOrderWhatsAppMessage(order, 'status_update')
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                            title="কাস্টমারকে হোয়াটসঅ্যাপে অর্ডার আপডেট পাঠান"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WA</span>
+                          </a>
+                          <button
+                            onClick={() => setSelectedOrder(order)}
+                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Details</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -834,6 +869,33 @@ export const AdminOrdersPage: React.FC = () => {
                 <p className="text-slate-600">{selectedOrder.delivery_address}</p>
               </div>
             </div>
+
+            {/* Customer Live Location Link (if provided) */}
+            {selectedOrder.live_location_url && (
+              <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-bold flex items-center gap-1 text-blue-800">
+                    <span>🗺️ কাস্টমারের লাইভ লোকেশন লিংক:</span>
+                  </span>
+                  <a
+                    href={selectedOrder.live_location_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 font-semibold hover:underline truncate block mt-0.5"
+                  >
+                    {selectedOrder.live_location_url}
+                  </a>
+                </div>
+                <a
+                  href={selectedOrder.live_location_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shrink-0 text-[11px]"
+                >
+                  ওপেন ম্যাপ
+                </a>
+              </div>
+            )}
 
             {selectedOrder.special_instructions && (
               <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-700">
@@ -925,7 +987,7 @@ export const AdminOrdersPage: React.FC = () => {
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               {selectedOrder.status !== 'cancelled' ? (
                 <button
                   onClick={() => handleUpdateStatus(selectedOrder.id, 'cancelled')}
@@ -938,12 +1000,46 @@ export const AdminOrdersPage: React.FC = () => {
                 <span className="text-xs text-red-600 font-semibold">Order is cancelled</span>
               )}
 
-              <button
-                onClick={() => setSelectedOrder(null)}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-              >
-                Done
-              </button>
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                {selectedOrder.assigned_rider_phone && (
+                  <a
+                    href={getWhatsAppBusinessUrl(
+                      selectedOrder.assigned_rider_phone,
+                      buildRiderOrderAssignmentMessage(
+                        selectedOrder,
+                        selectedOrder.assigned_rider_name
+                      )
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="রাইডারকে WhatsApp Business-এ ডেলিভারি ও কাস্টমারের সম্পূর্ণ তথ্য পাঠান"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>WhatsApp Rider (Business)</span>
+                  </a>
+                )}
+
+                <a
+                  href={getWhatsAppUrl(
+                    selectedOrder.customer_phone,
+                    buildCustomerOrderWhatsAppMessage(selectedOrder, 'status_update')
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>WhatsApp Customer</span>
+                </a>
+
+                <button
+                  onClick={() => setSelectedOrder(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
         </div>

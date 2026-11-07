@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { MATHBARIA_DELIVERY_AREAS, Store } from '../../services/store';
+import { triggerAutoWhatsAppOrder } from '../../utils/whatsapp';
 
 interface CheckoutPageProps {
   navigate: (route: string) => void;
@@ -19,6 +20,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     deliveryFee,
     discountAmount,
     grandTotal,
+    selectedCity,
+    setSelectedCity,
+    activeCities,
+    availableAreas,
     selectedArea,
     setSelectedArea,
     vehiclePreference,
@@ -46,6 +51,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       ? currentUser.address || ''
       : ''
   );
+  const [liveLocation, setLiveLocation] = useState('');
   const [instructions, setInstructions] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,12 +114,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         };
       });
 
+      const cityNameLabel = lang === 'bn' ? selectedCity.name_bn : selectedCity.name;
+      const areaNameLabel = lang === 'bn' ? selectedArea.name_bn : selectedArea.name;
+
       const newOrder = Store.createOrder({
+        city_id: selectedCity.id,
+        city_name: cityNameLabel,
         customer_id: currentUser?.id,
         customer_name: customerName.trim(),
         customer_phone: cleanPhone,
         delivery_address: address.trim(),
-        delivery_area: lang === 'bn' ? selectedArea.name_bn : selectedArea.name,
+        delivery_area: `${cityNameLabel} - ${areaNameLabel}`,
+        live_location_url: liveLocation.trim() || undefined,
         special_instructions: instructions.trim() || undefined,
         subtotal,
         delivery_charge: deliveryFee,
@@ -128,6 +140,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       });
 
       clearCart();
+
+      // Trigger Auto WhatsApp order confirmation message
+      const siteSettings = Store.getSiteSettings();
+      triggerAutoWhatsAppOrder(
+        newOrder,
+        siteSettings,
+        'new_order',
+        Boolean(siteSettings.auto_whatsapp_order ?? true)
+      );
 
       try {
         confetti({
@@ -219,34 +240,55 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-800 font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                 />
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">
-                {lang === 'bn'
-                  ? 'রাইডার পৌঁছানোর সময় এই নম্বরে কল করবেন।'
-                  : 'Rider will call this number upon arrival.'}
-              </p>
             </div>
 
-            {/* Area Dropdown */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {t('checkout.delivery_area')} <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <select
-                  value={selectedArea.id}
-                  onChange={(e) => {
-                    const area = MATHBARIA_DELIVERY_AREAS.find((a) => a.id === e.target.value);
-                    if (area) setSelectedArea(area);
-                  }}
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                >
-                  {MATHBARIA_DELIVERY_AREAS.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {lang === 'bn' ? a.name_bn : a.name}
-                    </option>
-                  ))}
-                </select>
+            {/* Multi-City & Area Dropdowns */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {lang === 'bn' ? 'শহর / উপজেলা নির্বাচন করুন' : 'Select City / Upazila'}{' '}
+                  <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FF6B1A]" />
+                  <select
+                    value={selectedCity.id}
+                    onChange={(e) => {
+                      const city = activeCities.find((c) => c.id === e.target.value);
+                      if (city) setSelectedCity(city);
+                    }}
+                    className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-orange-200 bg-orange-50/40 text-xs sm:text-sm font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  >
+                    {activeCities.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {lang === 'bn' ? c.name_bn : c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {t('checkout.delivery_area')} <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <select
+                    value={selectedArea.id}
+                    onChange={(e) => {
+                      const area = availableAreas.find((a) => a.id === e.target.value);
+                      if (area) setSelectedArea(area);
+                    }}
+                    className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  >
+                    {availableAreas.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {lang === 'bn' ? a.name_bn : a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -263,6 +305,34 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 placeholder={t('checkout.address_placeholder')}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
               />
+            </div>
+
+            {/* Optional Live Location URL */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
+                <span>
+                  {lang === 'bn' ? '🗺️ লাইভ লোকেশন লিংক (ঐচ্ছিক)' : '🗺️ Live Location Link (Optional)'}
+                </span>
+                <span className="text-[10px] text-slate-400 font-normal">
+                  {lang === 'bn' ? 'WhatsApp বা Google Maps' : 'WhatsApp or Google Maps'}
+                </span>
+              </label>
+              <input
+                type="url"
+                value={liveLocation}
+                onChange={(e) => setLiveLocation(e.target.value)}
+                placeholder={
+                  lang === 'bn'
+                    ? 'যেমন: Google Maps বা WhatsApp Live Location লিংক পেস্ট করুন'
+                    : 'Paste Google Maps or WhatsApp Live Location link'
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+              />
+              <p className="text-[10px] text-slate-400 mt-0.5">
+                {lang === 'bn'
+                  ? 'লোকেশন দিলে রাইডার সরাসরি আপনার বাড়িতে সহজেই পৌঁছাতে পারবে।'
+                  : 'Allows riders to reach your exact doorstep without needing to call.'}
+              </p>
             </div>
 
             {/* Special Instructions */}

@@ -2,6 +2,7 @@ import { SAMPLE_DEMO_RESTAURANTS, SAMPLE_DEMO_FOODS } from './sampleData';
 import {
   CampaignBanner,
   Category,
+  CustomNotification,
   DeliverySetting,
   Food,
   Order,
@@ -14,7 +15,13 @@ import {
   Rider,
   SiteSettings,
 } from '../types';
-import { supabase, getSupabaseClient, isSupabaseConnected } from './supabase';
+import {
+  supabase,
+  getSupabaseClient,
+  isSupabaseConnected,
+  refreshSupabaseBackendStatus,
+  verifyNoExposedSupabaseKeys,
+} from './supabase';
 
 const STORAGE_KEY = 'pengufood_database_v2_prod';
 const ORDERS_STORAGE_KEY = 'pengufood_orders_v2_store';
@@ -244,9 +251,13 @@ export function initSupabaseRealtime(): void {
   }
 }
 
-// Mathbaria pre-configured areas mapped to delivery distance tiers
+import { ServiceCity } from '../types';
+
+// Multi-city & area configuration (Foodpanda / Foodi style)
 export interface DeliveryArea {
   id: string;
+  location_id?: string;
+  city_id?: string;
   name: string;
   name_bn: string;
   tierId: string;
@@ -254,9 +265,70 @@ export interface DeliveryArea {
   estimatedTimeBn: string;
 }
 
+export const DEFAULT_SERVICE_CITIES: ServiceCity[] = [
+  {
+    id: 'city-mathbaria',
+    name: 'Mathbaria',
+    name_bn: 'মঠবাড়িয়া',
+    district: 'Pirojpur',
+    district_bn: 'পিরোজপুর',
+    is_active: true,
+  },
+  {
+    id: 'city-pirojpur',
+    name: 'Pirojpur Sadar',
+    name_bn: 'পিরোজপুর সদর',
+    district: 'Pirojpur',
+    district_bn: 'পিরোজপুর',
+    is_active: true,
+  },
+  {
+    id: 'city-bhandaria',
+    name: 'Bhandaria',
+    name_bn: 'ভান্ডারিয়া',
+    district: 'Pirojpur',
+    district_bn: 'পিরোজপুর',
+    is_active: true,
+  },
+  {
+    id: 'city-patharghata',
+    name: 'Patharghata',
+    name_bn: 'পাথরঘাটা',
+    district: 'Barguna',
+    district_bn: 'বরগুনা',
+    is_active: true,
+  },
+  {
+    id: 'city-bamna',
+    name: 'Bamna',
+    name_bn: 'বামনা',
+    district: 'Barguna',
+    district_bn: 'বরগুনা',
+    is_active: true,
+  },
+  {
+    id: 'city-barishal',
+    name: 'Barishal City',
+    name_bn: 'বরিশাল সিটি',
+    district: 'Barishal',
+    district_bn: 'বরিশাল',
+    is_active: true,
+  },
+  {
+    id: 'city-dhaka',
+    name: 'Dhaka City',
+    name_bn: 'ঢাকা সিটি',
+    district: 'Dhaka',
+    district_bn: 'ঢাকা',
+    is_active: true,
+  },
+];
+
 export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
+  // Mathbaria
   {
     id: 'area-sadar',
+    city_id: 'city-mathbaria',
     name: 'Mathbaria Sadar Bazar',
     name_bn: 'মঠবাড়িয়া সদর বাজার',
     tierId: 'tier-1',
@@ -265,6 +337,7 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-bandar',
+    city_id: 'city-mathbaria',
     name: 'Bandar Road & Ferry Ghat',
     name_bn: 'বন্দর রোড ও ফেরিঘাট এলাকা',
     tierId: 'tier-1',
@@ -273,6 +346,7 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-hospital',
+    city_id: 'city-mathbaria',
     name: 'Hospital Road & Upazila Parishad',
     name_bn: 'হাসপাতাল রোড ও উপজেলা পরিষদ',
     tierId: 'tier-1',
@@ -281,6 +355,7 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-mirukhali',
+    city_id: 'city-mathbaria',
     name: 'Mirukhali Road Junction',
     name_bn: 'মিরুখালী রোড সংযোগ মোড়',
     tierId: 'tier-2',
@@ -289,6 +364,7 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-tikikata',
+    city_id: 'city-mathbaria',
     name: 'Tikikata Union Road',
     name_bn: 'টিকিকাটা ইউনিয়ন রোড',
     tierId: 'tier-2',
@@ -297,6 +373,7 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-tuskhali',
+    city_id: 'city-mathbaria',
     name: 'Tuskhali Bazar Area',
     name_bn: 'তুষখালী বাজার এলাকা',
     tierId: 'tier-3',
@@ -305,6 +382,7 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-sapleza',
+    city_id: 'city-mathbaria',
     name: 'Sapleza Bazar & Coast',
     name_bn: 'সাপলেজা বাজার ও উপকূলীয় এলাকা',
     tierId: 'tier-3',
@@ -313,15 +391,132 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
   },
   {
     id: 'area-betmore',
+    city_id: 'city-mathbaria',
     name: 'Betmore Rajpara',
     name_bn: 'বেতমোড় রাজপাড়া এলাকা',
     tierId: 'tier-3',
     estimatedTime: '45-60 mins',
     estimatedTimeBn: '৪৫-৬০ মিনিট',
   },
+  // Pirojpur Sadar
+  {
+    id: 'area-pirojpur-sadar',
+    city_id: 'city-pirojpur',
+    name: 'Pirojpur Town Center & Puratan Bus Stand',
+    name_bn: 'পিরোজপুর সদর ও পুরাতন বাসস্ট্যান্ড',
+    tierId: 'tier-1',
+    estimatedTime: '20-30 mins',
+    estimatedTimeBn: '২০-৩০ মিনিট',
+  },
+  {
+    id: 'area-pirojpur-bypass',
+    city_id: 'city-pirojpur',
+    name: 'C&B Road & College Road',
+    name_bn: 'সিএন্ডবি রোড ও সরকারি কলেজ রোড',
+    tierId: 'tier-1',
+    estimatedTime: '25-35 mins',
+    estimatedTimeBn: '২৫-৩৫ মিনিট',
+  },
+  {
+    id: 'area-pirojpur-hularhat',
+    city_id: 'city-pirojpur',
+    name: 'Hularhat Launch Ghat Area',
+    name_bn: 'হুলারহাট লঞ্চঘাট ও বন্দর এলাকা',
+    tierId: 'tier-2',
+    estimatedTime: '35-45 mins',
+    estimatedTimeBn: '৩৫-৪৫ মিনিট',
+  },
+  // Bhandaria
+  {
+    id: 'area-bhandaria-bazar',
+    city_id: 'city-bhandaria',
+    name: 'Bhandaria Sadar Bazar & Port',
+    name_bn: 'ভান্ডারিয়া সদর বাজার ও বন্দর',
+    tierId: 'tier-1',
+    estimatedTime: '20-30 mins',
+    estimatedTimeBn: '২০-৩০ মিনিট',
+  },
+  {
+    id: 'area-bhandaria-ikri',
+    city_id: 'city-bhandaria',
+    name: 'Ikri & Telikhali Road',
+    name_bn: 'ইকড়ি ও তেলিখালী রোড এলাকা',
+    tierId: 'tier-2',
+    estimatedTime: '35-45 mins',
+    estimatedTimeBn: '৩৫-৪৫ মিনিট',
+  },
+  // Patharghata
+  {
+    id: 'area-patharghata-sadar',
+    city_id: 'city-patharghata',
+    name: 'Patharghata Pouroshava & BFDC Ghat',
+    name_bn: 'পাথরঘাটা পৌরসভা ও বিএফডিসি ঘাট',
+    tierId: 'tier-1',
+    estimatedTime: '20-30 mins',
+    estimatedTimeBn: '২০-৩০ মিনিট',
+  },
+  {
+    id: 'area-patharghata-haritana',
+    city_id: 'city-patharghata',
+    name: 'Haritana & Kalmegha Road',
+    name_bn: 'হরিণঘাটা ও কালমেঘা রোড',
+    tierId: 'tier-2',
+    estimatedTime: '35-45 mins',
+    estimatedTimeBn: '৩৫-৪৫ মিনিট',
+  },
+  // Bamna
+  {
+    id: 'area-bamna-sadar',
+    city_id: 'city-bamna',
+    name: 'Bamna Sadar & College Road',
+    name_bn: 'বামনা সদর ও কলেজ রোড',
+    tierId: 'tier-1',
+    estimatedTime: '20-30 mins',
+    estimatedTimeBn: '২০-৩০ মিনিট',
+  },
+  // Barishal City
+  {
+    id: 'area-barishal-sadar',
+    city_id: 'city-barishal',
+    name: 'Sadar Road, Nathullabad &launch Ghat',
+    name_bn: 'সদর রোড, নথুল্লাবাদ ও লঞ্চঘাট',
+    tierId: 'tier-1',
+    estimatedTime: '25-35 mins',
+    estimatedTimeBn: '২৫-৩৫ মিনিট',
+  },
+  {
+    id: 'area-barishal-rupatali',
+    city_id: 'city-barishal',
+    name: 'Rupatali, Chowmatha & University Area',
+    name_bn: 'রুপাতলী, চৌমাথা ও বিশ্ববিদ্যালয় এলাকা',
+    tierId: 'tier-2',
+    estimatedTime: '30-45 mins',
+    estimatedTimeBn: '৩০-৪৫ মিনিট',
+  },
+  // Dhaka City
+  {
+    id: 'area-dhaka-dhanmondi',
+    city_id: 'city-dhaka',
+    name: 'Dhanmondi, Mirpur & Mohammadpur',
+    name_bn: 'ধানমন্ডি, মিরপুর ও মোহাম্মদপুর',
+    tierId: 'tier-1',
+    estimatedTime: '25-35 mins',
+    estimatedTimeBn: '২৫-৩৫ মিনিট',
+  },
+  {
+    id: 'area-dhaka-uttara',
+    city_id: 'city-dhaka',
+    name: 'Uttara, Banani & Gulshan',
+    name_bn: 'উত্তরা, বনানী ও গুলশান',
+    tierId: 'tier-2',
+    estimatedTime: '30-45 mins',
+    estimatedTimeBn: '৩০-৪৫ মিনিট',
+  },
 ];
 
 interface InitialState {
+  cities?: ServiceCity[];
+  delivery_areas?: DeliveryArea[];
   restaurants: Restaurant[];
   categories: Category[];
   foods: Food[];
@@ -332,21 +527,105 @@ interface InitialState {
   riders: Rider[];
   promotions: PromoCode[];
   campaigns: CampaignBanner[];
+  custom_notifications?: CustomNotification[];
+}
+
+const BENGALI_TO_ENGLISH_DIGITS: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+export function parsePriceSearchQuery(query: string): number | null {
+  if (!query || !query.trim()) return null;
+  const normalized = query
+    .trim()
+    .replace(/[০-৯]/g, (d) => BENGALI_TO_ENGLISH_DIGITS[d] || d)
+    .toLowerCase()
+    .replace(/৳|tk|taka|টাকা|দাম|price|,|\s+/gi, '');
+
+  if (!/^\d+$/.test(normalized)) return null;
+  const num = Number(normalized);
+  if (Number.isNaN(num) || num < 10 || num > 50000) return null;
+  return num;
+}
+
+export function filterFoodsBySmartSearch(
+  foods: Food[],
+  query: string,
+  lang: 'bn' | 'en' = 'bn'
+): Food[] {
+  const q = query.trim();
+  if (!q) return foods;
+
+  const targetPrice = parsePriceSearchQuery(q);
+  if (targetPrice !== null) {
+    // Primary range: ±50৳ (e.g., 200 -> 150 to 250)
+    const min50 = Math.max(0, targetPrice - 50);
+    const max50 = targetPrice + 50;
+    const within50 = foods
+      .filter((f) => f.price >= min50 && f.price <= max50)
+      .sort((a, b) => Math.abs(a.price - targetPrice) - Math.abs(b.price - targetPrice));
+
+    // Extended suggestion range: ±100৳ (e.g., 200 -> 100 to 300)
+    const min100 = Math.max(0, targetPrice - 100);
+    const max100 = targetPrice + 100;
+    const within100Extra = foods
+      .filter(
+        (f) =>
+          f.price >= min100 &&
+          f.price <= max100 &&
+          !(f.price >= min50 && f.price <= max50)
+      )
+      .sort((a, b) => Math.abs(a.price - targetPrice) - Math.abs(b.price - targetPrice));
+
+    return [...within50, ...within100Extra];
+  }
+
+  const lower = q.toLowerCase();
+  return foods.filter((food) => {
+    const nameBn = (food.name_bn || '').toLowerCase();
+    const nameEn = (food.name || '').toLowerCase();
+    const descBn = (food.description_bn || '').toLowerCase();
+    const descEn = (food.description || '').toLowerCase();
+    const priceStr = String(food.price);
+    void lang;
+    return (
+      nameBn.includes(lower) ||
+      nameEn.includes(lower) ||
+      descBn.includes(lower) ||
+      descEn.includes(lower) ||
+      priceStr.includes(lower)
+    );
+  });
 }
 
 const DEFAULT_SEED_DATA: InitialState = {
   site_settings: {
     id: 'site-settings-1',
-    business_name: 'PenguFood Mathbaria',
-    business_name_bn: 'পেঙ্গুফুড মঠবাড়িয়া',
+    business_name: 'PenguFood',
+    business_name_bn: 'পেঙ্গুফুড',
     contact_number: '01813097020',
     whatsapp_number: '01813097020',
     hotline_number: '01813097020',
     service_area: 'Mathbaria Upazila, Pirojpur, Bangladesh',
     service_area_bn: 'মঠবাড়িয়া উপজেলা, পিরোজপুর, বাংলাদেশ',
-    announcement: '🎉 Fast & fresh delivery across Mathbaria! Hotline & WhatsApp: 01813097020',
-    announcement_bn: '🎉 মঠবাড়িয়া শহরে দ্রুত ও গরম খাবারের নির্ভরযোগ্য ডেলিভারি! হটলাইন ও হোয়াটসঅ্যাপ: ০১৮১৩০৯৭০২০',
+    announcement: '🎉 Fast & fresh delivery! Hotline & WhatsApp: 01813097020',
+    announcement_bn: '🎉 দ্রুত ও গরম খাবারের নির্ভরযোগ্য ডেলিভারি! হটলাইন ও হোয়াটসঅ্যাপ: ০১৮১৩০৯৭০২০',
     is_announcement_active: true,
+    banner_slide_mode: 'auto',
+    banner_slide_interval: 4,
+    auto_whatsapp_order: true,
+    auto_whatsapp_admin_status: true,
+    whatsapp_webhook_url: '',
+    whatsapp_api_token: '',
   },
   delivery_settings: [
     {
@@ -445,6 +724,8 @@ const DEFAULT_SEED_DATA: InitialState = {
       is_active: true,
     },
   ],
+  cities: [...DEFAULT_SERVICE_CITIES],
+  delivery_areas: [...MATHBARIA_DELIVERY_AREAS],
   restaurants: [],
   foods: [],
   orders: [],
@@ -454,85 +735,14 @@ const DEFAULT_SEED_DATA: InitialState = {
       full_name: 'PenguFood Administrator',
       phone: '01813097020',
       role: 'admin',
-      address: 'Central Control Station, Mathbaria',
+      address: 'Central Control Station',
       created_at: new Date().toISOString(),
     },
   ],
-  riders: [
-    {
-      id: 'rider-1',
-      name: 'Imran Hossain',
-      name_bn: 'ইমরান হোসেন',
-      phone: '01711223344',
-      vehicle_type: 'bike',
-      vehicle_number: 'Pirojpur-Ha-11-2450',
-      nid_number: '1998791580001',
-      is_verified: true,
-      status: 'online',
-      rating: 4.9,
-      per_delivery_fee: 35,
-      total_deliveries: 18,
-      total_earnings: 630,
-      cod_collected: 0,
-      cod_settled: 4200,
-      created_at: new Date().toISOString(),
-    },
-    {
-      id: 'rider-2',
-      name: 'Rakibul Islam',
-      name_bn: 'রাকিবুল ইসলাম',
-      phone: '01822334455',
-      vehicle_type: 'cycle',
-      vehicle_number: 'PF-Cycle-02',
-      nid_number: '2001791580042',
-      is_verified: true,
-      status: 'online',
-      rating: 4.8,
-      per_delivery_fee: 25,
-      total_deliveries: 12,
-      total_earnings: 300,
-      cod_collected: 0,
-      cod_settled: 2800,
-      created_at: new Date().toISOString(),
-    },
-  ],
-  promotions: [
-    {
-      id: 'promo-1',
-      code: 'MATHBARIA20',
-      title: '20% Off Special Welcome Offer',
-      title_bn: 'মঠবাড়িয়া স্পেশাল ২০% ডিসকাউন্ট',
-      discount_type: 'percentage',
-      discount_value: 20,
-      min_order: 200,
-      is_active: true,
-      created_at: new Date().toISOString(),
-    },
-    {
-      id: 'promo-2',
-      code: 'FREEDEL',
-      title: 'Free Delivery on Orders ৳350+',
-      title_bn: '৩৫০+ টাকার অর্ডারে ফ্রি ডেলিভারি',
-      discount_type: 'free_delivery',
-      discount_value: 100,
-      min_order: 350,
-      is_active: true,
-      created_at: new Date().toISOString(),
-    },
-  ],
-  campaigns: [
-    {
-      id: 'camp-1',
-      title: 'Order Now in Mathbaria! Up to 20% Off',
-      title_bn: 'এখনই অর্ডার করুন মঠবাড়িয়ায়! কুপন: MATHBARIA20',
-      subtitle: 'Use code MATHBARIA20 on orders over ৳200 for instant discount',
-      subtitle_bn: '২০০ টাকার বেশি অর্ডারে MATHBARIA20 কোড ব্যবহারে ২০% ছাড়!',
-      promo_code: 'MATHBARIA20',
-      image_url: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&auto=format&fit=crop&q=80',
-      is_active: true,
-      created_at: new Date().toISOString(),
-    },
-  ],
+  riders: [],
+  promotions: [],
+  campaigns: [],
+  custom_notifications: [],
 };
 
 function getLocalData(): InitialState {
@@ -555,6 +765,24 @@ function getLocalData(): InitialState {
     const parsed = JSON.parse(raw) as InitialState;
     let modified = false;
 
+    if (!Array.isArray(parsed.cities) || parsed.cities.length === 0) {
+      parsed.cities = [...DEFAULT_SERVICE_CITIES];
+      modified = true;
+    }
+
+    if (!Array.isArray(parsed.delivery_areas) || parsed.delivery_areas.length === 0) {
+      parsed.delivery_areas = [...MATHBARIA_DELIVERY_AREAS];
+      modified = true;
+    } else {
+      // Ensure any new default cities' areas are merged in
+      for (const defaultArea of MATHBARIA_DELIVERY_AREAS) {
+        if (!parsed.delivery_areas.some((a) => a.id === defaultArea.id)) {
+          parsed.delivery_areas.push(defaultArea);
+          modified = true;
+        }
+      }
+    }
+
     // Always merge dedicated orders store so orders are never lost
     if (!Array.isArray(parsed.orders)) {
       parsed.orders = dedicatedOrders;
@@ -563,13 +791,33 @@ function getLocalData(): InitialState {
       parsed.orders = mergeOrdersList(parsed.orders, dedicatedOrders);
     }
 
-    // Auto-purge dummy/sample seed items (starting with 'food-' and 'rest-') so user can set real items
+    // Auto-purge dummy/sample seed items (food-*, rest-*, rider-1/2, promo-1/2, camp-1) so only real user-created items remain
     if (parsed.foods && parsed.foods.some((f) => f.id.startsWith('food-'))) {
       parsed.foods = parsed.foods.filter((f) => !f.id.startsWith('food-'));
       modified = true;
     }
     if (parsed.restaurants && parsed.restaurants.some((r) => r.id.startsWith('rest-'))) {
       parsed.restaurants = parsed.restaurants.filter((r) => !r.id.startsWith('rest-'));
+      modified = true;
+    }
+    if (
+      parsed.riders &&
+      parsed.riders.some((r) => r.id === 'rider-1' || r.id === 'rider-2')
+    ) {
+      parsed.riders = parsed.riders.filter((r) => r.id !== 'rider-1' && r.id !== 'rider-2');
+      modified = true;
+    }
+    if (
+      parsed.promotions &&
+      parsed.promotions.some((p) => p.id === 'promo-1' || p.id === 'promo-2')
+    ) {
+      parsed.promotions = parsed.promotions.filter(
+        (p) => p.id !== 'promo-1' && p.id !== 'promo-2'
+      );
+      modified = true;
+    }
+    if (parsed.campaigns && parsed.campaigns.some((c) => c.id === 'camp-1')) {
+      parsed.campaigns = parsed.campaigns.filter((c) => c.id !== 'camp-1');
       modified = true;
     }
 
@@ -591,23 +839,23 @@ function getLocalData(): InitialState {
         parsed.site_settings.hotline_number = '01813097020';
         if (parsed.site_settings.announcement?.includes('Pay with Cash on Delivery.')) {
           parsed.site_settings.announcement =
-            '🎉 Fast & fresh delivery across Mathbaria! Hotline & WhatsApp: 01813097020';
+            '🎉 Fast & fresh delivery across multiple cities! Hotline & WhatsApp: 01813097020';
           parsed.site_settings.announcement_bn =
-            '🎉 মঠবাড়িয়া শহরে দ্রুত ও গরম খাবারের নির্ভরযোগ্য ডেলিভারি! হটলাইন ও হোয়াটসঅ্যাপ: ০১৮১৩০৯৭০২০';
+            '🎉 যেকোনো লোকেশনে দ্রুত ও গরম খাবারের নির্ভরযোগ্য ডেলিভারি! হটলাইন ও হোয়াটসঅ্যাপ: ০১৮১৩০৯৭০২০';
         }
         modified = true;
       }
     }
     if (!Array.isArray(parsed.riders)) {
-      parsed.riders = DEFAULT_SEED_DATA.riders;
+      parsed.riders = [];
       modified = true;
     }
     if (!Array.isArray(parsed.promotions)) {
-      parsed.promotions = DEFAULT_SEED_DATA.promotions;
+      parsed.promotions = [];
       modified = true;
     }
     if (!Array.isArray(parsed.campaigns)) {
-      parsed.campaigns = DEFAULT_SEED_DATA.campaigns;
+      parsed.campaigns = [];
       modified = true;
     }
     if (Array.isArray(parsed.delivery_settings)) {
@@ -687,21 +935,39 @@ async function syncSingleOrderToSupabase(newOrder: Order): Promise<void> {
       payment_method: newOrder.payment_method,
     };
 
-    // Attempt 1: insert with explicit id
+    const partitionedPayload = {
+      id: newOrder.id,
+      ...basePayload,
+      location_id: newOrder.location_id || newOrder.city_id || 'city-mathbaria',
+      city_id: newOrder.city_id || newOrder.location_id || 'city-mathbaria',
+      city_name: newOrder.city_name || null,
+      live_location_url: newOrder.live_location_url || null,
+    };
+
+    // Attempt 1: insert with multi-location partitioning fields (location_id, city_id, live_location_url)
     let { data: remoteOrder, error: orderErr } = await client
       .from('orders')
-      .upsert({ id: newOrder.id, ...basePayload }, { onConflict: 'order_code' })
+      .upsert(partitionedPayload, { onConflict: 'order_code' })
       .select()
       .maybeSingle();
 
-    // Attempt 2: fallback if orders.id column is UUID type in an older Supabase table
+    // Attempt 2: fallback if location_id column is not yet migrated in an older Supabase table
     if (orderErr) {
-      const retry = await client
+      const retryBase = await client
         .from('orders')
-        .insert(basePayload)
+        .upsert({ id: newOrder.id, ...basePayload }, { onConflict: 'order_code' })
         .select()
         .maybeSingle();
-      remoteOrder = retry.data;
+      if (!retryBase.error) {
+        remoteOrder = retryBase.data;
+      } else {
+        const retryUuid = await client
+          .from('orders')
+          .insert(basePayload)
+          .select()
+          .maybeSingle();
+        remoteOrder = retryUuid.data;
+      }
     }
 
     const targetOrderId = remoteOrder?.id || newOrder.id;
@@ -749,7 +1015,9 @@ export const Store = {
   async init(): Promise<void> {
     if (isInitialized) return;
     isInitialized = true;
-    if (isSupabaseConnected()) {
+    verifyNoExposedSupabaseKeys();
+    const connected = await refreshSupabaseBackendStatus();
+    if (connected || isSupabaseConnected()) {
       try {
         await this.fetchFromSupabase();
         initSupabaseRealtime();
@@ -995,8 +1263,12 @@ export const Store = {
     const cleanTags = (restaurant.tags || []).filter(
       (t) => typeof t === 'string' && !t.startsWith('__design__:')
     );
+    const resolvedLocationId =
+      restaurant.location_id || restaurant.city_id || 'city-mathbaria';
     const normalizedRestaurant: Restaurant = {
       ...restaurant,
+      location_id: resolvedLocationId,
+      city_id: restaurant.city_id || resolvedLocationId,
       tags: cleanTags,
     };
 
@@ -1016,23 +1288,32 @@ export const Store = {
         const supabaseTags = normalizedRestaurant.card_design
           ? [...cleanTags, `__design__:${JSON.stringify(normalizedRestaurant.card_design)}`]
           : cleanTags;
+        const baseRestRow = {
+          id: normalizedRestaurant.id,
+          name: normalizedRestaurant.name,
+          name_bn: normalizedRestaurant.name_bn,
+          image_url: normalizedRestaurant.image_url,
+          rating: normalizedRestaurant.rating,
+          review_count: normalizedRestaurant.review_count,
+          delivery_time: normalizedRestaurant.delivery_time,
+          min_order: normalizedRestaurant.min_order,
+          address: normalizedRestaurant.address,
+          address_bn: normalizedRestaurant.address_bn,
+          is_active: normalizedRestaurant.is_active,
+          tags: supabaseTags,
+        };
         client
           .from('restaurants')
           .upsert({
-            id: normalizedRestaurant.id,
-            name: normalizedRestaurant.name,
-            name_bn: normalizedRestaurant.name_bn,
-            image_url: normalizedRestaurant.image_url,
-            rating: normalizedRestaurant.rating,
-            review_count: normalizedRestaurant.review_count,
-            delivery_time: normalizedRestaurant.delivery_time,
-            min_order: normalizedRestaurant.min_order,
-            address: normalizedRestaurant.address,
-            address_bn: normalizedRestaurant.address_bn,
-            is_active: normalizedRestaurant.is_active,
-            tags: supabaseTags,
+            ...baseRestRow,
+            location_id: normalizedRestaurant.location_id,
+            city_id: normalizedRestaurant.city_id,
           })
-          .then();
+          .then(({ error }) => {
+            if (error) {
+              client.from('restaurants').upsert(baseRestRow).then();
+            }
+          });
       }
     }
 
@@ -1059,6 +1340,37 @@ export const Store = {
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
   },
+  getCustomerVisibleOrders(currentUser?: Profile | null): Order[] {
+    const allOrders = this.getOrders();
+    // 1. If logged into an account, return permanent order history for this user
+    if (currentUser && currentUser.role === 'customer') {
+      const cleanUserPhone = (currentUser.phone || '').replace(/\D/g, '');
+      return allOrders.filter((o) => {
+        const cleanOrderPhone = (o.customer_phone || '').replace(/\D/g, '');
+        return (
+          o.customer_id === currentUser.id ||
+          (cleanUserPhone.length >= 10 && cleanOrderPhone === cleanUserPhone)
+        );
+      });
+    }
+    if (currentUser && currentUser.role === 'admin') {
+      return allOrders;
+    }
+
+    // 2. If NOT logged in (guest), only show orders placed in the current open app session (sessionStorage).
+    // Once the app/tab is closed, sessionStorage clears automatically.
+    if (typeof window === 'undefined') return [];
+    try {
+      const rawSession = sessionStorage.getItem('pengufood_guest_session_orders_v1');
+      if (!rawSession) return [];
+      const sessionKeys: string[] = JSON.parse(rawSession);
+      if (!Array.isArray(sessionKeys) || sessionKeys.length === 0) return [];
+      const keySet = new Set(sessionKeys);
+      return allOrders.filter((o) => keySet.has(o.id) || keySet.has(o.order_code));
+    } catch {
+      return [];
+    }
+  },
   getOrderById(id: string): Order | undefined {
     return getLocalData().orders.find((o) => o.id === id || o.order_code === id);
   },
@@ -1083,10 +1395,15 @@ export const Store = {
     const calculatedRiderPayment =
       orderData.rider_payment ?? Math.max(25, Math.round(orderData.delivery_charge * 0.85));
 
+    const resolvedOrderLocation =
+      orderData.location_id || orderData.city_id || 'city-mathbaria';
+
     const newOrder: Order = {
       ...orderData,
       id,
       order_code: orderCode,
+      location_id: resolvedOrderLocation,
+      city_id: orderData.city_id || resolvedOrderLocation,
       payment_status: orderData.payment_status || 'pending',
       commission_amount: orderData.commission_amount ?? calculatedCommission,
       rider_payment: calculatedRiderPayment,
@@ -1096,6 +1413,21 @@ export const Store = {
 
     data.orders.unshift(newOrder);
     saveLocalData(data);
+
+    // Record in sessionStorage so guest users can see this order until they close the app
+    if (typeof window !== 'undefined') {
+      try {
+        const rawSession = sessionStorage.getItem('pengufood_guest_session_orders_v1');
+        const existingKeys: string[] = rawSession ? JSON.parse(rawSession) : [];
+        const updatedKeys = Array.from(
+          new Set([newOrder.id, newOrder.order_code, ...(Array.isArray(existingKeys) ? existingKeys : [])])
+        );
+        sessionStorage.setItem('pengufood_guest_session_orders_v1', JSON.stringify(updatedKeys));
+      } catch {
+        // ignore sessionStorage error
+      }
+    }
+
     notifyStoreChange('ORDER_CREATED', newOrder);
 
     // Sync to Supabase in background if connected (with automatic fallback for FK / schema differences)
@@ -1198,23 +1530,66 @@ export const Store = {
     return (getLocalData().riders || []).find((r) => r.id === id);
   },
   saveRider(rider: Rider): Rider {
+    const resolvedLocationId = rider.location_id || rider.city_id || 'city-mathbaria';
+    const normalizedRider: Rider = {
+      ...rider,
+      location_id: resolvedLocationId,
+      city_id: rider.city_id || resolvedLocationId,
+    };
     const data = getLocalData();
     if (!Array.isArray(data.riders)) data.riders = [];
-    const idx = data.riders.findIndex((r) => r.id === rider.id);
+    const idx = data.riders.findIndex((r) => r.id === normalizedRider.id);
     if (idx >= 0) {
-      data.riders[idx] = rider;
+      data.riders[idx] = normalizedRider;
     } else {
-      data.riders.push(rider);
+      data.riders.push(normalizedRider);
     }
     saveLocalData(data);
-    notifyStoreChange('RIDER_UPDATED', rider);
-    return rider;
+    notifyStoreChange('RIDER_UPDATED', normalizedRider);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('riders')
+          .upsert({
+            id: normalizedRider.id,
+            location_id: normalizedRider.location_id,
+            city_id: normalizedRider.city_id,
+            name: normalizedRider.name,
+            name_bn: normalizedRider.name_bn,
+            phone: normalizedRider.phone,
+            vehicle_type: normalizedRider.vehicle_type,
+            vehicle_number: normalizedRider.vehicle_number || null,
+            nid_number: normalizedRider.nid_number || null,
+            image_url: normalizedRider.image_url || null,
+            is_verified: normalizedRider.is_verified,
+            status: normalizedRider.status,
+            rating: normalizedRider.rating,
+            per_delivery_fee: normalizedRider.per_delivery_fee,
+            total_deliveries: normalizedRider.total_deliveries,
+            total_earnings: normalizedRider.total_earnings,
+            cod_collected: normalizedRider.cod_collected,
+            cod_settled: normalizedRider.cod_settled,
+          })
+          .then();
+      }
+    }
+
+    return normalizedRider;
   },
   deleteRider(id: string): boolean {
     const data = getLocalData();
     data.riders = (data.riders || []).filter((r) => r.id !== id);
     saveLocalData(data);
     notifyStoreChange('RIDER_DELETED', { id });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('riders').delete().eq('id', id).then();
+      }
+    }
     return true;
   },
   settleRiderCod(riderId: string): Rider | undefined {
@@ -1335,6 +1710,35 @@ export const Store = {
     return true;
   },
 
+  // Custom In-App Notifications Broadcast by Admin
+  getCustomNotifications(): CustomNotification[] {
+    return getLocalData().custom_notifications || [];
+  },
+  sendCustomNotification(
+    notif: Omit<CustomNotification, 'id' | 'created_at'>
+  ): CustomNotification {
+    const data = getLocalData();
+    if (!Array.isArray(data.custom_notifications)) {
+      data.custom_notifications = [];
+    }
+    const created: CustomNotification = {
+      ...notif,
+      id: `notif-custom-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      created_at: new Date().toISOString(),
+    };
+    data.custom_notifications.unshift(created);
+    saveLocalData(data);
+    notifyStoreChange('CUSTOM_NOTIFICATION_SENT', created);
+    return created;
+  },
+  deleteCustomNotification(id: string): boolean {
+    const data = getLocalData();
+    data.custom_notifications = (data.custom_notifications || []).filter((n) => n.id !== id);
+    saveLocalData(data);
+    notifyStoreChange('CUSTOM_NOTIFICATION_DELETED', { id });
+    return true;
+  },
+
   clearAllOrders(): void {
     const data = getLocalData();
     data.orders = [];
@@ -1354,6 +1758,11 @@ export const Store = {
     const prevRests = data.restaurants.length;
     data.foods = data.foods.filter((f) => !f.id.startsWith('food-'));
     data.restaurants = data.restaurants.filter((r) => !r.id.startsWith('rest-'));
+    data.riders = (data.riders || []).filter((r) => r.id !== 'rider-1' && r.id !== 'rider-2');
+    data.promotions = (data.promotions || []).filter(
+      (p) => p.id !== 'promo-1' && p.id !== 'promo-2'
+    );
+    data.campaigns = (data.campaigns || []).filter((c) => c.id !== 'camp-1');
     saveLocalData(data);
     notifyStoreChange('DUMMY_DATA_CLEARED');
     return {
@@ -1376,6 +1785,121 @@ export const Store = {
     data.foods = [...SAMPLE_DEMO_FOODS];
     saveLocalData(data);
     notifyStoreChange('SAMPLE_DATA_LOADED');
+  },
+
+  // Multi-City & Area Management (Foodpanda / Foodi Style)
+  getCities(): ServiceCity[] {
+    return getLocalData().cities || [...DEFAULT_SERVICE_CITIES];
+  },
+  getActiveCities(): ServiceCity[] {
+    return (getLocalData().cities || [...DEFAULT_SERVICE_CITIES]).filter((c) => c.is_active);
+  },
+  saveCity(city: ServiceCity): ServiceCity {
+    const data = getLocalData();
+    if (!Array.isArray(data.cities)) data.cities = [...DEFAULT_SERVICE_CITIES];
+    const idx = data.cities.findIndex((c) => c.id === city.id);
+    if (idx >= 0) {
+      data.cities[idx] = city;
+    } else {
+      data.cities.push(city);
+    }
+    saveLocalData(data);
+    notifyStoreChange('CITY_UPDATED', city);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('locations')
+          .upsert({
+            id: city.id,
+            name: city.name,
+            name_bn: city.name_bn,
+            district: city.district || null,
+            district_bn: city.district_bn || null,
+            is_active: city.is_active,
+          })
+          .then();
+      }
+    }
+
+    return city;
+  },
+  deleteCity(cityId: string): boolean {
+    const data = getLocalData();
+    if (!Array.isArray(data.cities)) return false;
+    data.cities = data.cities.filter((c) => c.id !== cityId);
+    saveLocalData(data);
+    notifyStoreChange('CITY_DELETED', { id: cityId });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('locations').delete().eq('id', cityId).then();
+      }
+    }
+    return true;
+  },
+  getDeliveryAreas(cityId?: string): DeliveryArea[] {
+    const allAreas = getLocalData().delivery_areas || [...MATHBARIA_DELIVERY_AREAS];
+    if (!cityId || cityId === 'all') return allAreas;
+    const filtered = allAreas.filter((a) => !a.city_id || a.city_id === cityId);
+    return filtered.length > 0 ? filtered : allAreas;
+  },
+  saveDeliveryArea(area: DeliveryArea): DeliveryArea {
+    const data = getLocalData();
+    if (!Array.isArray(data.delivery_areas)) {
+      data.delivery_areas = [...MATHBARIA_DELIVERY_AREAS];
+    }
+    const idx = data.delivery_areas.findIndex((a) => a.id === area.id);
+    if (idx >= 0) {
+      data.delivery_areas[idx] = area;
+    } else {
+      data.delivery_areas.push(area);
+    }
+    saveLocalData(data);
+    notifyStoreChange('DELIVERY_AREA_UPDATED', area);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        const locId = area.location_id || area.city_id || 'city-mathbaria';
+        const matchedTier = (data.delivery_settings || []).find((t) => t.id === area.tierId);
+        const resolvedFee = matchedTier ? matchedTier.delivery_fee : 30;
+        client
+          .from('delivery_areas')
+          .upsert({
+            id: area.id,
+            location_id: locId,
+            city_id: locId,
+            name: area.name,
+            name_bn: area.name_bn,
+            delivery_fee: resolvedFee,
+            cycle_fee: matchedTier?.cycle_fee ?? resolvedFee,
+            bike_fee: matchedTier?.bike_fee ?? resolvedFee + 15,
+            estimated_time: area.estimatedTime || '20-30 mins',
+            is_active: true,
+          })
+          .then();
+      }
+    }
+
+    return area;
+  },
+  deleteDeliveryArea(areaId: string): boolean {
+    const data = getLocalData();
+    if (!Array.isArray(data.delivery_areas)) return false;
+    data.delivery_areas = data.delivery_areas.filter((a) => a.id !== areaId);
+    saveLocalData(data);
+    notifyStoreChange('DELIVERY_AREA_DELETED', { id: areaId });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('delivery_areas').delete().eq('id', areaId).then();
+      }
+    }
+    return true;
   },
 
   // Delivery Settings
@@ -1832,8 +2356,33 @@ CREATE TABLE IF NOT EXISTS public.site_settings (
     announcement TEXT,
     announcement_bn TEXT,
     is_announcement_active BOOLEAN DEFAULT TRUE,
-    banner_url TEXT
+    banner_url TEXT,
+    admin_password_hash TEXT DEFAULT 'a1b2c3d4e5f60718293a4b5c6d7e8f90:7c43f80888aec4f243a0260d244acb67ec6cf57fbd24d638206bd49f858714c66d1f344dfc0fd966549384e2021176646919ef63add209a8201a7ee09fab58f1'
 );
+
+-- 9. SERVER-ONLY ADMIN PASSWORD VAULT IN SUPABASE SQL (admin_security_vault)
+CREATE TABLE IF NOT EXISTS public.admin_security_vault (
+    id TEXT PRIMARY KEY DEFAULT 'master_admin',
+    password_salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    algorithm TEXT NOT NULL DEFAULT 'scrypt-64-hex',
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.admin_security_vault (id, password_salt, password_hash, algorithm, updated_at)
+VALUES (
+    'master_admin',
+    'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    '7c43f80888aec4f243a0260d244acb67ec6cf57fbd24d638206bd49f858714c66d1f344dfc0fd966549384e2021176646919ef63add209a8201a7ee09fab58f1',
+    'scrypt-64-hex',
+    NOW()
+)
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.admin_security_vault ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow backend server manage admin_security_vault" ON public.admin_security_vault;
+CREATE POLICY "Allow backend server manage admin_security_vault"
+    ON public.admin_security_vault FOR ALL USING (true) WITH CHECK (true);
 
 -- INDEXES FOR MAXIMUM QUERY SPEED
 CREATE INDEX IF NOT EXISTS idx_foods_restaurant ON public.foods(restaurant_id);
@@ -1929,6 +2478,189 @@ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.site_settings;
   END IF;
 END $$;
+`;
+  },
+
+  // Generate Non-Destructive Multi-Location Partitioning & Server Admin Vault Migration SQL
+  generateMultiLocationMigrationSql(): string {
+    return `-- =========================================================================
+-- PenguFood Multi-Location Partitioning & Server Admin Security Vault Migration
+-- File: supabase/migrations/20261107_multi_location_partitioning.sql
+-- Safe to run on existing production Supabase databases (Non-Destructive)
+-- =========================================================================
+
+BEGIN;
+
+-- 0. SERVER-ONLY ADMIN PASSWORD VAULT IN SUPABASE SQL (admin_security_vault)
+CREATE TABLE IF NOT EXISTS public.admin_security_vault (
+    id TEXT PRIMARY KEY DEFAULT 'master_admin',
+    password_salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    algorithm TEXT NOT NULL DEFAULT 'scrypt-64-hex',
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Seed Default Admin Password ('admin123') as 64-byte Salted Scrypt Hash
+INSERT INTO public.admin_security_vault (id, password_salt, password_hash, algorithm, updated_at)
+VALUES (
+    'master_admin',
+    'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+    '7c43f80888aec4f243a0260d244acb67ec6cf57fbd24d638206bd49f858714c66d1f344dfc0fd966549384e2021176646919ef63add209a8201a7ee09fab58f1',
+    'scrypt-64-hex',
+    NOW()
+)
+ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.site_settings
+    ADD COLUMN IF NOT EXISTS admin_password_hash TEXT
+    DEFAULT 'a1b2c3d4e5f60718293a4b5c6d7e8f90:7c43f80888aec4f243a0260d244acb67ec6cf57fbd24d638206bd49f858714c66d1f344dfc0fd966549384e2021176646919ef63add209a8201a7ee09fab58f1';
+
+UPDATE public.site_settings
+SET admin_password_hash = 'a1b2c3d4e5f60718293a4b5c6d7e8f90:7c43f80888aec4f243a0260d244acb67ec6cf57fbd24d638206bd49f858714c66d1f344dfc0fd966549384e2021176646919ef63add209a8201a7ee09fab58f1'
+WHERE admin_password_hash IS NULL OR admin_password_hash = '';
+
+ALTER TABLE public.admin_security_vault ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow backend server manage admin_security_vault" ON public.admin_security_vault;
+CREATE POLICY "Allow backend server manage admin_security_vault"
+    ON public.admin_security_vault FOR ALL USING (true) WITH CHECK (true);
+
+-- 1. MASTER LOCATIONS (CITIES / REGIONS) TABLE
+CREATE TABLE IF NOT EXISTS public.locations (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_bn TEXT NOT NULL,
+    district TEXT,
+    district_bn TEXT,
+    base_delivery_fee NUMERIC(10,2) DEFAULT 30,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.locations (id, name, name_bn, district, district_bn, base_delivery_fee, is_active)
+VALUES
+    ('city-mathbaria',   'Mathbaria',     'মঠবাড়িয়া',     'Pirojpur',  'পিরোজপুর',  30, TRUE),
+    ('city-pirojpur',    'Pirojpur Sadar','পিরোজপুর সদর', 'Pirojpur',  'পিরোজপুর',  35, TRUE),
+    ('city-bhandaria',   'Bhandaria',     'ভান্ডারিয়া',    'Pirojpur',  'পিরোজপুর',  30, TRUE),
+    ('city-patharghata', 'Patharghata',   'পাথরঘাটা',     'Barguna',   'বরগুনা',    35, TRUE),
+    ('city-bamna',       'Bamna',         'বামনা',        'Barguna',   'বরগুনা',    30, TRUE),
+    ('city-barishal',    'Barishal City', 'বরিশাল সিটি',   'Barishal',  'বরিশাল',    40, TRUE),
+    ('city-dhaka',       'Dhaka City',    'ঢাকা সিটি',     'Dhaka',     'ঢাকা',      50, TRUE)
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    name_bn = EXCLUDED.name_bn,
+    district = EXCLUDED.district,
+    district_bn = EXCLUDED.district_bn,
+    updated_at = NOW();
+
+-- 2. DELIVERY AREAS (ZONES PARTITIONED BY location_id)
+CREATE TABLE IF NOT EXISTS public.delivery_areas (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    location_id TEXT NOT NULL DEFAULT 'city-mathbaria' REFERENCES public.locations(id) ON DELETE CASCADE,
+    city_id TEXT DEFAULT 'city-mathbaria',
+    name TEXT NOT NULL,
+    name_bn TEXT NOT NULL,
+    delivery_fee NUMERIC(10,2) NOT NULL DEFAULT 30,
+    cycle_fee NUMERIC(10,2) DEFAULT 25,
+    bike_fee NUMERIC(10,2) DEFAULT 40,
+    estimated_time TEXT DEFAULT '20-30 mins',
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 3. RIDERS TABLE (PARTITIONED BY location_id)
+CREATE TABLE IF NOT EXISTS public.riders (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    location_id TEXT NOT NULL DEFAULT 'city-mathbaria' REFERENCES public.locations(id) ON DELETE SET NULL,
+    city_id TEXT DEFAULT 'city-mathbaria',
+    name TEXT NOT NULL,
+    name_bn TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    vehicle_type TEXT NOT NULL DEFAULT 'bike' CHECK (vehicle_type IN ('bike', 'cycle')),
+    vehicle_number TEXT,
+    nid_number TEXT,
+    image_url TEXT,
+    is_verified BOOLEAN DEFAULT TRUE,
+    status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'offline', 'busy')),
+    rating NUMERIC(3,1) DEFAULT 4.9,
+    per_delivery_fee NUMERIC(10,2) DEFAULT 35,
+    total_deliveries INT DEFAULT 0,
+    total_earnings NUMERIC(12,2) DEFAULT 0,
+    cod_collected NUMERIC(12,2) DEFAULT 0,
+    cod_settled NUMERIC(12,2) DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 4. SELF-HEALING COLUMNS ON ORDERS, RESTAURANTS, RIDERS, FOODS, DELIVERY_AREAS
+ALTER TABLE public.restaurants
+    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+
+ALTER TABLE public.orders
+    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS city_name TEXT DEFAULT 'মঠবাড়িয়া',
+    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
+    ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cod',
+    ADD COLUMN IF NOT EXISTS live_location_url TEXT,
+    ADD COLUMN IF NOT EXISTS assigned_rider_id TEXT,
+    ADD COLUMN IF NOT EXISTS assigned_rider_name TEXT,
+    ADD COLUMN IF NOT EXISTS assigned_rider_phone TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+ALTER TABLE public.riders
+    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS name_bn TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS vehicle_type TEXT DEFAULT 'bike',
+    ADD COLUMN IF NOT EXISTS vehicle_number TEXT,
+    ADD COLUMN IF NOT EXISTS nid_number TEXT,
+    ADD COLUMN IF NOT EXISTS image_url TEXT,
+    ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'online',
+    ADD COLUMN IF NOT EXISTS rating NUMERIC(3,1) DEFAULT 4.9,
+    ADD COLUMN IF NOT EXISTS per_delivery_fee NUMERIC(10,2) DEFAULT 35,
+    ADD COLUMN IF NOT EXISTS total_deliveries INT DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS total_earnings NUMERIC(12,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS cod_collected NUMERIC(12,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS cod_settled NUMERIC(12,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+ALTER TABLE public.foods
+    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS is_available BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS is_popular BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+ALTER TABLE public.delivery_areas
+    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+
+-- 5. COMPOSITE PARTITIONING INDEXES FOR MULTI-CITY SCALING
+CREATE INDEX IF NOT EXISTS idx_restaurants_location_active
+    ON public.restaurants(location_id, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_orders_location_status_created
+    ON public.orders(location_id, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_riders_location_status
+    ON public.riders(location_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_foods_location_available
+    ON public.foods(location_id, is_available);
+
+CREATE INDEX IF NOT EXISTS idx_delivery_areas_location
+    ON public.delivery_areas(location_id, is_active);
+
+COMMIT;
 `;
   },
 };

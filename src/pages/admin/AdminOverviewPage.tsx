@@ -18,7 +18,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store, subscribeToStore } from '../../services/store';
-import { isSupabaseConnected } from '../../services/supabase';
+import { verifyNoExposedSupabaseKeys } from '../../services/supabase';
 import { OrderStatus } from '../../types';
 
 interface AdminOverviewPageProps {
@@ -30,6 +30,7 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
   const [, setTick] = useState(0);
 
   useEffect(() => {
+    verifyNoExposedSupabaseKeys();
     const unsub = subscribeToStore(() => {
       setTick((prev) => prev + 1);
     });
@@ -168,6 +169,13 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
+            onClick={() => navigate('/admin/promotions')}
+            className="px-4 py-2.5 rounded-xl bg-orange-50 border border-orange-200 hover:bg-orange-100 text-[#FF6B1A] text-xs font-bold transition-all shadow-2xs flex items-center gap-2 cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4 text-[#FF6B1A]" />
+            <span>নোটিফিকেশন ও অফার পাঠান</span>
+          </button>
+          <button
             onClick={() => navigate('/admin/finance')}
             className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:border-[#FF6B1A] text-slate-800 text-xs font-bold transition-all shadow-2xs flex items-center gap-2 cursor-pointer"
           >
@@ -182,49 +190,6 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
             <span>অর্ডার ম্যানেজমেন্ট</span>
           </button>
         </div>
-      </div>
-
-      {/* Supabase Integration Live Status Banner */}
-      <div
-        className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
-          isSupabaseConnected()
-            ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
-            : 'bg-amber-50/80 border-amber-200 text-amber-950'
-        }`}
-      >
-        <div className="flex items-center gap-3">
-          <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              isSupabaseConnected() ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
-            }`}
-          >
-            <Database className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-xs sm:text-sm font-bold">
-              {isSupabaseConnected()
-                ? 'Supabase PostgreSQL রিয়েলটাইম ডেটাবেস সক্রিয়'
-                : 'Supabase ডেটাবেস যুক্ত করুন (Connect Supabase Database)'}
-            </h3>
-            <p className="text-[11px] opacity-80 mt-0.5">
-              {isSupabaseConnected()
-                ? 'ক্লাউড ডেটাবেস ও লাইভ অর্ডার ট্র্যাকিং সফলভাবে কাজ করছে।'
-                : 'ক্লাউড ডেটাবেস ও লাইভ রিয়েলটাইম অর্ডার সিঙ্ক করতে Supabase সেটিংস কনফিগার করুন।'}
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={() => navigate('/admin/settings')}
-          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-            isSupabaseConnected()
-              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-              : 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
-          }`}
-        >
-          <span>{isSupabaseConnected() ? 'সেটিংস দেখুন' : 'Supabase কনফিগার করুন'}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
       </div>
 
       {/* Real Data Onboarding Banner when catalog is empty */}

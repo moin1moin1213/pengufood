@@ -5,6 +5,7 @@ import {
   MapPin,
   Minus,
   Plus,
+  Share2,
   Star,
   Store as StoreIcon,
   Utensils,
@@ -14,6 +15,7 @@ import React, { useState } from 'react';
 import { useCart } from '../../context/CartContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { shareFoodItem } from '../../services/share';
 import { Store } from '../../services/store';
 import { Food } from '../../types';
 
@@ -31,6 +33,7 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
   const [specialNote, setSpecialNote] = useState('');
   const [justAdded, setJustAdded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
 
   if (!food) return null;
 
@@ -40,6 +43,14 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
   const displayDesc = lang === 'bn' ? food.description_bn : food.description;
 
   const isFav = isFavorite(food.id);
+
+  const handleShare = async () => {
+    const res = await shareFoodItem(food, lang);
+    if (res === 'copied' || res === 'shared') {
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2200);
+    }
+  };
 
   const handleSelectPortion = (qty: number, label: string) => {
     setQuantity(qty);
@@ -61,8 +72,32 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
         className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Header Buttons: Favorite & Close */}
+        {/* Top Header Buttons: Share, Favorite & Close */}
         <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleShare}
+            className={`h-9 px-3 rounded-full flex items-center gap-1.5 shadow-md transition-all cursor-pointer text-xs font-bold ${
+              copiedShare
+                ? 'bg-emerald-600 text-white'
+                : 'bg-white/95 hover:bg-white text-slate-700 hover:text-[#FF6B1A]'
+            }`}
+            title={lang === 'bn' ? 'খাবারটি শেয়ার করুন' : 'Share this food'}
+            aria-label="Share food"
+          >
+            {copiedShare ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'লিংক কপি হয়েছে' : 'Copied'}</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => toggleFavorite(food.id)}

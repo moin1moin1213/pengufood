@@ -1,23 +1,35 @@
 import {
+  ArrowLeft,
+  Camera,
   CheckCircle2,
+  ChevronRight,
   Clock,
+  Eye,
+  EyeOff,
+  FileText,
+  Globe,
+  Headphones,
   Heart,
+  Info,
+  KeyRound,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
-  Minus,
+  MessageCircle,
   Package,
+  Pencil,
   Phone,
-  Plus,
-  Shield,
-  Store as StoreIcon,
+  Save,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   User,
-  Utensils,
+  UserPlus,
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Logo } from '../../components/common/Logo';
 import { useAuth } from '../../context/AuthContext';
-import { useCart } from '../../context/CartContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { MATHBARIA_DELIVERY_AREAS, Store, subscribeToStore } from '../../services/store';
@@ -26,13 +38,29 @@ interface ProfilePageProps {
   navigate: (route: string) => void;
 }
 
+type ProfileSubView =
+  | 'main'
+  | 'auth'
+  | 'edit_profile'
+  | 'privacy_policy'
+  | 'about_us'
+  | 'terms'
+  | 'support';
+
 export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
-  const { lang, t, formatPrice } = useLanguage();
-  const { currentUser, isLoggedIn, isAdmin, loginCustomer, registerCustomer, logout, updateCurrentUser } =
+  const { lang, setLang, t } = useLanguage();
+  const { currentUser, isLoggedIn, loginCustomer, registerCustomer, logout, updateCurrentUser } =
     useAuth();
-  const { favoriteFoods, favoriteCount, removeFavorite } = useFavorites();
-  const { addToCart, updateQuantity, getItemQuantity } = useCart();
+  const { favoriteIds } = useFavorites();
   const [, setTick] = useState(0);
+  const [activeView, setActiveView] = useState<ProfileSubView>(() => {
+    if (typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      if (p === '/login' || p === '/signup') return 'auth';
+    }
+    return 'main';
+  });
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const unsub = subscribeToStore(() => {
@@ -41,273 +69,841 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     return () => unsub();
   }, []);
 
-  // Active section tab when logged in
-  const [activeTab, setActiveTab] = useState<'favorites' | 'info'>('favorites');
+  // Scroll to top when switching sub-views
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeView]);
 
-  // Auth form states if not logged in
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  // Auth form states when not logged in
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/signup') {
+      return 'signup';
+    }
+    return 'login';
+  });
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [address, setAddress] = useState('');
   const [area, setArea] = useState(MATHBARIA_DELIVERY_AREAS[0].name_bn);
   const [errorMsg, setErrorMsg] = useState('');
-  const [showGuestFavorites, setShowGuestFavorites] = useState(false);
 
-  // Profile edit state
+  // Profile edit state when logged in
   const [editName, setEditName] = useState(currentUser?.full_name || '');
+  const [editPhone, setEditPhone] = useState(currentUser?.phone || '');
   const [editAddress, setEditAddress] = useState(currentUser?.address || '');
-  const [editArea, setEditArea] = useState(currentUser?.delivery_area || MATHBARIA_DELIVERY_AREAS[0].name_bn);
+  const [editArea, setEditArea] = useState(
+    currentUser?.delivery_area || MATHBARIA_DELIVERY_AREAS[0].name_bn
+  );
+  const [editPassword, setEditPassword] = useState(currentUser?.password || '');
+  const [editAvatar, setEditAvatar] = useState(currentUser?.avatar_url || '');
+  const [showEditPassword, setShowEditPassword] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const orders = Store.getOrders();
-  const customerOrdersCount = orders.filter(
-    (o) => o.customer_id === currentUser?.id || o.customer_phone === currentUser?.phone
-  ).length;
+  useEffect(() => {
+    if (currentUser) {
+      setEditName(currentUser.full_name || '');
+      setEditPhone(currentUser.phone || '');
+      setEditAddress(currentUser.address || '');
+      setEditArea(currentUser.delivery_area || MATHBARIA_DELIVERY_AREAS[0].name_bn);
+      setEditPassword(currentUser.password || '');
+      setEditAvatar(currentUser.avatar_url || '');
+    }
+  }, [currentUser]);
+
+  const settings = Store.getSiteSettings();
+  const hotlineNumber = settings.hotline_number || '01813097020';
+  const whatsappNumber = settings.whatsapp_number || '01813097020';
+
+  const myOrdersCount = Store.getCustomerVisibleOrders(currentUser).length;
+
+  const formatAuthError = (msg?: string, fallbackBn = 'ব্যর্থ হয়েছে', fallbackEn = 'Action failed') => {
+    if (!msg) return lang === 'bn' ? fallbackBn : fallbackEn;
+    if (msg.includes(' / ')) {
+      const [bnPart, enPart] = msg.split(' / ');
+      return lang === 'bn' ? bnPart : enPart || bnPart;
+    }
+    return msg;
+  };
 
   const handleAuthSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
     if (authMode === 'login') {
-      const res = loginCustomer(phone);
+      const res = loginCustomer(phone, password);
       if (!res.success) {
-        setErrorMsg(res.message || 'Login failed');
+        setErrorMsg(formatAuthError(res.message, 'লগইন ব্যর্থ হয়েছে', 'Login failed'));
+      } else {
+        setActiveView('main');
+        if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
+          navigate('/profile');
+        }
       }
     } else {
-      const res = registerCustomer(name, phone, address, area);
+      const res = registerCustomer(name, phone, password, address, area);
       if (!res.success) {
-        setErrorMsg(res.message || 'Registration failed');
+        setErrorMsg(formatAuthError(res.message, 'সাইন আপ ব্যর্থ হয়েছে', 'Sign up failed'));
+      } else {
+        setActiveView('main');
+        if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
+          navigate('/profile');
+        }
       }
     }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateCurrentUser({
-      full_name: editName.trim(),
-      address: editAddress.trim(),
-      delivery_area: editArea,
-    });
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxSize = 300;
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > maxSize) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          }
+        } else {
+          if (height > maxSize) {
+            width = Math.round((width * maxSize) / height);
+            height = maxSize;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          setEditAvatar(compressedDataUrl);
+          if (currentUser && activeView === 'main') {
+            updateCurrentUser({ avatar_url: compressedDataUrl });
+          }
+        }
+      };
+      if (typeof event.target?.result === 'string') {
+        img.src = event.target.result;
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
-  // Render favorite food item card
-  const renderFavoriteItem = (food: typeof favoriteFoods[0]) => {
-    const displayName = lang === 'bn' ? food.name_bn : food.name;
-    const displayDesc = lang === 'bn' ? food.description_bn : food.description;
-    const restaurant = Store.getRestaurantById(food.restaurant_id);
-    const restaurantName = restaurant
-      ? lang === 'bn'
-        ? restaurant.name_bn
-        : restaurant.name
-      : '';
-    const quantity = getItemQuantity(food.id);
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editName.trim() || !editPhone.trim()) return;
 
+    updateCurrentUser({
+      full_name: editName.trim(),
+      phone: editPhone.trim(),
+      address: editAddress.trim(),
+      delivery_area: editArea,
+      avatar_url: editAvatar,
+      ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
+    });
+    setSavedSuccess(true);
+    setTimeout(() => {
+      setSavedSuccess(false);
+      setActiveView('main');
+    }, 1200);
+  };
+
+  // ============================================================================
+  // SUB-VIEW 1: EDIT PROFILE SCREEN
+  // ============================================================================
+  if (activeView === 'edit_profile' && isLoggedIn && currentUser) {
     return (
-      <div
-        key={food.id}
-        className="p-4 rounded-xl border border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-sm transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-      >
-        <div className="flex items-center gap-3.5 min-w-0 w-full sm:w-auto">
-          {/* Thumbnail */}
-          <div className="relative w-18 h-18 sm:w-20 sm:h-20 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-100">
-            {food.image_url ? (
-              <img
-                src={food.image_url}
-                alt={displayName}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center bg-orange-50 text-[#FF6B1A]">
-                <Utensils className="w-6 h-6" />
-              </div>
-            )}
-            {!food.is_available && (
-              <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center">
-                <span className="text-[9px] font-bold text-white uppercase px-1 py-0.5 bg-red-600 rounded">
-                  {t('food.out_of_stock')}
-                </span>
-              </div>
-            )}
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
+          {/* Top Navigation Bar */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView('main')}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] hover:border-[#FF6B1A] shadow-2xs transition-colors cursor-pointer"
+              aria-label="Back to Profile"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'আপনার ছবি, নাম, মোবাইল নম্বর ও ঠিকানা পরিবর্তন করুন'
+                  : 'Update your photo, name, phone & delivery address'}
+              </p>
+            </div>
           </div>
 
-          {/* Details */}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-0.5">
-              {restaurant && (
+          {/* Edit Form Card */}
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-6">
+            {/* Avatar Photo Editor */}
+            <div className="flex flex-col items-center justify-center pt-1 pb-2 border-b border-slate-100">
+              <div className="relative group">
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-24 h-24 rounded-full bg-orange-100 text-[#FF6B1A] border-4 border-white shadow-md flex items-center justify-center text-3xl font-extrabold overflow-hidden cursor-pointer"
+                >
+                  {editAvatar ? (
+                    <img
+                      src={editAvatar}
+                      alt={editName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{(editName || 'U').charAt(0).toUpperCase()}</span>
+                  )}
+                </div>
+
+                {/* Camera / Pencil Badge on Profile Image */}
                 <button
                   type="button"
-                  onClick={() => navigate(`/menu?restaurant=${food.restaurant_id}`)}
-                  className="truncate text-[#FF6B1A] hover:underline font-semibold flex items-center gap-1"
-                  title="Filter restaurant"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white border-2 border-white shadow-md flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+                  title={lang === 'bn' ? 'ছবি পরিবর্তন করুন' : 'Change Photo'}
                 >
-                  <StoreIcon className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{restaurantName}</span>
+                  <Camera className="w-4 h-4" />
                 </button>
-              )}
-              {food.preparation_time && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="flex items-center gap-1 shrink-0 font-mono text-[11px]">
-                    <Clock className="w-3 h-3 text-slate-400" />
-                    {food.preparation_time}
-                  </span>
-                </>
-              )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarUpload}
+                  className="hidden"
+                />
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="text-xs font-bold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>{lang === 'bn' ? 'প্রোফাইল ছবি যুক্ত/পরিবর্তন করুন' : 'Change Profile Photo'}</span>
+                </button>
+                {editAvatar && (
+                  <button
+                    type="button"
+                    onClick={() => setEditAvatar('')}
+                    className="text-xs font-semibold text-red-500 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{lang === 'bn' ? 'মুছুন' : 'Remove'}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <h4 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-              {displayName}
-            </h4>
-            <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
-              {displayDesc}
-            </p>
-
-            <div className="mt-1.5 flex items-center gap-3">
-              <span className="text-sm font-bold text-[#FF6B1A] font-mono tabular-nums">
-                {formatPrice(food.price)}
-              </span>
-              {food.is_popular && (
-                <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded">
-                  {t('food.popular')}
+            {savedSuccess && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  {lang === 'bn'
+                    ? 'আপনার প্রোফাইল সফলভাবে আপডেট হয়েছে!'
+                    : 'Your profile has been updated successfully!'}
                 </span>
-              )}
-            </div>
-          </div>
-        </div>
+              </div>
+            )}
 
-        {/* Action Buttons: Add to Cart / Reorder + Remove */}
-        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-          {food.is_available ? (
-            quantity > 0 ? (
-              <div className="flex items-center gap-2 bg-slate-100 px-2 py-1 rounded-lg">
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {lang === 'bn' ? 'আপনার নাম *' : 'Full Name *'}
+                </label>
+                <div className="relative">
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder={lang === 'bn' ? 'আপনার নাম' : 'Your Name'}
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {lang === 'bn' ? 'আপনার মোবাইল নাম্বার *' : 'Mobile Number *'}
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="tel"
+                    required
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder={lang === 'bn' ? 'আপনার মোবাইল নাম্বার' : 'Your Mobile Number'}
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {lang === 'bn'
+                    ? 'মঠবাড়িয়ার ডিফল্ট ডেলিভারি এলাকা'
+                    : 'Default Delivery Area (Mathbaria)'}
+                </label>
+                <div className="relative">
+                  <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                  <select
+                    value={editArea}
+                    onChange={(e) => setEditArea(e.target.value)}
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  >
+                    {MATHBARIA_DELIVERY_AREAS.map((a) => (
+                      <option key={a.id} value={lang === 'bn' ? a.name_bn : a.name}>
+                        {lang === 'bn' ? a.name_bn : a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {lang === 'bn'
+                    ? 'পূর্ণ ডেলিভারি ঠিকানা (বাসা/রোড/ল্যান্ডমার্ক)'
+                    : 'Full Delivery Address (House/Road/Landmark)'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={editAddress}
+                  onChange={(e) => setEditAddress(e.target.value)}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'আপনার বাসার ঠিকানা বা পরিচিত ল্যান্ডমার্ক লিখুন...'
+                      : 'Enter your detailed delivery address...'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  {lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন / আপডেট' : 'Account Password'}
+                </label>
+                <div className="relative">
+                  <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type={showEditPassword ? 'text' : 'password'}
+                    value={editPassword}
+                    onChange={(e) => setEditPassword(e.target.value)}
+                    placeholder={lang === 'bn' ? 'আপনার একাউন্ট পাসওয়ার্ড' : 'Your account password'}
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowEditPassword(!showEditPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showEditPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center gap-3">
                 <button
-                  onClick={() => updateQuantity(food.id, quantity - 1)}
-                  className="w-7 h-7 rounded bg-white text-slate-700 hover:text-red-600 shadow-xs flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label="Decrease quantity"
+                  type="button"
+                  onClick={() => setActiveView('main')}
+                  className="flex-1 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <Minus className="w-3.5 h-3.5" />
+                  {lang === 'bn' ? 'বাতিল করুন' : 'Cancel'}
                 </button>
-                <span className="text-xs font-bold font-mono min-w-4 text-center">
-                  {quantity}
-                </span>
                 <button
-                  onClick={() => addToCart(food, 1)}
-                  className="w-7 h-7 rounded bg-[#FF6B1A] text-white hover:bg-[#E85B0D] shadow-xs flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label="Increase quantity"
+                  type="submit"
+                  className="flex-2 py-3 px-6 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <Save className="w-4 h-4" />
+                  <span>{lang === 'bn' ? 'পরিবর্তন সেভ করুন' : 'Save Changes'}</span>
                 </button>
               </div>
-            ) : (
-              <button
-                onClick={() => addToCart(food, 1)}
-                className="px-3.5 py-2 rounded-lg bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'অর্ডার করুন' : 'Reorder / Add'}</span>
-              </button>
-            )
-          ) : (
-            <span className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-400 text-xs font-medium">
-              {t('food.out_of_stock')}
-            </span>
-          )}
-
-          {/* Remove from favorites */}
-          <button
-            onClick={() => removeFavorite(food.id)}
-            className="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
-            title={lang === 'bn' ? 'পছন্দের তালিকা থেকে সরান' : 'Remove from favorites'}
-            aria-label="Remove favorite"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+            </form>
+          </div>
         </div>
       </div>
     );
-  };
+  }
 
-  if (!isLoggedIn || !currentUser) {
+  // ============================================================================
+  // SUB-VIEW 2: PRIVACY POLICY SCREEN
+  // ============================================================================
+  if (activeView === 'privacy_policy') {
     return (
-      <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-16 pt-8">
-        <div className="max-w-md mx-auto px-4 space-y-6">
-          <div className="text-center space-y-2">
-            <div className="w-16 h-16 rounded-full bg-orange-100/80 text-[#FF6B1A] flex items-center justify-center mx-auto shadow-2xs">
-              <User className="w-8 h-8" />
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView('main')}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'আপনার ব্যক্তিগত তথ্যের নিরাপত্তা ও গোপনীয়তা নীতিমালা'
+                  : 'How PenguFood protects and uses your information'}
+              </p>
             </div>
-            <h1 className="text-2xl font-extrabold text-[#202124]">
-              {authMode === 'login' ? 'গ্রাহক লগইন' : 'নতুন একাউন্ট তৈরি'}
-            </h1>
-            <p className="text-xs text-slate-500">
-              {lang === 'bn'
-                ? 'আপনার মোবাইল নম্বর দিয়ে সহজেই যুক্ত হোন'
-                : 'Connect with your mobile number'}
-            </p>
           </div>
 
-          {/* Guest favorites prompt banner if any */}
-          {favoriteCount > 0 && (
-            <div className="bg-rose-50 border border-rose-200/80 rounded-2xl p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-rose-700 font-bold text-xs">
-                  <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
-                  <span>
-                    {favoriteCount} {t('favorites.count_label')}
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <div className="flex items-center gap-3 p-3.5 rounded-xl bg-orange-50/80 border border-orange-200/80 text-slate-800">
+              <ShieldCheck className="w-6 h-6 text-[#FF6B1A] shrink-0" />
+              <p className="text-xs font-semibold">
+                {lang === 'bn'
+                  ? 'পেঙ্গুফুড গ্রাহকদের ব্যক্তিগত তথ্যের সর্বোচ্চ গোপনীয়তা ও সুরক্ষা নিশ্চিত করতে অঙ্গীকারবদ্ধ।'
+                  : 'PenguFood is committed to protecting the privacy and security of all our customers.'}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {lang === 'bn' ? '১. আমরা কী কী তথ্য সংগ্রহ করি?' : '1. Information We Collect'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'আপনার খাবারের অর্ডার সঠিকভাবে ডেলিভারি করার জন্য আমরা কেবলমাত্র প্রয়োজনীয় তথ্য যেমন: আপনার নাম, সচল মোবাইল নম্বর, ডেলিভারি এলাকা ও বাসার ঠিকানা এবং অর্ডারের বিবরণ সংরক্ষণ করি।'
+                  : 'To fulfill your food orders accurately, we collect only essential information: your full name, mobile phone number, delivery address, and order history.'}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {lang === 'bn' ? '২. তথ্যের ব্যবহার' : '2. How We Use Your Data'}
+              </h3>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>
+                  {lang === 'bn'
+                    ? 'রেস্তোরাঁ থেকে খাবার প্রস্তুত এবং ডেলিভারি রাইডারের মাধ্যমে আপনার ঠিকানায় পৌঁছে দেওয়া।'
+                    : 'Preparing your order at partner restaurants and delivering it to your doorstep.'}
+                </li>
+                <li>
+                  {lang === 'bn'
+                    ? 'অর্ডার কনফার্মেশন ও ডেলিভারি আপডেট জানাতে ফোনে বা হোয়াটসঅ্যাপে যোগাযোগ করা।'
+                    : 'Sending order confirmations and live delivery updates via phone or WhatsApp.'}
+                </li>
+                <li>
+                  {lang === 'bn'
+                    ? 'পরবর্তী অর্ডারে দ্রুত চেকআউটের জন্য আপনার নাম ও ঠিকানা সেভ রাখা।'
+                    : 'Saving your delivery details for faster one-tap checkout on future orders.'}
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {lang === 'bn' ? '৩. তথ্যের সুরক্ষা ও গোপনীয়তা' : '3. Data Protection & Sharing'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'আপনার মোবাইল নম্বর বা ব্যক্তিগত তথ্য কখনোই কোনো তৃতীয় পক্ষের কাছে বিক্রি বা বিজ্ঞাপনের কাজে শেয়ার করা হয় না। কেবলমাত্র আপনার অর্ডারটি পৌঁছে দেওয়ার জন্য নির্ধারিত ডেলিভারি রাইডার আপনার নাম, ঠিকানা ও ফোন নম্বর দেখতে পান।'
+                  : 'We never sell or rent your personal data to third parties. Only the assigned delivery rider and partner restaurant receive the minimum details required to fulfill your order.'}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {lang === 'bn' ? '৪. একাউন্ট ও তথ্য নিয়ন্ত্রণ' : '4. Account & Data Control'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'আপনি যেকোনো সময় "প্রোফাইল এডিট" অপশন থেকে আপনার নাম, ছবি, ঠিকানা বা পাসওয়ার্ড পরিবর্তন করতে পারেন অথবা আমাদের হেল্পলাইনে যোগাযোগ করে আপনার একাউন্ট তথ্য মুছে ফেলার অনুরোধ করতে পারেন।'
+                  : 'You can update your profile photo, name, phone number, or address anytime via Edit Profile, or request account deletion by contacting our support team.'}
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {lang === 'bn' ? '৫. অর্ডার ও রিফান্ড শর্তাবলী' : '5. Order & Refund Guidelines'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'রেস্তোরাঁয় খাবার প্রস্তুত শুরু হয়ে গেলে অর্ডার বাতিল করা সম্ভব নয়। ডেলিভারির সময় ভুল আইটেম বা খাবারের মানে কোনো ত্রুটি থাকলে খাবার গ্রহণের ১৫ মিনিটের মধ্যে আমাদের হটলাইনে জানালে দ্রুত সমাধান বা রিফান্ডের ব্যবস্থা করা হবে।'
+                  : 'Once food preparation begins, orders cannot be cancelled. If you receive an incorrect or damaged item, please contact our hotline within 15 minutes of delivery for immediate replacement or resolution.'}
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-400">
+              {lang === 'bn'
+                ? 'সর্বশেষ আপডেট: ২০২৬ • পেঙ্গুফুড'
+                : 'Last Updated: 2026 • PenguFood'}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // SUB-VIEW 3: ABOUT PENGUFOOD SCREEN
+  // ============================================================================
+  if (activeView === 'about_us') {
+    return (
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView('main')}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'মঠবাড়িয়ার সর্বপ্রথম পূর্ণাঙ্গ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম'
+                  : "Mathbaria's first dedicated online food delivery service"}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <div className="flex flex-col items-center text-center p-4 rounded-2xl bg-gradient-to-br from-orange-50 to-amber-50/60 border border-orange-100">
+              <Logo size="md" showTagline />
+              <p className="mt-3 text-xs sm:text-sm font-bold text-slate-800 max-w-md">
+                {lang === 'bn'
+                  ? '“ঘরে বসেই সেরা রেস্তোরাঁর গরম ও সুস্বাদু খাবার আপনার দরজায় পৌঁছে দেওয়াই আমাদের লক্ষ্য।”'
+                  : '“Delivering hot, fresh meals from the best restaurants straight to your doorstep.”'}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                {lang === 'bn' ? 'আমাদের গল্প ও উদ্দেশ্য' : 'Our Mission'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'পেঙ্গুফুড একটি আধুনিক অনলাইন ফুড ডেলিভারি সার্ভিস। আপনার প্রিয় রেস্তোরাঁর বিরিয়ানি, বার্গার, পিৎজা, ফাস্টফুড কিংবা ঐতিহ্যবাহী খাবার এখন ঘরে বা অফিসে বসেই কয়েক ক্লিকে অর্ডার করতে পারবেন।'
+                  : 'PenguFood is a modern digital food delivery platform connecting food lovers with top-rated restaurants, cloud kitchens, and cafes.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <Clock className="w-5 h-5 text-[#FF6B1A] mb-1.5" />
+                <h4 className="font-bold text-slate-900 text-xs">
+                  {lang === 'bn' ? 'দ্রুত ডেলিভারি' : 'Fast Delivery'}
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {lang === 'bn'
+                    ? 'সকাল ৯টা থেকে রাত ১০টা পর্যন্ত নিরবচ্ছিন্ন সার্ভিস'
+                    : '9:00 AM to 10:00 PM daily express delivery'}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <Sparkles className="w-5 h-5 text-[#FF6B1A] mb-1.5" />
+                <h4 className="font-bold text-slate-900 text-xs">
+                  {lang === 'bn' ? 'সেরা মানের রেস্তোরাঁ' : 'Top Restaurants'}
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {lang === 'bn'
+                    ? 'যাচাইকৃত ও মানসম্মত রেস্তোরাঁর তাজা খাবার'
+                    : 'Verified kitchens & hygienic preparation'}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                <ShieldCheck className="w-5 h-5 text-[#FF6B1A] mb-1.5" />
+                <h4 className="font-bold text-slate-900 text-xs">
+                  {lang === 'bn' ? 'ক্যাশ অন ডেলিভারি' : 'Cash on Delivery'}
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {lang === 'bn'
+                    ? 'খাবার হাতে পেয়ে মূল্য পরিশোধের সুবিধা'
+                    : 'Pay conveniently in cash when your food arrives'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+              <h4 className="text-xs font-extrabold text-slate-800">
+                {lang === 'bn' ? 'যোগাযোগ ও হটলাইন' : 'Contact & Hotline'}
+              </h4>
+              <p className="text-xs text-slate-600">
+                📞 {lang === 'bn' ? 'হটলাইন:' : 'Hotline:'}{' '}
+                <a href={`tel:${hotlineNumber}`} className="font-mono font-bold text-[#FF6B1A]">
+                  {hotlineNumber}
+                </a>
+              </p>
+              <p className="text-xs text-slate-600">
+                💬 {lang === 'bn' ? 'হোয়াটসঅ্যাপ:' : 'WhatsApp:'}{' '}
+                <span className="font-mono font-bold text-emerald-600">{whatsappNumber}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // SUB-VIEW 4: TERMS & CONDITIONS SCREEN
+  // ============================================================================
+  if (activeView === 'terms') {
+    return (
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView('main')}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'শর্তাবলী ও রিফান্ড নীতিমালা' : 'Terms & Refund Policy'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'অর্ডার, ডেলিভারি ও বাতিল সংক্রান্ত নিয়মাবলী'
+                  : 'Order, delivery, and cancellation guidelines'}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {lang === 'bn' ? '১. অর্ডার কনফার্মেশন' : '1. Order Confirmation'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'অর্ডার প্লেস করার পর আমাদের টিম বা স্বয়ংক্রিয় সিস্টেমের মাধ্যমে অর্ডারটি যাচাই করা হয়। রেস্তোরাঁয় খাবার প্রস্তুত শুরু হয়ে গেলে অর্ডার বাতিল করা সম্ভব নয়।'
+                  : 'Once an order is placed and preparation begins at the restaurant, it cannot be cancelled.'}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {lang === 'bn' ? '২. ডেলিভারি সময় ও চার্জ' : '2. Delivery Time & Fee'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'সাধারণত ৩০–৪৫ মিনিটের মধ্যে খাবার পৌঁছে দেওয়া হয়। আবহাওয়া বা দূরত্বের কারণে সময় কিছুটা পরিবর্তন হতে পারে। এলাকাভেদে নির্ধারিত ডেলিভারি চার্জ চেকআউট পেজে প্রদর্শিত হয়।'
+                  : 'Standard delivery takes 30–45 minutes depending on distance and weather conditions. Area-based delivery charges are shown transparently at checkout.'}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {lang === 'bn' ? '৩. খাবার পরিবর্তন বা অভিযোগ' : '3. Replacement & Quality Issues'}
+              </h3>
+              <p>
+                {lang === 'bn'
+                  ? 'ডেলিভারির সময় ভুল আইটেম বা খাবারের মানে কোনো ত্রুটি থাকলে ডেলিভারি রাইডার উপস্থিত থাকা অবস্থায় বা খাবার গ্রহণের ১৫ মিনিটের মধ্যে আমাদের হটলাইনে জানালে দ্রুত সমাধান করা হবে।'
+                  : 'If you receive an incorrect or damaged item, please report it to our hotline within 15 minutes of delivery for immediate resolution.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // SUB-VIEW 5: HELP & SUPPORT SCREEN
+  // ============================================================================
+  if (activeView === 'support') {
+    return (
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView('main')}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'হেল্প ও কাস্টমার সাপোর্ট' : 'Help & Customer Support'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'যেকোনো প্রয়োজনে সরাসরি আমাদের সাথে কথা বলুন'
+                  : 'Get instant assistance with your orders'}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+            <p className="text-xs sm:text-sm text-slate-600">
+              {lang === 'bn'
+                ? 'অর্ডার ট্র্যাকিং, রেস্তোরাঁ পার্টনারশিপ বা যেকোনো জিজ্ঞাসায় সকাল ৯টা থেকে রাত ১০টা পর্যন্ত আমাদের কাস্টমার কেয়ারে যোগাযোগ করুন:'
+                : 'Need help with an order or want to partner with us? Reach out between 9:00 AM and 10:00 PM:'}
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <a
+                href={`tel:${hotlineNumber}`}
+                className="p-4 rounded-xl bg-orange-50 hover:bg-orange-100/80 border border-orange-200 flex items-center gap-3.5 transition-colors"
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+                  <Phone className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="block text-[11px] font-bold text-slate-500">
+                    {lang === 'bn' ? 'সরাসরি কল করুন' : 'Direct Call'}
+                  </span>
+                  <span className="text-sm font-extrabold font-mono text-slate-900">
+                    {hotlineNumber}
                   </span>
                 </div>
-                <button
-                  onClick={() => setShowGuestFavorites(!showGuestFavorites)}
-                  className="text-xs font-semibold text-rose-600 hover:underline"
-                >
-                  {showGuestFavorites ? (lang === 'bn' ? 'লুকান' : 'Hide') : (lang === 'bn' ? 'তালিকায় দেখুন' : 'View List')}
-                </button>
-              </div>
-              <p className="text-[11px] text-rose-800 leading-relaxed">
-                {lang === 'bn'
-                  ? 'আপনার পছন্দের খাবারগুলো নিরাপদে সংরক্ষণ ও সকল ডিভাইসে পেতে এখনই লগইন বা একাউন্ট খুলুন।'
-                  : 'Log in or sign up to permanently sync your saved favorites across all your devices.'}
-              </p>
+              </a>
 
-              {showGuestFavorites && (
-                <div className="pt-2 space-y-2">
-                  {favoriteFoods.map((f) => renderFavoriteItem(f))}
+              <a
+                href={`https://wa.me/88${whatsappNumber.replace(/\D/g, '')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="p-4 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 flex items-center gap-3.5 transition-colors"
+              >
+                <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-5 h-5" />
                 </div>
-              )}
+                <div>
+                  <span className="block text-[11px] font-bold text-slate-500">
+                    {lang === 'bn' ? 'হোয়াটসঅ্যাপ মেসেজ' : 'WhatsApp Chat'}
+                  </span>
+                  <span className="text-sm font-extrabold font-mono text-slate-900">
+                    {whatsappNumber}
+                  </span>
+                </div>
+              </a>
             </div>
-          )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-            {/* Tabs */}
-            <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+  // ============================================================================
+  // SUB-VIEW 6: DEDICATED LOGIN & SIGN-UP SCREEN
+  // ============================================================================
+  if (activeView === 'auth' && !isLoggedIn) {
+    return (
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-md mx-auto px-4 sm:px-6 space-y-4">
+          {/* Top Navigation Bar */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setActiveView('main');
+                if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
+                  navigate('/profile');
+                }
+              }}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] hover:border-[#FF6B1A] shadow-2xs transition-colors cursor-pointer"
+              aria-label="Back to Profile"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {authMode === 'login'
+                  ? lang === 'bn'
+                    ? 'লগইন করুন'
+                    : 'Customer Login'
+                  : lang === 'bn'
+                  ? 'নতুন একাউন্ট খুলুন'
+                  : 'Create Account'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'অর্ডার হিস্ট্রি ও ফেভারিট খাবার স্থায়ীভাবে সেভ রাখুন'
+                  : 'Save your order history & favorites permanently'}
+              </p>
+            </div>
+          </div>
+
+          {/* Dedicated Login & Sign-Up Form Card */}
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-orange-100/80 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                {authMode === 'login' ? (
+                  <LogIn className="w-5 h-5" />
+                ) : (
+                  <UserPlus className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-[#202124]">
+                  {authMode === 'login'
+                    ? lang === 'bn'
+                      ? 'আপনার একাউন্টে প্রবেশ করুন'
+                      : 'Sign in to your account'
+                    : lang === 'bn'
+                    ? 'ফ্রি একাউন্ট রেজিস্ট্রেশন'
+                    : 'Register a new account'}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {authMode === 'login'
+                    ? lang === 'bn'
+                      ? 'মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন'
+                      : 'Enter your mobile number and password'
+                    : lang === 'bn'
+                    ? 'নাম, মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে সাইন আপ করুন'
+                    : 'Sign up with your name, mobile number & password'}
+                </p>
+              </div>
+            </div>
+
+            {/* Login / Sign Up Switcher Tabs */}
+            <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
               <button
+                type="button"
                 onClick={() => {
                   setAuthMode('login');
                   setErrorMsg('');
                 }}
-                className={`py-2 rounded-lg transition-all ${
-                  authMode === 'login' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                className={`py-2.5 rounded-lg transition-all cursor-pointer ${
+                  authMode === 'login' ? 'bg-white text-[#FF6B1A] shadow-2xs' : 'text-slate-600'
                 }`}
               >
-                লগইন (Login)
+                {lang === 'bn' ? 'লগইন' : 'Login'}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setAuthMode('signup');
                   setErrorMsg('');
                 }}
-                className={`py-2 rounded-lg transition-all ${
-                  authMode === 'signup' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                className={`py-2.5 rounded-lg transition-all cursor-pointer ${
+                  authMode === 'signup' ? 'bg-white text-[#FF6B1A] shadow-2xs' : 'text-slate-600'
                 }`}
               >
-                রেজিস্ট্রেশন (Sign Up)
+                {lang === 'bn' ? 'সাইন আপ' : 'Sign Up'}
               </button>
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 text-red-700 text-xs font-medium">
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold leading-relaxed">
                 {errorMsg}
               </div>
             )}
@@ -316,22 +912,25 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               {authMode === 'signup' && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {t('checkout.name')}
+                    {lang === 'bn' ? 'আপনার নাম *' : 'Full Name *'}
                   </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="মঈন ফরাজী / Moin Farazi"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
+                  <div className="relative">
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={lang === 'bn' ? 'আপনার নাম' : 'Your Name'}
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    />
+                  </div>
                 </div>
               )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {t('checkout.phone')}
+                  {lang === 'bn' ? 'আপনার মোবাইল নাম্বার *' : 'Mobile Number *'}
                 </label>
                 <div className="relative">
                   <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -340,9 +939,36 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="01813097020"
+                    placeholder={lang === 'bn' ? 'আপনার মোবাইল নাম্বার' : 'Your Mobile Number'}
                     className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  {lang === 'bn' ? 'পাসওয়ার্ড *' : 'Password *'}
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={
+                      lang === 'bn' ? 'কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড' : 'At least 4 characters'
+                    }
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
@@ -367,14 +993,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {t('checkout.address')}
+                      {lang === 'bn' ? 'পূর্ণ ঠিকানা (ঐচ্ছিক)' : 'Full Address (Optional)'}
                     </label>
                     <input
                       type="text"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="রোড নং, বাড়ি নং, ল্যান্ডমার্ক..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                      placeholder={
+                        lang === 'bn'
+                          ? 'রোড নং, বাড়ি নং, ল্যান্ডমার্ক...'
+                          : 'Road, House, Landmark...'
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                     />
                   </div>
                 </>
@@ -382,276 +1012,264 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 mt-4 cursor-pointer"
+                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
               >
-                <LogIn className="w-4 h-4" />
-                <span>{authMode === 'login' ? 'লগইন করুন' : 'একাউন্ট খুলুন'}</span>
+                {authMode === 'login' ? (
+                  <>
+                    <LogIn className="w-4 h-4" />
+                    <span>{lang === 'bn' ? 'লগইন করুন' : 'Login Now'}</span>
+                  </>
+                ) : (
+                  <>
+                    <UserPlus className="w-4 h-4" />
+                    <span>{lang === 'bn' ? 'সাইন আপ সম্পন্ন করুন' : 'Complete Sign Up'}</span>
+                  </>
+                )}
               </button>
             </form>
-          </div>
-
-          <div className="p-4 bg-slate-100 rounded-xl text-center text-xs text-slate-500">
-            <span>আপনি কি রেস্তোরাঁ অ্যাডমিন? </span>
-            <button
-              onClick={() => navigate('/admin/login')}
-              className="font-bold text-[#FF6B1A] hover:underline cursor-pointer"
-            >
-              অ্যাডমিন পোর্টাল
-            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  // ============================================================================
+  // MAIN PROFILE VIEW (APP-STYLE PROFILE HUB)
+  // ============================================================================
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-16 pt-6">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-6">
-        {/* Page Top Title & Logout */}
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {t('nav.profile')}
-          </h1>
-          <button
-            onClick={logout}
-            className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>{t('nav.logout')}</span>
-          </button>
-        </div>
+    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="max-w-xl mx-auto px-3.5 sm:px-6 space-y-4">
+        {/* 1. Logged-In User Profile Card OR Clean Guest CTA Card */}
+        {isLoggedIn && currentUser ? (
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs relative overflow-hidden">
+            <div className="flex items-center gap-3.5 sm:gap-4">
+              {/* Profile Image / Avatar with Clickable Pencil Icon Badge */}
+              <div className="relative shrink-0">
+                <div
+                  onClick={() => setActiveView('edit_profile')}
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-orange-100 to-amber-100 text-[#FF6B1A] border-2 border-orange-200/90 flex items-center justify-center text-2xl sm:text-3xl font-extrabold font-mono overflow-hidden cursor-pointer shadow-xs"
+                  title={lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
+                >
+                  {currentUser.avatar_url ? (
+                    <img
+                      src={currentUser.avatar_url}
+                      alt={currentUser.full_name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{(currentUser.full_name || 'U').charAt(0).toUpperCase()}</span>
+                  )}
+                </div>
 
-        {/* User Stats Card */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-orange-100 text-[#FF6B1A] flex items-center justify-center text-xl font-bold font-mono">
-              {currentUser.full_name.charAt(0)}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900">{currentUser.full_name}</h2>
-                {isAdmin && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#202124] text-white">
-                    ADMIN
-                  </span>
+                {/* Single Pencil Icon on Profile Image */}
+                <button
+                  type="button"
+                  onClick={() => setActiveView('edit_profile')}
+                  className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white border-2 border-white shadow-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+                  title={lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
+                  aria-label="Edit Profile"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* User Info */}
+              <div className="min-w-0 flex-1">
+                <h1 className="text-base sm:text-xl font-extrabold text-slate-900 truncate">
+                  {currentUser.full_name}
+                </h1>
+                <p className="text-xs text-slate-600 font-mono font-semibold flex items-center gap-1.5 mt-0.5">
+                  <Phone className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
+                  <span>{currentUser.phone}</span>
+                </p>
+
+                {currentUser.delivery_area && (
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-1 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="truncate">
+                      {currentUser.delivery_area}
+                      {currentUser.address ? ` • ${currentUser.address}` : ''}
+                    </span>
+                  </p>
                 )}
               </div>
-              <p className="text-xs text-slate-500 font-mono mt-0.5">{currentUser.phone}</p>
             </div>
           </div>
-
-          <div className="flex items-center gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-            {/* Orders Count Badge */}
-            <button
-              onClick={() => navigate('/orders')}
-              className="bg-slate-50 hover:bg-slate-100 p-2.5 rounded-xl border border-slate-200/80 text-center flex-1 sm:flex-initial min-w-24 transition-colors cursor-pointer"
-              title="View all past orders"
-            >
-              <span className="text-[11px] text-slate-500 block">মোট অর্ডার</span>
-              <span className="text-base font-bold text-[#FF6B1A] font-mono">
-                {customerOrdersCount}
-              </span>
-            </button>
-
-            {/* Favorite Items Count Badge */}
-            <button
-              onClick={() => setActiveTab('favorites')}
-              className={`p-2.5 rounded-xl border text-center flex-1 sm:flex-initial min-w-24 transition-colors cursor-pointer ${
-                activeTab === 'favorites'
-                  ? 'bg-rose-50 border-rose-200 text-rose-700'
-                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200/80 text-slate-700'
-              }`}
-              title="View favorite dishes"
-            >
-              <span className="text-[11px] block">পছন্দের পদ</span>
-              <span className="text-base font-bold text-rose-500 font-mono flex items-center justify-center gap-1">
-                <Heart className="w-3.5 h-3.5 fill-rose-500" />
-                {favoriteCount}
-              </span>
-            </button>
-
-            {isAdmin && (
-              <button
-                onClick={() => navigate('/admin')}
-                className="px-3.5 py-3 rounded-xl bg-[#202124] text-white text-xs font-bold hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>ড্যাশবোর্ড</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Segmented Section Switcher */}
-        <div className="grid grid-cols-2 p-1 bg-white border border-slate-200/90 rounded-xl shadow-2xs text-xs font-bold">
-          <button
-            onClick={() => setActiveTab('favorites')}
-            className={`py-2.5 rounded-lg flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'favorites'
-                ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Heart className={`w-3.5 h-3.5 ${activeTab === 'favorites' ? 'fill-white' : 'text-rose-500'}`} />
-            <span>{t('favorites.tab_favorites')}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeTab === 'favorites' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {favoriteCount}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveTab('info')}
-            className={`py-2.5 rounded-lg flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              activeTab === 'info'
-                ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <User className="w-3.5 h-3.5" />
-            <span>{t('favorites.tab_profile')}</span>
-          </button>
-        </div>
-
-        {/* Tab 1: Favorite Dishes List for Instant Reordering */}
-        {activeTab === 'favorites' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
+        ) : (
+          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="flex items-center gap-3.5">
+              <div className="w-14 h-14 rounded-full bg-gradient-to-br from-orange-100 to-amber-100 text-[#FF6B1A] border border-orange-200/80 flex items-center justify-center shrink-0">
+                <User className="w-6 h-6" />
+              </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
-                  <span>{t('favorites.title')}</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {t('favorites.subtitle')}
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900">
+                  {lang === 'bn' ? 'স্বাগতম পেঙ্গুফুডে!' : 'Welcome to PenguFood!'}
+                </h1>
+                <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed mt-0.5">
+                  {lang === 'bn'
+                    ? 'অর্ডার হিস্ট্রি ও পছন্দের খাবার স্থায়ীভাবে সেভ রাখতে একাউন্টে প্রবেশ করুন'
+                    : 'Log in or create an account to save your order history & favorites'}
                 </p>
               </div>
-
-              {favoriteCount > 0 && (
-                <button
-                  onClick={() => navigate('/menu')}
-                  className="text-xs font-semibold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <span>আরও খাবার খুঁজুন</span>
-                  <span>→</span>
-                </button>
-              )}
             </div>
 
-            {favoriteFoods.length > 0 ? (
-              <div className="space-y-3">
-                {favoriteFoods.map((food) => renderFavoriteItem(food))}
-              </div>
-            ) : (
-              <div className="bg-white p-10 rounded-2xl border border-slate-200/90 text-center space-y-3 shadow-2xs">
-                <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mx-auto">
-                  <Heart className="w-7 h-7" />
-                </div>
-                <h4 className="text-base font-bold text-slate-800">
-                  {t('favorites.empty_title')}
-                </h4>
-                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                  {t('favorites.empty_desc')}
-                </p>
-                <div className="pt-2">
-                  <button
-                    onClick={() => navigate('/menu')}
-                    className="px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <Utensils className="w-4 h-4" />
-                    <span>{t('favorites.browse_menu')}</span>
-                  </button>
-                </div>
-              </div>
-            )}
+            {/* Single Clean Button to Open Dedicated Login & Sign-Up Page */}
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setActiveView('auth');
+              }}
+              className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs sm:text-sm font-extrabold shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>{lang === 'bn' ? 'লগইন / একাউন্ট খুলুন' : 'Login or Create Account'}</span>
+            </button>
           </div>
         )}
 
-        {/* Tab 2: Profile & Saved Delivery Address */}
-        {activeTab === 'info' && (
-          <div className="space-y-4">
-            <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                সংরক্ষিত ঠিকানা ও তথ্য হালনাগাদ
-              </h3>
-
-              {savedSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>তথ্য সফলভাবে সংরক্ষিত হয়েছে!</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSaveProfile} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {t('checkout.name')}
-                  </label>
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    ডিফল্ট ডেলিভারি এলাকা (Mathbaria Area)
-                  </label>
-                  <select
-                    value={editArea}
-                    onChange={(e) => setEditArea(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  >
-                    {MATHBARIA_DELIVERY_AREAS.map((a) => (
-                      <option key={a.id} value={lang === 'bn' ? a.name_bn : a.name}>
-                        {lang === 'bn' ? a.name_bn : a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {t('checkout.address')}
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={editAddress}
-                    onChange={(e) => setEditAddress(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="py-2.5 px-5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  তথ্য সংরক্ষণ করুন
-                </button>
-              </form>
+        {/* 2. 4 Small Square Cards in 1 Row (Orders, Favorites, Language, Support) */}
+        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+          {/* Square Card 1: My Orders */}
+          <button
+            type="button"
+            onClick={() => navigate('/orders')}
+            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-[#FF6B1A]/60 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+          >
+            {myOrdersCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF6B1A] text-white text-[9px] font-mono font-extrabold flex items-center justify-center shadow-2xs">
+                {myOrdersCount}
+              </span>
+            )}
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-100 flex items-center justify-center mb-1.5 transition-colors">
+              <Package className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
+            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
+              {lang === 'bn' ? 'অর্ডারসমূহ' : 'Orders'}
+            </span>
+            <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium leading-tight mt-0.5 line-clamp-1">
+              {lang === 'bn' ? 'ট্র্যাকিং' : 'Track'}
+            </span>
+          </button>
 
-            {/* Quick History Button */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Package className="w-5 h-5 text-[#FF6B1A]" />
-                <div>
-                  <h4 className="text-xs sm:text-sm font-bold text-slate-800">অর্ডার হিস্ট্রি ও ট্র্যাকিং</h4>
-                  <p className="text-[11px] text-slate-400">পূর্বের সকল খাবারের বিবরণ দেখুন</p>
-                </div>
+          {/* Square Card 2: Saved Favorites */}
+          <button
+            type="button"
+            onClick={() => navigate('/menu?favorites=true')}
+            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-rose-300 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+          >
+            {favoriteIds.length > 0 && (
+              <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-mono font-extrabold flex items-center justify-center shadow-2xs">
+                {favoriteIds.length}
+              </span>
+            )}
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-rose-50 text-rose-500 group-hover:bg-rose-100 flex items-center justify-center mb-1.5 transition-colors">
+              <Heart className="w-4 h-4 sm:w-5 sm:h-5" />
+            </div>
+            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
+              {lang === 'bn' ? 'ফেভারিট' : 'Favorites'}
+            </span>
+            <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium leading-tight mt-0.5 line-clamp-1">
+              {lang === 'bn' ? 'পছন্দের' : 'Saved'}
+            </span>
+          </button>
+
+          {/* Square Card 3: App Language Toggle */}
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
+            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-violet-300 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+          >
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-violet-50 text-violet-600 group-hover:bg-violet-100 flex items-center justify-center mb-1.5 transition-colors">
+              <Globe className="w-4 h-4 sm:w-5 sm:h-5" />
+            </div>
+            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
+              {lang === 'bn' ? 'ভাষা' : 'Language'}
+            </span>
+            <span className="text-[9px] sm:text-[10px] text-[#FF6B1A] font-bold leading-tight mt-0.5 line-clamp-1">
+              {lang === 'bn' ? 'বাংলা' : 'English'}
+            </span>
+          </button>
+
+          {/* Square Card 4: Help & Support */}
+          <button
+            type="button"
+            onClick={() => setActiveView('support')}
+            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-cyan-300 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+          >
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100 flex items-center justify-center mb-1.5 transition-colors">
+              <Headphones className="w-4 h-4 sm:w-5 sm:h-5" />
+            </div>
+            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
+              {lang === 'bn' ? 'সাপোর্ট' : 'Support'}
+            </span>
+            <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium leading-tight mt-0.5 line-clamp-1">
+              {lang === 'bn' ? 'হেল্পলাইন' : 'Help'}
+            </span>
+          </button>
+        </div>
+
+        {/* 3. Privacy Policy & About Section (Full-Width Clean Rows, Not Square Cards) */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden divide-y divide-slate-100">
+          {/* Privacy Policy */}
+          <button
+            type="button"
+            onClick={() => setActiveView('privacy_policy')}
+            className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
               </div>
-              <button
-                onClick={() => navigate('/orders')}
-                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
-              >
-                অর্ডার দেখুন
-              </button>
+              <div>
+                <span className="block text-xs sm:text-sm font-bold text-slate-800">
+                  {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  {lang === 'bn'
+                    ? 'ব্যক্তিগত তথ্যের সুরক্ষা, গোপনীয়তা ও শর্তাবলী'
+                    : 'Data security, customer privacy & order policy'}
+                </span>
+              </div>
             </div>
-          </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+
+          {/* About PenguFood */}
+          <button
+            type="button"
+            onClick={() => setActiveView('about_us')}
+            className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <Info className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="block text-xs sm:text-sm font-bold text-slate-800">
+                  {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
+                </span>
+                <span className="block text-[11px] text-slate-500">
+                  {lang === 'bn'
+                    ? 'আমাদের সার্ভিস, লক্ষ্য ও বিস্তারিত পরিচিতি'
+                    : 'Learn more about our mission and service'}
+                </span>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+        </div>
+
+        {/* 4. Logout Button (When Logged In) */}
+        {isLoggedIn && (
+          <button
+            type="button"
+            onClick={logout}
+            className="w-full py-3.5 px-4 rounded-2xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>{lang === 'bn' ? 'লগআউট করুন' : 'Log Out'}</span>
+          </button>
         )}
       </div>
     </div>
