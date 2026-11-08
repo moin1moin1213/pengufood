@@ -1,13 +1,22 @@
 import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
   Edit2,
   ExternalLink,
+  LayoutGrid,
+  List,
   MapPin,
+  Navigation,
   Palette,
-  Plus,
+  Percent,
+  Search,
+  ShieldCheck,
   Smartphone,
   Star,
   Store as StoreIcon,
@@ -15,7 +24,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DirectImageUpload } from '../../components/admin/DirectImageUpload';
 import {
   CARD_THEME_PRESETS,
@@ -23,9 +32,11 @@ import {
   RestaurantSliderCard,
 } from '../../components/customer/RestaurantSliderCard';
 import { useLanguage } from '../../context/LanguageContext';
+import { requestDeviceLocation } from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import {
   Restaurant,
+  RestaurantApprovalStatus,
   RestaurantCardBorder,
   RestaurantCardDesign,
   RestaurantCardLayout,
@@ -41,12 +52,45 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRestaurant, setEditingRestaurant] = useState<Restaurant | null>(null);
   const [expandedRestId, setExpandedRestId] = useState<string | null>(null);
+  const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [showSliderPreview, setShowSliderPreview] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [deleteConfirmRest, setDeleteConfirmRest] = useState<{ id: string; name: string } | null>(
+    null
+  );
+  const [customRestDiscounts, setCustomRestDiscounts] = useState<Record<string, string>>({});
   const mobilePreviewSliderRef = useRef<HTMLDivElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  const handleApplyRestaurantDiscount = (rest: Restaurant, pct: number) => {
+    const count = Store.setRestaurantDiscount(rest.id, pct);
+    setRestaurants(Store.getRestaurants());
+    if (pct > 0) {
+      showToast(
+        `✅ "${rest.name_bn || rest.name}" রেস্তোরাঁর মোট ${count} টি খাবারে ${pct}% ডিসকাউন্ট চালু করা হয়েছে!`
+      );
+    } else {
+      showToast(
+        `✂️ "${rest.name_bn || rest.name}" রেস্তোরাঁর সকল খাবারের ডিসকাউন্ট কেটে দেওয়া (বন্ধ করা) হয়েছে!`
+      );
+    }
+  };
 
   // Basic Info Form
   const [cityId, setCityId] = useState('city-mathbaria');
   const [name, setName] = useState('');
   const [nameBn, setNameBn] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [approvalStatus, setApprovalStatus] = useState<RestaurantApprovalStatus>('approved');
+  const [latitude, setLatitude] = useState('22.2876');
+  const [longitude, setLongitude] = useState('89.9610');
+  const [isLocating, setIsLocating] = useState(false);
   const [address, setAddress] = useState('');
   const [addressBn, setAddressBn] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('২৫-৩৫ মিনিট');
@@ -83,6 +127,10 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     setCityId(cities[0]?.id || 'city-mathbaria');
     setName('');
     setNameBn('');
+    setOwnerName('');
+    setApprovalStatus('approved');
+    setLatitude('22.2876');
+    setLongitude('89.9610');
     setAddress('');
     setAddressBn('');
     setDeliveryTime('২৫-৩৫ মিনিট');
@@ -103,6 +151,10 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     setCityId(rest.city_id || 'city-mathbaria');
     setName(rest.name);
     setNameBn(rest.name_bn);
+    setOwnerName(rest.owner_name || '');
+    setApprovalStatus(rest.approval_status || 'approved');
+    setLatitude(rest.latitude ? rest.latitude.toString() : '22.2876');
+    setLongitude(rest.longitude ? rest.longitude.toString() : '89.9610');
     setAddress(rest.address);
     setAddressBn(rest.address_bn);
     setDeliveryTime(rest.delivery_time);
@@ -116,6 +168,32 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
     setIsActive(rest.is_active);
     setCardDesign(rest.card_design || getDefaultCardDesign(index));
     setIsModalOpen(true);
+  };
+
+  const handleApproveRestaurant = (id: string) => {
+    Store.approveRestaurant(id);
+  };
+
+  const handleRejectRestaurant = (id: string) => {
+    Store.rejectRestaurant(id);
+  };
+
+  const handleDetectGPS = async () => {
+    setIsLocating(true);
+    try {
+      const res = await requestDeviceLocation();
+      if (res.success && res.coords) {
+        setLatitude(res.coords.latitude.toFixed(6));
+        setLongitude(res.coords.longitude.toFixed(6));
+        if (res.closestCityId) {
+          setCityId(res.closestCityId);
+        }
+      } else {
+        alert(res.error || 'জিপিএস লোকেশন পাওয়া যায়নি।');
+      }
+    } finally {
+      setIsLocating(false);
+    }
   };
 
   const handleSelectThemePreset = (presetId: RestaurantCardDesign['themePreset']) => {
@@ -134,31 +212,19 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingRestaurant) return;
     const data: Restaurant = {
-      id: editingRestaurant ? editingRestaurant.id : `real-rest-${Date.now()}`,
-      city_id: cityId,
-      name: name.trim() || nameBn.trim() || 'Restaurant Name',
-      name_bn: nameBn.trim() || name.trim() || 'রেস্তোরাঁর নাম',
-      image_url:
-        imageUrl.trim() ||
-        'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
-      banner_url: bannerUrl.trim() || undefined,
-      rating: Number(rating) || 4.8,
-      review_count: editingRestaurant ? editingRestaurant.review_count : 12,
-      delivery_time: deliveryTime.trim() || '২৫-৩৫ মিনিট',
-      min_order: Number(minOrder) || 0,
-      address: address.trim() || 'Mathbaria',
-      address_bn: addressBn.trim() || address.trim() || 'মঠবাড়িয়া',
+      ...editingRestaurant,
+      approval_status: approvalStatus,
       is_active: isActive,
-      tags: editingRestaurant ? editingRestaurant.tags : ['Local', 'Mathbaria'],
       commission_rate: Number(commissionRate) || 12,
-      account_phone: accountPhone.trim() || undefined,
-      account_password: accountPassword.trim() || undefined,
       card_design: cardDesign,
-      created_at: editingRestaurant ? editingRestaurant.created_at : new Date().toISOString(),
     };
     Store.saveRestaurant(data);
     setIsModalOpen(false);
+    showToast(
+      `🎨 "${editingRestaurant.name_bn || editingRestaurant.name}" রেস্তোরাঁর কার্ড ডিজাইন সফলভাবে সংরক্ষিত হয়েছে!`
+    );
   };
 
   const handleToggleActive = (rest: Restaurant) => {
@@ -166,9 +232,20 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   };
 
   const handleDelete = (id: string, rName: string) => {
-    if (confirm(`Delete restaurant "${rName}"? Associated foods will remain in database.`)) {
-      Store.deleteRestaurant(id);
+    setDeleteConfirmRest({ id, name: rName });
+  };
+
+  const confirmDeleteRestaurant = () => {
+    if (!deleteConfirmRest) return;
+    const { id, name: rName } = deleteConfirmRest;
+    Store.deleteRestaurant(id);
+    setRestaurants(Store.getRestaurants());
+    setDeleteConfirmRest(null);
+    if (editingRestaurant?.id === id) {
+      setIsModalOpen(false);
+      setEditingRestaurant(null);
     }
+    showToast(`🗑️ "${rName}" রেস্তোরাঁ এবং এর খাবারগুলো সফলভাবে ডিলিট করা হয়েছে!`);
   };
 
   const slidePreview = (dir: 'left' | 'right') => {
@@ -252,63 +329,121 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
         },
   ];
 
+  const pendingCount = useMemo(
+    () => restaurants.filter((r) => r.approval_status === 'pending').length,
+    [restaurants]
+  );
+  const approvedCount = useMemo(
+    () => restaurants.filter((r) => !r.approval_status || r.approval_status === 'approved').length,
+    [restaurants]
+  );
+  const rejectedCount = useMemo(
+    () => restaurants.filter((r) => r.approval_status === 'rejected').length,
+    [restaurants]
+  );
+
+  const filteredRestaurants = useMemo(() => {
+    return restaurants.filter((r) => {
+      if (filterTab === 'pending' && r.approval_status !== 'pending') return false;
+      if (filterTab === 'approved' && r.approval_status && r.approval_status !== 'approved')
+        return false;
+      if (filterTab === 'rejected' && r.approval_status !== 'rejected') return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchName =
+          r.name.toLowerCase().includes(q) ||
+          (r.name_bn && r.name_bn.toLowerCase().includes(q));
+        const matchOwner = (r.owner_name || '').toLowerCase().includes(q);
+        const matchPhone = (r.account_phone || '').toLowerCase().includes(q);
+        const matchAddr =
+          (r.address || '').toLowerCase().includes(q) ||
+          (r.address_bn || '').toLowerCase().includes(q);
+        return matchName || matchOwner || matchPhone || matchAddr;
+      }
+
+      return true;
+    });
+  }, [restaurants, filterTab, searchQuery]);
+
   return (
-    <div className="p-4 sm:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="p-4 sm:p-6 space-y-4">
+      {toastMsg && (
+        <div className="fixed top-5 right-5 z-50 max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+          <Check className="w-5 h-5 text-emerald-400 shrink-0" />
+          <span className="text-xs font-semibold leading-relaxed">{toastMsg}</span>
+          <button
+            onClick={() => setToastMsg(null)}
+            className="text-slate-400 hover:text-white ml-auto"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Compact Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124]">
             {t('admin.restaurants')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            মঠবাড়িয়ার রেস্তোরাঁ যুক্ত করুন এবং মোবাইল স্লাইডারের জন্য নিজের মতো কার্ড ডিজাইন করুন (১ স্ক্রিনে ৩টি কার্ড)
+          <p className="text-xs text-slate-500 mt-0.5">
+            রেস্তোরাঁ অনুমোদন, ডিসকাউন্ট নিয়ন্ত্রণ এবং কার্ড ডিজাইন পরিচালনা করুন
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ নতুন রেস্তোরাঁ ও কার্ড ডিজাইন</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {restaurants.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowSliderPreview((p) => !p)}
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                showSliderPreview
+                  ? 'bg-[#202124] text-white border-[#202124]'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5 text-[#FF6B1A]" />
+              <span>{showSliderPreview ? 'মোবাইল প্রিভিউ লুকান' : 'মোবাইল কার্ড প্রিভিউ'}</span>
+            </button>
+          )}
+
+          <div className="px-3 py-2 rounded-xl bg-orange-50 border border-orange-200 text-xs font-bold text-[#FF6B1A] flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>মোট {restaurants.length}টি রেস্তোরাঁ</span>
+          </div>
+        </div>
       </div>
 
-      {/* Live 3-Card Mobile Slider Preview Strip */}
-      {restaurants.length > 0 && (
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-orange-200/80 shadow-2xs space-y-3">
+      {/* Collapsible Live 3-Card Mobile Slider Preview Strip */}
+      {showSliderPreview && restaurants.length > 0 && (
+        <div className="bg-white p-3.5 rounded-xl border border-orange-200/80 shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-orange-50 text-[#FF6B1A] flex items-center justify-center">
-                <Smartphone className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900">
-                  মোবাইল ভিউ লাইভ প্রিভিউ (১ স্ক্রিনে ৩টি কার্ড • ডানে-বামে স্লাইড)
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  যেকোনো কার্ডে ক্লিক করে সরাসরি তার রঙ, লেআউট ও ব্যাজ ডিজাইন পরিবর্তন করুন
-                </p>
-              </div>
+              <Smartphone className="w-4 h-4 text-[#FF6B1A]" />
+              <span className="text-xs font-extrabold text-slate-900">
+                মোবাইল হোমপেজ স্লাইডার প্রিভিউ (যেকোনো কার্ডে ক্লিক করে ডিজাইন করুন)
+              </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => slidePreview('left')}
-                className="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:border-[#FF6B1A] hover:text-[#FF6B1A] cursor-pointer"
+                className="w-6 h-6 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:border-[#FF6B1A] hover:text-[#FF6B1A] cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => slidePreview('right')}
-                className="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:border-[#FF6B1A] hover:text-[#FF6B1A] cursor-pointer"
+                className="w-6 h-6 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:border-[#FF6B1A] hover:text-[#FF6B1A] cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          <div className="max-w-md mx-auto bg-slate-50 p-2.5 rounded-2xl border border-slate-200/80">
+          <div className="max-w-md mx-auto bg-slate-50 p-2 rounded-xl border border-slate-200/80">
             <div
               ref={mobilePreviewSliderRef}
               className="flex items-stretch gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -331,250 +466,627 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
         </div>
       )}
 
-      {restaurants.length === 0 ? (
-        <div className="bg-white p-10 sm:p-14 rounded-2xl border border-dashed border-slate-300 text-center space-y-4 shadow-2xs">
-          <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-orange-100 flex items-center justify-center mx-auto text-[#FF6B1A]">
-            <StoreIcon className="w-8 h-8" />
-          </div>
-          <div className="max-w-md mx-auto">
-            <h3 className="text-base sm:text-lg font-bold text-slate-800">
-              কোনো রেস্তোরাঁ এখনো যুক্ত করা হয়নি / No Restaurants Yet
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1 leading-relaxed">
-              মঠবাড়িয়ার আসল রেস্তোরাঁ যোগ করুন এবং আপনার পছন্দমতো কার্ডের রঙ, স্টাইল ও ছবি ডিজাইন করে নিন।
-            </p>
-          </div>
+      {/* Search, Filter Tabs & View Mode Bar */}
+      <div className="bg-white p-3 rounded-xl border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
           <button
-            onClick={handleOpenAdd}
-            className="px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-2 mx-auto cursor-pointer"
+            type="button"
+            onClick={() => setFilterTab('all')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              filterTab === 'all'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
           >
-            <Palette className="w-4 h-4" />
-            <span>+ প্রথম রেস্তোরাঁ ও কাস্টম কার্ড তৈরি করুন</span>
+            সকল ({restaurants.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterTab('pending')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+              filterTab === 'pending'
+                ? 'bg-amber-500 text-white'
+                : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+            }`}
+          >
+            <span>অপেক্ষমান ({pendingCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterTab('approved')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              filterTab === 'approved'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            অনুমোদিত ({approvedCount})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterTab('rejected')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              filterTab === 'rejected'
+                ? 'bg-rose-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            স্থগিত ({rejectedCount})
           </button>
         </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="রেস্তোরাঁ, মালিক বা ফোন খুঁজুন..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+            />
+          </div>
+
+          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              title="টেবিল তালিকা ভিউ"
+              className={`p-1.5 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                viewMode === 'list' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline text-[11px]">তালিকা</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              title="কমপ্যাক্ট গ্রিড ভিউ"
+              className={`p-1.5 rounded-md text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                viewMode === 'grid' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline text-[11px]">গ্রিড</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {restaurants.length === 0 ? (
+        <div className="bg-white p-10 rounded-xl border border-dashed border-slate-300 text-center space-y-3">
+          <div className="w-12 h-12 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center mx-auto text-[#FF6B1A]">
+            <StoreIcon className="w-6 h-6" />
+          </div>
+          <div className="max-w-md mx-auto">
+            <h3 className="text-sm sm:text-base font-bold text-slate-800">
+              কোনো রেস্তোরাঁ এখনো নিবন্ধিত হয়নি
+            </h3>
+            <p className="text-xs text-slate-500 mt-1">
+              রেস্তোরাঁ মালিকরা পার্টনার পোর্টাল থেকে রেজিস্ট্রেশন করলে এখানে তালিকাভুক্ত হবে।
+            </p>
+          </div>
+        </div>
+      ) : viewMode === 'list' ? (
+        /* VIEW MODE 1: SLEEK HIGH-DENSITY TABLE LIST (Default) */
+        <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold text-slate-500">
+                  <th className="py-2.5 px-4">রেস্তোরাঁ ও মালিক</th>
+                  <th className="py-2.5 px-3 text-center">অনুমোদন ও স্ট্যাটাস</th>
+                  <th className="py-2.5 px-3 text-right">অর্ডার ও বিক্রি</th>
+                  <th className="py-2.5 px-3 text-right">কমিশন</th>
+                  <th className="py-2.5 px-3">ডিসকাউন্ট (সব খাবারে)</th>
+                  <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {filteredRestaurants.length > 0 ? (
+                  filteredRestaurants.map((rest, idx) => {
+                    const restFoods = foods.filter((f) => f.restaurant_id === rest.id);
+                    const isExpanded = expandedRestId === rest.id;
+                    const isRestPending = rest.approval_status === 'pending';
+                    const isRestRejected = rest.approval_status === 'rejected';
+
+                    // Sales calculation
+                    const validOrders = orders.filter((o) => o.status !== 'cancelled');
+                    let restOrdersCount = 0;
+                    let restSales = 0;
+                    validOrders.forEach((o) => {
+                      const matched = o.items.filter(
+                        (it) =>
+                          it.restaurant_id === rest.id ||
+                          it.restaurant_name === rest.name ||
+                          it.restaurant_name === rest.name_bn
+                      );
+                      if (matched.length > 0) {
+                        restOrdersCount += 1;
+                        restSales += matched.reduce((s, it) => s + it.total_price, 0);
+                      }
+                    });
+                    const restComm = Math.round(
+                      (restSales * (rest.commission_rate ?? 12)) / 100
+                    );
+
+                    const discountedItemsCount = restFoods.filter(
+                      (f) => f.discount_percent && f.discount_percent > 0
+                    ).length;
+                    const activeRestDiscount =
+                      rest.discount_percent ||
+                      (discountedItemsCount > 0
+                        ? restFoods.find((f) => f.discount_percent)?.discount_percent
+                        : 0) ||
+                      0;
+
+                    return (
+                      <React.Fragment key={rest.id}>
+                        <tr
+                          className={`hover:bg-slate-50/80 transition-colors ${
+                            !rest.is_active ? 'opacity-65' : ''
+                          }`}
+                        >
+                          {/* Restaurant & Owner Info */}
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div
+                                onClick={() => handleOpenEdit(rest, idx)}
+                                className="w-10 h-10 rounded-xl overflow-hidden border border-slate-200 shrink-0 cursor-pointer relative group"
+                                title="কার্ড ডিজাইন পরিবর্তন করুন"
+                              >
+                                <img
+                                  src={rest.image_url}
+                                  alt={rest.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                                <span
+                                  className="absolute bottom-0 inset-x-0 h-1.5"
+                                  style={{
+                                    backgroundColor:
+                                      rest.card_design?.bgColor || '#FF6B1A',
+                                  }}
+                                />
+                              </div>
+
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-bold text-slate-900 truncate">
+                                    {rest.name_bn || rest.name}
+                                  </span>
+                                  <span className="text-[11px] text-slate-500 flex items-center gap-0.5 font-mono">
+                                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                                    {rest.rating}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  {rest.owner_name ? `${rest.owner_name} · ` : ''}
+                                  <span className="font-mono">
+                                    {rest.account_phone || rest.address_bn || rest.address}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Approval & Active Status */}
+                          <td className="py-2.5 px-3 text-center">
+                            {isRestPending ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveRestaurant(rest.id)}
+                                  className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  অনুমোদন
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRejectRestaurant(rest.id)}
+                                  className="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                                >
+                                  বাতিল
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={`text-[11px] font-bold ${
+                                    isRestRejected ? 'text-rose-600' : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {isRestRejected ? 'স্থগিত' : 'অনুমোদিত'}
+                                </span>
+                                <span>·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleActive(rest)}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                                    rest.is_active
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {rest.is_active ? 'সচল' : 'বন্ধ'}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Orders & Total Sales */}
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                            <span className="font-bold text-slate-900">
+                              {formatPrice(restSales)}
+                            </span>
+                            <span className="block text-[10px] text-slate-400">
+                              {restOrdersCount} অর্ডার · {restFoods.length} আইটেম
+                            </span>
+                          </td>
+
+                          {/* Commission */}
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                            <span className="font-bold text-[#FF6B1A]">
+                              {formatPrice(restComm)}
+                            </span>
+                            <span className="block text-[10px] text-slate-400">
+                              রেট: {rest.commission_rate ?? 12}%
+                            </span>
+                          </td>
+
+                          {/* Compact Inline Discount Controls */}
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {[5, 10, 15, 20].map((pct) => (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() => handleApplyRestaurantDiscount(rest, pct)}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer font-mono ${
+                                    activeRestDiscount === pct
+                                      ? 'bg-[#FF6B1A] text-white'
+                                      : 'bg-slate-100 text-slate-700 hover:bg-orange-50'
+                                  }`}
+                                >
+                                  {pct}%
+                                </button>
+                              ))}
+
+                              <div className="inline-flex items-center gap-0.5">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={90}
+                                  placeholder="%"
+                                  value={customRestDiscounts[rest.id] || ''}
+                                  onChange={(e) =>
+                                    setCustomRestDiscounts((prev) => ({
+                                      ...prev,
+                                      [rest.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-10 px-1 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-mono text-center"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const val = Number(customRestDiscounts[rest.id]);
+                                    if (val > 0) handleApplyRestaurantDiscount(rest, val);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  দিন
+                                </button>
+                              </div>
+
+                              {(activeRestDiscount > 0 || discountedItemsCount > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyRestaurantDiscount(rest, 0)}
+                                  className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                                  title="সকল ডিসকাউন্ট বন্ধ করুন"
+                                >
+                                  Off
+                                </button>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Actions */}
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(rest, idx)}
+                                className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200/80 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                title="কার্ড ডিজাইন ও কমিশন সেটিং"
+                              >
+                                <Palette className="w-3.5 h-3.5" />
+                                <span>কার্ড ডিজাইন</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedRestId(isExpanded ? null : rest.id)
+                                }
+                                className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                                  isExpanded
+                                    ? 'bg-slate-900 text-white'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                }`}
+                                title="খাবার মেন্যু ও আইটেম ডিসকাউন্ট"
+                              >
+                                <Utensils className="w-3 h-3" />
+                                <span>মেন্যু ({restFoods.length})</span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(rest.id, rest.name)}
+                                className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                                title="রেস্তোরাঁ ডিলিট করুন"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {/* Expandable Menu & Dish-Level Discount Row */}
+                        {isExpanded && (
+                          <tr className="bg-slate-50/90">
+                            <td colSpan={6} className="p-3.5 border-t border-slate-100">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[11px] font-extrabold text-slate-700">
+                                  {rest.name_bn || rest.name} — খাবারের তালিকা ও ইন্ডিভিজুয়াল ডিসকাউন্ট ({restFoods.length} টি আইটেম)
+                                </span>
+                                {navigate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate(`/admin/foods?restaurant=${rest.id}`)}
+                                    className="text-[#FF6B1A] font-bold text-[11px] hover:underline flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <span>সব খাবার পেজে দেখুন</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {restFoods.length > 0 ? (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                                  {restFoods.map((f) => (
+                                    <div
+                                      key={f.id}
+                                      className="bg-white px-2.5 py-2 rounded-lg border border-slate-200/80 flex items-center justify-between gap-2 text-xs"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <img
+                                          src={f.image_url}
+                                          alt={f.name}
+                                          referrerPolicy="no-referrer"
+                                          className="w-7 h-7 rounded-md object-cover shrink-0"
+                                        />
+                                        <div className="min-w-0">
+                                          <span className="font-bold text-slate-800 truncate block text-[11px]">
+                                            {f.name_bn || f.name}
+                                          </span>
+                                          <div className="flex items-center gap-1 text-[10px] font-mono tabular-nums">
+                                            <span className="font-bold text-slate-900">
+                                              {formatPrice(f.price)}
+                                            </span>
+                                            {Boolean(f.discount_percent && f.discount_percent > 0) && (
+                                              <span className="text-emerald-700 font-bold">
+                                                (-{f.discount_percent}%)
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {[10, 15, 20].map((pct) => (
+                                          <button
+                                            key={pct}
+                                            type="button"
+                                            onClick={() => {
+                                              Store.setFoodDiscount(f.id, pct);
+                                              setRestaurants(Store.getRestaurants());
+                                              showToast(
+                                                `✅ "${f.name_bn}" খাবারে ${pct}% ছাড় দেওয়া হয়েছে!`
+                                              );
+                                            }}
+                                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer font-mono ${
+                                              f.discount_percent === pct
+                                                ? 'bg-[#FF6B1A] text-white'
+                                                : 'bg-slate-100 hover:bg-orange-50 text-slate-700'
+                                            }`}
+                                          >
+                                            {pct}%
+                                          </button>
+                                        ))}
+                                        {Boolean(f.discount_percent && f.discount_percent > 0) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              Store.setFoodDiscount(f.id, 0);
+                                              setRestaurants(Store.getRestaurants());
+                                              showToast(
+                                                `✂️ "${f.name_bn}" খাবারের ডিসকাউন্ট কেটে দেওয়া হয়েছে!`
+                                              );
+                                            }}
+                                            className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                                          >
+                                            Off
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="p-3 text-center text-xs text-slate-400 bg-white rounded-lg border border-slate-200/60">
+                                  রেস্তোরাঁটি এখনো কোনো খাবার যুক্ত করেনি।
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-400 text-xs">
+                      কোনো রেস্তোরাঁ পাওয়া যায়নি।
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-          {restaurants.map((rest, idx) => {
+        /* VIEW MODE 2: SLEEK 3-COLUMN COMPACT GRID */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {filteredRestaurants.map((rest, idx) => {
             const restFoods = foods.filter((f) => f.restaurant_id === rest.id);
-            const isExpanded = expandedRestId === rest.id;
+            const isRestPending = rest.approval_status === 'pending';
+            const discountedItemsCount = restFoods.filter(
+              (f) => f.discount_percent && f.discount_percent > 0
+            ).length;
+            const activeRestDiscount =
+              rest.discount_percent ||
+              (discountedItemsCount > 0
+                ? restFoods.find((f) => f.discount_percent)?.discount_percent
+                : 0) ||
+              0;
 
             return (
               <div
                 key={rest.id}
-                className={`bg-white rounded-2xl border transition-all shadow-2xs overflow-hidden flex flex-col justify-between ${
-                  rest.is_active ? 'border-slate-200/90' : 'border-slate-200/50 opacity-60'
-                }`}
+                className="bg-white rounded-xl border border-slate-200/90 p-3.5 flex flex-col justify-between gap-3 hover:border-slate-300 transition-colors"
               >
-                <div className="p-5 flex items-start gap-4">
-                  {/* Mini preview of the custom designed card */}
-                  <div className="w-24 shrink-0">
-                    <RestaurantSliderCard
-                      restaurant={rest}
-                      index={idx}
-                      lang={lang}
-                      onClick={() => handleOpenEdit(rest, idx)}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={rest.image_url}
+                      alt={rest.name}
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
                     />
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                        {rest.name_bn || rest.name}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {rest.address_bn || rest.address} · ★ {rest.rating}
+                      </p>
+                      <p className="text-[10px] text-slate-400 font-mono">
+                        কমিশন: {rest.commission_rate ?? 12}% · {restFoods.length} আইটেম
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-bold text-slate-900 truncate">{rest.name}</h3>
-                      <button
-                        onClick={() => handleToggleActive(rest)}
-                        className={`px-2 py-0.5 rounded text-[11px] font-bold border transition-colors cursor-pointer ${
-                          rest.is_active
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-red-50 text-red-700 border-red-200'
-                        }`}
-                      >
-                        {rest.is_active ? 'Active' : 'Disabled'}
-                      </button>
-                    </div>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(rest)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer shrink-0 ${
+                      rest.is_active
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {rest.is_active ? 'Active' : 'Off'}
+                  </button>
+                </div>
 
-                    <p className="text-xs font-semibold text-[#FF6B1A] mt-0.5">{rest.name_bn}</p>
-
-                    <p className="text-xs text-slate-500 mt-1 flex items-center gap-1 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span>{rest.address_bn || rest.address}</span>
-                    </p>
-
-                    <div className="flex items-center gap-3 mt-2 text-xs text-slate-600 font-medium">
-                      <span className="flex items-center gap-1 font-bold text-slate-800">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                        <span>{rest.rating}</span>
-                      </span>
-                      <span>·</span>
-                      <span>কমিশন: {rest.commission_rate ?? 12}%</span>
-                      <span>·</span>
-                      <span className="text-[#FF6B1A] font-bold font-mono">
-                        {restFoods.length} items
-                      </span>
-                    </div>
-
-                    {/* Restaurant Orders & Sales Summary */}
-                    {(() => {
-                      const validOrders = orders.filter((o) => o.status !== 'cancelled');
-                      let restOrdersCount = 0;
-                      let restSales = 0;
-                      validOrders.forEach((o) => {
-                        const matched = o.items.filter(
-                          (it) =>
-                            it.restaurant_id === rest.id ||
-                            it.restaurant_name === rest.name ||
-                            it.restaurant_name === rest.name_bn
-                        );
-                        if (matched.length > 0) {
-                          restOrdersCount += 1;
-                          restSales += matched.reduce((s, it) => s + it.total_price, 0);
-                        }
-                      });
-                      const restComm = Math.round(
-                        (restSales * (rest.commission_rate ?? 12)) / 100
-                      );
-                      return (
-                        <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
-                          <div>
-                            <span className="text-slate-400 block">অর্ডার</span>
-                            <span className="font-mono font-bold text-slate-900">
-                              {restOrdersCount} টি
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-400 block">মোট বিক্রি</span>
-                            <span className="font-mono font-bold text-emerald-700">
-                              {formatPrice(restSales)}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-400 block">কমিশন</span>
-                            <span className="font-mono font-bold text-[#FF6B1A]">
-                              {formatPrice(restComm)}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                {isRestPending && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-amber-200">
+                    <span className="text-[11px] font-bold text-amber-800">অনুমোদন বাকি:</span>
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => handleOpenEdit(rest, idx)}
-                        className="px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200/80 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        onClick={() => handleApproveRestaurant(rest.id)}
+                        className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
                       >
-                        <Palette className="w-3.5 h-3.5" />
-                        <span>কার্ড ডিজাইন ও এডিট</span>
+                        অনুমোদন
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectRestaurant(rest.id)}
+                        className="px-2 py-1 rounded bg-rose-50 text-rose-600 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        বাতিল
                       </button>
                     </div>
-                  </div>
-                </div>
-
-                {/* Collapsible Food List for this Restaurant */}
-                <div className="px-5 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <button
-                    onClick={() => setExpandedRestId(isExpanded ? null : rest.id)}
-                    className="flex items-center gap-1.5 font-bold text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer"
-                  >
-                    <Utensils className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                    <span>
-                      {isExpanded ? 'Hide Food Menu' : `View Menu Items (${restFoods.length})`}
-                    </span>
-                    {isExpanded ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-
-                  <div className="flex items-center gap-2">
-                    {navigate && (
-                      <button
-                        onClick={() => navigate(`/admin/foods?restaurant=${rest.id}&action=add`)}
-                        className="px-2.5 py-1 rounded-lg bg-orange-100 hover:bg-orange-200 text-[#FF6B1A] font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                        title="Add a food item to this restaurant"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>+ খাবার যোগ করুন</span>
-                      </button>
-                    )}
-
-                    {navigate && (
-                      <button
-                        onClick={() => navigate(`/admin/foods?restaurant=${rest.id}`)}
-                        className="text-[#FF6B1A] font-bold text-[11px] hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>Manage ({restFoods.length})</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {isExpanded && (
-                  <div className="p-4 bg-slate-50 border-t border-slate-100 space-y-2">
-                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
-                      Dishes affiliated with {rest.name}:
-                    </div>
-                    {restFoods.length > 0 ? (
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                        {restFoods.map((f) => (
-                          <div
-                            key={f.id}
-                            className="bg-white p-2.5 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs"
-                          >
-                            <div className="flex items-center gap-2">
-                              <img
-                                src={f.image_url}
-                                alt={f.name}
-                                className="w-8 h-8 rounded-lg object-cover"
-                              />
-                              <div>
-                                <span className="font-bold text-slate-800 line-clamp-1">
-                                  {f.name}
-                                </span>
-                                <span className="text-[10px] text-slate-400 block">
-                                  {f.name_bn}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono font-bold text-slate-900">
-                                {formatPrice(f.price)}
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                  f.is_available
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-red-50 text-red-600'
-                                }`}
-                              >
-                                {f.is_available ? 'Available' : 'Sold Out'}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="p-4 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-200/60">
-                        No foods assigned to this restaurant yet.
-                      </div>
-                    )}
                   </div>
                 )}
 
-                <div className="px-5 py-3 bg-white border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-xs text-slate-400 font-mono">{rest.id}</span>
-                  <div className="flex items-center gap-2">
+                {/* Compact Inline Discount Strip */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-bold text-slate-500">ছাড়:</span>
+                  <div className="flex items-center gap-1">
+                    {[5, 10, 15, 20].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => handleApplyRestaurantDiscount(rest, pct)}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono cursor-pointer ${
+                          activeRestDiscount === pct
+                            ? 'bg-[#FF6B1A] text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-orange-50'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                    {(activeRestDiscount > 0 || discountedItemsCount > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => handleApplyRestaurantDiscount(rest, 0)}
+                        className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-bold cursor-pointer"
+                      >
+                        Off
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Compact Footer Actions */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(rest, idx)}
+                    className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>কার্ড ডিজাইন</span>
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    {navigate && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin/foods?restaurant=${rest.id}`)}
+                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                      >
+                        মেন্যু ({restFoods.length})
+                      </button>
+                    )}
                     <button
-                      onClick={() => handleOpenEdit(rest, idx)}
-                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
-                      title="Edit Restaurant & Design Card"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
+                      type="button"
                       onClick={() => handleDelete(rest.id, rest.name)}
-                      className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 transition-colors cursor-pointer"
-                      title="Delete Restaurant"
+                      className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -586,8 +1098,8 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
         </div>
       )}
 
-      {/* Modal: Restaurant Info + Custom Card Design Studio */}
-      {isModalOpen && (
+      {/* Modal: Admin Card Design Studio (Restaurant manages its own Logo & Cover) */}
+      {isModalOpen && editingRestaurant && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -597,12 +1109,10 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
-                    {editingRestaurant
-                      ? 'রেস্তোরাঁ ও কার্ড ডিজাইন এডিট করুন'
-                      : 'নতুন রেস্তোরাঁ ও কার্ড ডিজাইন তৈরি করুন'}
+                    রেস্তোরাঁ কার্ড ডিজাইন স্টুডিও — {editingRestaurant.name_bn || editingRestaurant.name}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    নিজের পছন্দমতো কার্ডের স্টাইল, রঙ, ব্যাজ ও ছবি সাজিয়ে নিন
+                    রেস্তোরাঁ নিজেই তাদের লোগো ও কভার যোগ করবে; অ্যাডমিন এখান থেকে হোমপেজ স্লাইডার কার্ডটি ডিজাইন করতে পারবেন
                   </p>
                 </div>
               </div>
@@ -615,6 +1125,40 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
             </div>
 
             <form onSubmit={handleSave} className="space-y-5">
+              {/* Read-Only Preview of Restaurant's Uploaded Logo & Cover Photo */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={editingRestaurant.image_url}
+                    alt={editingRestaurant.name}
+                    className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                  <div>
+                    <div className="text-sm font-extrabold text-slate-900">
+                      {editingRestaurant.name_bn} ({editingRestaurant.name})
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      মালিক: {editingRestaurant.owner_name || 'N/A'} • {editingRestaurant.address_bn || editingRestaurant.address}
+                    </div>
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                      ℹ️ লোগো ও কভার ফটো রেস্তোরাঁ তাদের নিজস্ব প্যানেল থেকে পরিবর্তন করতে পারবে
+                    </span>
+                  </div>
+                </div>
+                {editingRestaurant.banner_url && (
+                  <div className="text-right shrink-0">
+                    <span className="text-[10px] font-bold text-slate-400 block mb-1">
+                      রেস্তোরাঁ কভার ফটো:
+                    </span>
+                    <img
+                      src={editingRestaurant.banner_url}
+                      alt="Cover"
+                      className="w-28 h-12 rounded-lg object-cover border border-slate-200"
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* LIVE 3-CARD MOBILE VIEW PREVIEW */}
               <div className="bg-slate-900 text-white p-3.5 sm:p-4 rounded-2xl space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
@@ -623,7 +1167,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     <span>মোবাইল স্ক্রিন প্রিভিউ (১ স্ক্রিনে ৩টি কার্ড):</span>
                   </span>
                   <span className="text-[10px] text-slate-400">
-                    বাম পাশের ১ম কার্ডটি আপনার বর্তমান ডিজাইন
+                    বাম পাশের ১ম কার্ডটি বর্তমান ডিজাইন
                   </span>
                 </div>
 
@@ -692,13 +1236,25 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     })}
                   </div>
 
-                  {/* Offer Mode Info Note */}
+                  {/* Offer Mode Info & Custom Offer Banner Upload */}
                   {cardDesign.layoutStyle === 'offer' && (
-                    <div className="mt-2.5 p-2.5 rounded-xl bg-orange-100/70 border border-orange-200 text-xs text-orange-900 flex items-start gap-2">
-                      <span className="text-sm">💡</span>
-                      <div>
-                        <strong>অফার কার্ড মোড সক্রিয়:</strong> এই কার্ডটিতে রেস্তোরাঁর পুরো অফার ব্যানার/পোস্টারটি সম্পূর্ণ কার্ড জুড়ে সুন্দরভাবে শো করবে, উপরে কোনো নাম বা রেটিং লেখার ঢাকা থাকবে না। গ্রাহক ক্লিক করলেই রেস্তোরাঁয় ঢুকতে পারবে।
+                    <div className="mt-3 p-3 rounded-xl bg-orange-100/70 border border-orange-200 space-y-3">
+                      <div className="text-xs text-orange-900 flex items-start gap-2">
+                        <span className="text-sm">💡</span>
+                        <div>
+                          <strong>অফার কার্ড মোড সক্রিয়:</strong> এই কার্ডটিতে সম্পূর্ণ কার্ড জুড়ে অফার ব্যানার শো করবে। নিচে চাইলে একটি বিশেষ অফার কার্ড ইমেজ দিতে পারেন (অথবা খালি রাখলে রেস্তোরাঁর কভার/লোগো ব্যবহৃত হবে)।
+                        </div>
                       </div>
+                      <DirectImageUpload
+                        value={cardDesign.offer_banner_url || ''}
+                        onChange={(val) =>
+                          setCardDesign((prev) => ({
+                            ...prev,
+                            offer_banner_url: val || undefined,
+                          }))
+                        }
+                        label="স্পেশাল অফার কার্ড ব্যানার (ঐচ্ছিক)"
+                      />
                     </div>
                   )}
                 </div>
@@ -878,101 +1434,32 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 </div>
               </div>
 
-              {/* RESTAURANT DETAILS & DIRECT IMAGE UPLOAD */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* ADMIN GOVERNANCE CONTROLS (Approval, Commission & Active Toggle) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    লোকেশন / শহর (City/Zone) *
+                    অনুমোদন অবস্থা (Approval)
                   </label>
                   <select
-                    value={cityId}
-                    onChange={(e) => setCityId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-orange-200 bg-orange-50/40 text-xs font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    value={approvalStatus}
+                    onChange={(e) => setApprovalStatus(e.target.value as RestaurantApprovalStatus)}
+                    className={`w-full px-3 py-2 rounded-xl border text-xs font-bold focus:outline-hidden ${
+                      approvalStatus === 'approved'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        : approvalStatus === 'pending'
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-rose-300 bg-rose-50 text-rose-800'
+                    }`}
                   >
-                    <option value="all">🌍 সকল লোকেশনে দৃশ্যমান (All Cities)</option>
-                    {cities.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        📍 {c.name_bn} ({c.name})
-                      </option>
-                    ))}
+                    <option value="approved">✅ অনুমোদিত (Approved)</option>
+                    <option value="pending">🟡 অপেক্ষমান (Pending)</option>
+                    <option value="rejected">❌ স্থগিত (Rejected)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    রেস্তোরাঁর নাম (বাংলা) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={nameBn}
-                    onChange={(e) => {
-                      setNameBn(e.target.value);
-                      if (!name) setName(e.target.value);
-                    }}
-                    placeholder="যেমন: কাচ্চি ডাইন"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Name (English)
-                  </label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Kacchi Dine"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-              </div>
 
-              <div className="space-y-4">
-                <DirectImageUpload
-                  value={imageUrl}
-                  onChange={setImageUrl}
-                  label="রেস্তোরাঁর লোগো/মূল ছবি (Logo/Profile Image) *"
-                  required
-                />
-
-                <DirectImageUpload
-                  value={bannerUrl}
-                  onChange={setBannerUrl}
-                  label="রেস্তোরাঁর কভার ফটো / ব্যানার (Cover Photo for Store Page Header — ঐচ্ছিক)"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    ঠিকানা (বাংলা)
-                  </label>
-                  <input
-                    type="text"
-                    value={addressBn}
-                    onChange={(e) => setAddressBn(e.target.value)}
-                    placeholder="সদর রোড / বাজার এলাকা"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Address (English)
-                  </label>
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Sadar Road / Market Area"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    কমিশন হার (%) *
+                    প্ল্যাটফর্ম কমিশন হার (%)
                   </label>
                   <input
                     type="number"
@@ -980,107 +1467,96 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     max="50"
                     value={commissionRate}
                     onChange={(e) => setCommissionRate(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono font-bold text-[#FF6B1A] focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold text-[#FF6B1A] focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    ডেলিভারি সময়
+
+                <div className="flex items-end pb-1.5">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={isActive}
+                      onChange={(e) => setIsActive(e.target.checked)}
+                      className="w-4 h-4 text-[#FF6B1A] rounded"
+                    />
+                    <span>হোমপেজ স্লাইডারে সক্রিয়</span>
                   </label>
-                  <input
-                    type="text"
-                    value={deliveryTime}
-                    onChange={(e) => setDeliveryTime(e.target.value)}
-                    placeholder="২৫-৩৫ মিনিট"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    রেটিং (Rating)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="1"
-                    max="5"
-                    value={rating}
-                    onChange={(e) => setRating(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Min Order (৳)
-                  </label>
-                  <input
-                    type="number"
-                    value={minOrder}
-                    onChange={(e) => setMinOrder(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
                 </div>
               </div>
 
-              {/* Restaurant Account Credentials */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
-                <span className="text-xs font-bold text-slate-800 block">
-                  রেস্তোরাঁ অ্যাকাউন্ট তথ্য (Restaurant Account Login)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      রেস্তোরাঁ মোবাইল / লগইন আইডি
-                    </label>
-                    <input
-                      type="tel"
-                      value={accountPhone}
-                      onChange={(e) => setAccountPhone(e.target.value)}
-                      placeholder="01712345678"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      পাসওয়ার্ড (Password)
-                    </label>
-                    <input
-                      type="text"
-                      value={accountPassword}
-                      onChange={(e) => setAccountPassword(e.target.value)}
-                      placeholder="123456"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700 pt-1">
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                  className="w-4 h-4 text-[#FF6B1A] rounded"
-                />
-                <span>Active & Visible on Home Slider</span>
-              </label>
-
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  onClick={() =>
+                    handleDelete(
+                      editingRestaurant.id,
+                      editingRestaurant.name_bn || editingRestaurant.name
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  বাতিল (Cancel)
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>রেস্তোরাঁ ডিলিট করুন</span>
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  সেভ করুন (Save Card & Restaurant)
-                </button>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    বাতিল (Cancel)
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                  >
+                    🎨 কার্ড ডিজাইন সেভ করুন
+                  </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Delete Restaurant Confirmation Modal */}
+      {deleteConfirmRest && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  রেস্তোরাঁ ডিলিট নিশ্চিত করুন
+                </h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  আপনি কি নিশ্চিতভাবে{' '}
+                  <span className="font-bold text-slate-900">"{deleteConfirmRest.name}"</span>{' '}
+                  রেস্তোরাঁটি স্থায়ীভাবে ডিলিট করতে চান?
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmRest(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                বাতিল (Cancel)
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteRestaurant}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>হ্যাঁ, ডিলিট করুন</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

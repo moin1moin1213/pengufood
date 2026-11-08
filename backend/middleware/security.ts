@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { verifyAdminSessionToken } from '../services/adminVault';
+import { verifyAdminSessionToken } from '../services/adminVault.ts';
 
 // Brute-Force Rate Limiter (Blocks attackers after 5 failed attempts for 2 minutes)
 export const loginAttempts = new Map<string, { count: number; lockUntil: number }>();

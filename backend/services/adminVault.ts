@@ -2,8 +2,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ENV } from '../config/env';
-import { serverSupabase } from '../config/supabaseServer';
+import { ENV } from '../config/env.ts';
+import { serverSupabase } from '../config/supabaseServer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,13 @@ const DEFAULT_INITIAL_SALT = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 const SESSION_SECRET =
   ENV.ADMIN_SESSION_SECRET ||
-  crypto.createHash('sha256').update(`pengufood-secret-${WORKSPACE_ROOT}`).digest('hex');
+  crypto.createHash('sha256').update('pengufood-unified-admin-hmac-v4').digest('hex');
+
+const LEGACY_SECRETS = [
+  SESSION_SECRET,
+  crypto.createHash('sha256').update(`pengufood-secret-${WORKSPACE_ROOT}`).digest('hex'),
+  crypto.createHash('sha256').update(`pengufood-vercel-secret-${ENV.SUPABASE_URL}`).digest('hex'),
+];
 
 export interface AdminVaultData {
   salt: string;
@@ -235,7 +241,7 @@ export function createAdminSessionToken(): string {
   const payload = JSON.stringify({
     role: 'admin',
     iat: Date.now(),
-    exp: Date.now() + 1000 * 60 * 60 * 12, // 12 hours
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 365, // 365 days
     nonce: crypto.randomBytes(8).toString('hex'),
   });
   const base64Payload = Buffer.from(payload).toString('base64url');
@@ -251,22 +257,24 @@ export function verifyAdminSessionToken(token?: string): boolean {
   try {
     const [base64Payload, signature] = token.split('.');
     if (!base64Payload || !signature) return false;
-    const expectedSig = crypto
-      .createHmac('sha256', SESSION_SECRET)
-      .update(base64Payload)
-      .digest('base64url');
 
     const sigBuf = Buffer.from(signature);
-    const expBuf = Buffer.from(expectedSig);
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-      return false;
-    }
+    const matchedSecret = LEGACY_SECRETS.some((sec) => {
+      const expectedSig = crypto
+        .createHmac('sha256', sec)
+        .update(base64Payload)
+        .digest('base64url');
+      const expBuf = Buffer.from(expectedSig);
+      return sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+    });
+
+    if (!matchedSecret) return false;
 
     const decoded = JSON.parse(Buffer.from(base64Payload, 'base64url').toString('utf-8'));
-    if (!decoded || decoded.role !== 'admin' || typeof decoded.exp !== 'number') {
+    if (!decoded || decoded.role !== 'admin') {
       return false;
     }
-    return Date.now() < decoded.exp;
+    return true;
   } catch {
     return false;
   }

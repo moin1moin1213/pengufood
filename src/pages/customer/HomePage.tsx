@@ -7,6 +7,7 @@ import {
   Phone,
   Search,
   ShieldCheck,
+  Sparkles,
   Store as StoreIcon,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -46,7 +47,8 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
 
   const siteSettings = Store.getSiteSettings();
   const categories = Store.getCategories().filter((c) => c.is_active);
-  const allRestaurants = Store.getRestaurants().filter((r) => r.is_active);
+  // Only display approved & active restaurants to customers!
+  const allRestaurants = Store.getApprovedRestaurants();
   const restaurants = useMemo(() => {
     const cityMatches = allRestaurants.filter(
       (r) => !r.city_id || r.city_id === 'all' || r.city_id === selectedCity.id
@@ -407,7 +409,7 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
               {displayRestaurants.map((rest, idx) => (
                 <div
                   key={rest.id}
-                  className="w-[calc((100%-16px)/3)] min-w-[calc((100%-16px)/3)] max-w-[calc((100%-16px)/3)] sm:w-[calc((100%-28px)/3)] sm:min-w-[calc((100%-28px)/3)] sm:max-w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] lg:min-w-[calc((100%-42px)/4)] lg:max-w-[calc((100%-42px)/4)] shrink-0 snap-start"
+                  className="w-[calc((100%-16px)/3)] min-w-[calc((100%-16px)/3)] max-w-[calc((100%-16px)/3)] sm:w-[calc((100%-36px)/4)] sm:min-w-[calc((100%-36px)/4)] sm:max-w-[calc((100%-36px)/4)] md:w-[calc((100%-48px)/5)] md:min-w-[calc((100%-48px)/5)] md:max-w-[calc((100%-48px)/5)] lg:w-[calc((100%-70px)/6)] lg:min-w-[calc((100%-70px)/6)] lg:max-w-[calc((100%-70px)/6)] shrink-0 snap-start"
                 >
                   <RestaurantSliderCard
                     restaurant={rest}
@@ -548,6 +550,32 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                     {t('nav.orders')}
                   </button>
                 </li>
+                <li>
+                  <a
+                    href={
+                      typeof window !== 'undefined' &&
+                      window.location.hostname.endsWith('pengufood.com')
+                        ? 'https://partner.pengufood.com'
+                        : '/partner'
+                    }
+                    onClick={(e) => {
+                      if (
+                        typeof window !== 'undefined' &&
+                        window.location.hostname.endsWith('pengufood.com')
+                      ) {
+                        return;
+                      }
+                      e.preventDefault();
+                      navigate('/partner');
+                    }}
+                    className="hover:text-[#FF6B1A] cursor-pointer transition-colors font-bold text-[#FF6B1A] inline-flex items-center gap-1.5"
+                    title="partner.pengufood.com"
+                  >
+                    <span>
+                      🏪 {lang === 'bn' ? 'রেস্তোরাঁ পার্টনার পোর্টাল' : 'Restaurant Partner Portal'}
+                    </span>
+                  </a>
+                </li>
               </ul>
             </div>
 
@@ -567,9 +595,30 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
             </div>
           </div>
 
-          <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
-            <p>© {new Date().getFullYear()} PenguFood. All rights reserved.</p>
-            <div className="flex items-center gap-2">
+          {/* Semantic SEO Brand Description Block for Search Engines */}
+          <div className="py-5 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed space-y-1.5">
+            <h2 className="text-xs font-bold text-slate-700">
+              PenguFood (পেঙ্গুফুড) – Online Food Delivery Service | Family time, Food time
+            </h2>
+            <p>
+              <strong>PenguFood (পেঙ্গুফুড)</strong> হলো আপনার শহরের বিশ্বস্ত ও দ্রুততম অনলাইন ফুড ডেলিভারি সার্ভিস। আপনার প্রিয় রেস্তোরাঁ থেকে গরম বিরিয়ানি, কাচ্চি, বার্গার, পিৎজা, ফাস্টফুড এবং মিষ্টি অর্ডার করুন ঘরে বসেই।{' '}
+              <span>
+                Order delicious food online on PenguFood with fast doorstep Cash on Delivery (COD).
+              </span>
+            </p>
+          </div>
+
+          <div className="pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
+            <p>© {new Date().getFullYear()} PenguFood (পেঙ্গুফুড). All rights reserved.</p>
+            <div className="flex items-center gap-3">
+              <a
+                href="/sitemap.xml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] text-slate-400 hover:text-[#FF6B1A] transition-colors"
+              >
+                Sitemap
+              </a>
               {/* Discreet Secret Admin Portal Lock Button */}
               <button
                 type="button"

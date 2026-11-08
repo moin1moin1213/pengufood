@@ -26,4 +26,11 @@ export const ENV = {
   // Server-only Admin Session Secret & Initial Password
   ADMIN_SESSION_SECRET: (process.env.ADMIN_SESSION_SECRET || '').trim(),
   ADMIN_MASTER_PASSWORD: (process.env.ADMIN_MASTER_PASSWORD || '').trim() || 'admin123',
+
+  // RTCOM SMS Gateway Credentials (https://api.rtcom.xyz/onetomany)
+  RTCOM_ACODE: (process.env.RTCOM_ACODE || '30000562').trim(),
+  RTCOM_API_KEY: (
+    process.env.RTCOM_API_KEY || '3d61d3b0d1aa1ae67c853d82ac3d497c830884ca'
+  ).trim(),
+  RTCOM_SENDER_ID: (process.env.RTCOM_SENDER_ID || '8809648906860').trim(),
 };

@@ -10,7 +10,8 @@ import { Store } from './store';
 export async function syncCatalogForSocialPreview(): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
-    const foods = Store.getFoods().map((f) => ({
+    const allFoods = Store.getFoods();
+    const foods = allFoods.map((f) => ({
       id: f.id,
       name: f.name,
       name_bn: f.name_bn,
@@ -19,22 +20,58 @@ export async function syncCatalogForSocialPreview(): Promise<void> {
       price: f.price,
       image_url: f.image_url,
       restaurant_id: f.restaurant_id,
+      category_id: f.category_id,
     }));
 
-    const restaurants = Store.getRestaurants().map((r) => ({
-      id: r.id,
-      name: r.name,
-      name_bn: r.name_bn,
-      address: r.address,
-      address_bn: r.address_bn,
-      delivery_time: r.delivery_time,
-      image_url: r.image_url,
-    }));
+    const restaurants = Store.getRestaurants().map((r) => {
+      const restFoods = allFoods.filter((f) => f.restaurant_id === r.id && f.is_available);
+      const topDishes = restFoods
+        .slice(0, 3)
+        .map((f) => f.name_bn || f.name)
+        .join(', ');
+      return {
+        id: r.id,
+        name: r.name,
+        name_bn: r.name_bn,
+        address: r.address,
+        address_bn: r.address_bn,
+        delivery_time: r.delivery_time,
+        rating: r.rating,
+        min_order: r.min_order,
+        image_url:
+          r.banner_url ||
+          r.card_design?.offer_banner_url ||
+          r.image_url ||
+          restFoods[0]?.image_url,
+        logo_url: r.image_url,
+        top_dishes: topDishes,
+        food_count: restFoods.length,
+      };
+    });
+
+    const categories = Store.getCategories()
+      .filter((c) => c.is_active)
+      .map((c) => {
+        const catFoods = allFoods.filter((f) => f.category_id === c.id && f.is_available);
+        const topDishes = catFoods
+          .slice(0, 4)
+          .map((f) => f.name_bn || f.name)
+          .join(', ');
+        return {
+          id: c.id,
+          name: c.name,
+          name_bn: c.name_bn,
+          icon: c.icon,
+          image_url: c.image_url || catFoods[0]?.image_url || allFoods[0]?.image_url,
+          top_dishes: topDishes,
+          food_count: catFoods.length,
+        };
+      });
 
     await fetch('/api/seo-sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ foods, restaurants }),
+      body: JSON.stringify({ foods, restaurants, categories }),
     });
   } catch {
     // Non-blocking sync

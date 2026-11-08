@@ -58,6 +58,32 @@ export interface ServiceCity {
   is_active: boolean;
 }
 
+export type RestaurantApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PayoutMethodConfig {
+  type: 'bkash' | 'nagad' | 'rocket' | 'bank';
+  account_number: string;
+  account_name: string;
+  bank_name?: string;
+  branch_name?: string;
+  routing_number?: string;
+}
+
+export type PayoutStatus = 'pending' | 'processing' | 'settled' | 'rejected';
+
+export interface RestaurantPayoutRecord {
+  id: string;
+  restaurant_id: string;
+  amount: number;
+  payout_method: 'bkash' | 'nagad' | 'rocket' | 'bank';
+  account_details: string;
+  status: PayoutStatus;
+  reference_number?: string;
+  admin_note?: string;
+  created_at: string;
+  settled_at?: string;
+}
+
 export interface Restaurant {
   id: string;
   location_id?: string; // Multi-location partitioning ID (e.g. 'city-mathbaria', 'city-barishal', 'city-dhaka')
@@ -73,10 +99,19 @@ export interface Restaurant {
   address: string;
   address_bn: string;
   is_active: boolean;
+  approval_status?: RestaurantApprovalStatus; // 'pending' | 'approved' | 'rejected'
+  owner_name?: string;
+  latitude?: number;
+  longitude?: number;
   tags: string[];
   commission_rate?: number;
+  discount_percent?: number;
   account_phone?: string;
+  alternative_phone?: string;
+  contact_email?: string;
   account_password?: string;
+  payout_config?: PayoutMethodConfig;
+  settled_amount?: number;
   card_design?: RestaurantCardDesign;
   created_at: string;
 }
@@ -89,6 +124,7 @@ export interface Category {
   image_url: string;
   sort_order: number;
   is_active: boolean;
+  discount_percent?: number;
 }
 
 export interface Food {
@@ -101,6 +137,8 @@ export interface Food {
   description: string;
   description_bn: string;
   price: number;
+  original_price?: number;
+  discount_percent?: number;
   image_url: string;
   is_available: boolean;
   is_popular: boolean;
@@ -136,6 +174,11 @@ export interface Order {
   customer_phone: string;
   delivery_address: string;
   delivery_area: string;
+  customer_lat?: number;
+  customer_lng?: number;
+  restaurant_lat?: number;
+  restaurant_lng?: number;
+  distance_km?: number;
   live_location_url?: string; // Optional Google Maps / WhatsApp live location shared by customer
   special_instructions?: string;
   subtotal: number;
@@ -173,10 +216,26 @@ export interface Rider {
   status: 'online' | 'offline' | 'busy';
   rating: number;
   per_delivery_fee: number;
+  commission_percent?: number;
   total_deliveries: number;
   total_earnings: number;
+  paid_earnings?: number;
   cod_collected: number;
   cod_settled: number;
+  created_at: string;
+}
+
+export interface RiderPayoutRecord {
+  id: string;
+  rider_id: string;
+  rider_name: string;
+  rider_phone: string;
+  amount: number;
+  payout_type: 'rider_payment' | 'cod_settlement';
+  payout_method: 'cash' | 'bkash' | 'nagad' | 'rocket' | 'bank';
+  payment_date?: string;
+  reference_number?: string;
+  admin_note?: string;
   created_at: string;
 }
 

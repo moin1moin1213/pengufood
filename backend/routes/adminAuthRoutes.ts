@@ -1,18 +1,18 @@
 import { Router, type Request, type Response } from 'express';
-import { serverSupabase } from '../config/supabaseServer';
+import { serverSupabase } from '../config/supabaseServer.ts';
 import {
   getClientIp,
   isRequestAdminAuthorized,
   LOCKOUT_MS,
   loginAttempts,
   MAX_FAILED_ATTEMPTS,
-} from '../middleware/security';
+} from '../middleware/security.ts';
 import {
   createAdminSessionToken,
   getActiveAdminVault,
   updateAdminVaultPassword,
   verifyAdminPasswordWithSqlSync,
-} from '../services/adminVault';
+} from '../services/adminVault.ts';
 
 export const adminAuthRouter = Router();
 

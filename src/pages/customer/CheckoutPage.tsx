@@ -1,9 +1,26 @@
 import confetti from 'canvas-confetti';
-import { ArrowLeft, CheckCircle2, Lock, MapPin, Phone, ShieldCheck, Ticket, User } from 'lucide-react';
-import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  MapPin,
+  Navigation,
+  Phone,
+  ShieldCheck,
+  Ticket,
+  User,
+} from 'lucide-react';
+import React, { useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  calculateDeliveryFeeFromDistance,
+  calculateHaversineDistanceKm,
+  Coordinates,
+  getSavedCustomerCoordinates,
+  requestDeviceLocation,
+} from '../../services/geo';
 import { MATHBARIA_DELIVERY_AREAS, Store } from '../../services/store';
 import { triggerAutoWhatsAppOrder } from '../../utils/whatsapp';
 
@@ -19,7 +36,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     subtotal,
     deliveryFee,
     discountAmount,
-    grandTotal,
     selectedCity,
     setSelectedCity,
     activeCities,
@@ -51,10 +67,72 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       ? currentUser.address || ''
       : ''
   );
-  const [liveLocation, setLiveLocation] = useState('');
+  const [customerCoords, setCustomerCoords] = useState<Coordinates | null>(() =>
+    getSavedCustomerCoordinates()
+  );
+  const [isLocating, setIsLocating] = useState(false);
+  const [gpsStatusText, setGpsStatusText] = useState('');
+  const [liveLocation, setLiveLocation] = useState(() => {
+    const saved = getSavedCustomerCoordinates();
+    return saved ? `https://www.google.com/maps?q=${saved.latitude},${saved.longitude}` : '';
+  });
   const [instructions, setInstructions] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Identify ordered restaurant for GPS distance calculation
+  const orderedRestaurant = useMemo(() => {
+    if (items.length === 0) return null;
+    const restId = items[0].food.restaurant_id;
+    return Store.getRestaurantById(restId) || null;
+  }, [items]);
+
+  // Calculate distance in KM between customer and restaurant
+  const distanceKm = useMemo(() => {
+    if (!customerCoords || !orderedRestaurant) return null;
+    const rLat = orderedRestaurant.latitude ?? 22.2876;
+    const rLng = orderedRestaurant.longitude ?? 89.961;
+    return calculateHaversineDistanceKm(
+      customerCoords.latitude,
+      customerCoords.longitude,
+      rLat,
+      rLng
+    );
+  }, [customerCoords, orderedRestaurant]);
+
+  // Calculate dynamic delivery fee based on KM
+  const dynamicDistanceCalc = useMemo(() => {
+    if (distanceKm === null) return null;
+    return calculateDeliveryFeeFromDistance(distanceKm, 30, vehiclePreference);
+  }, [distanceKm, vehiclePreference]);
+
+  // Effective delivery charge and grand total
+  const finalDeliveryCharge =
+    dynamicDistanceCalc !== null ? dynamicDistanceCalc.fee : deliveryFee;
+  const effectiveGrandTotal = Math.max(0, subtotal + finalDeliveryCharge - discountAmount);
+
+  const handleAutoDetectGPS = async () => {
+    setIsLocating(true);
+    setGpsStatusText('');
+    try {
+      const res = await requestDeviceLocation();
+      if (res.success && res.coords) {
+        setCustomerCoords(res.coords);
+        setLiveLocation(`https://www.google.com/maps?q=${res.coords.latitude},${res.coords.longitude}`);
+        if (res.closestCityId) {
+          const matched = activeCities.find((c) => c.id === res.closestCityId);
+          if (matched) setSelectedCity(matched);
+        }
+        setGpsStatusText(
+          lang === 'bn' ? '✅ জিপিএস লোকেশন সনাক্ত হয়েছে!' : '✅ GPS coordinates captured!'
+        );
+      } else {
+        setGpsStatusText(res.error || 'জিপিএস সক্রিয় করুন');
+      }
+    } finally {
+      setIsLocating(false);
+    }
+  };
 
   if (items.length === 0) {
     navigate('/cart');
@@ -125,13 +203,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         customer_phone: cleanPhone,
         delivery_address: address.trim(),
         delivery_area: `${cityNameLabel} - ${areaNameLabel}`,
-        live_location_url: liveLocation.trim() || undefined,
+        live_location_url:
+          liveLocation.trim() ||
+          (customerCoords
+            ? `https://www.google.com/maps?q=${customerCoords.latitude},${customerCoords.longitude}`
+            : undefined),
+        customer_lat: customerCoords?.latitude,
+        customer_lng: customerCoords?.longitude,
+        restaurant_lat: orderedRestaurant?.latitude,
+        restaurant_lng: orderedRestaurant?.longitude,
+        distance_km: distanceKm || undefined,
         special_instructions: instructions.trim() || undefined,
         subtotal,
-        delivery_charge: deliveryFee,
+        delivery_charge: finalDeliveryCharge,
         discount_amount: discountAmount > 0 ? discountAmount : undefined,
         promo_code: appliedPromo?.code,
-        total_amount: grandTotal,
+        total_amount: effectiveGrandTotal,
         status: 'pending',
         payment_method: 'cod',
         payment_status: 'pending',
@@ -292,6 +379,73 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               </div>
             </div>
 
+            {/* Foodbaria-style Live GPS Distance Calculation Box */}
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-50/90 to-amber-50/90 border border-orange-200/90 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                    <Navigation className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-black text-slate-900 block">
+                      {lang === 'bn' ? 'ম্যাপ ও জিপিএস দূরত্ব (KM)' : 'Map & GPS Distance (KM)'}
+                    </span>
+                    <span className="text-[11px] text-slate-600 block">
+                      {orderedRestaurant
+                        ? lang === 'bn'
+                          ? `রেস্তোরাঁ: ${orderedRestaurant.name_bn || orderedRestaurant.name}`
+                          : `Restaurant: ${orderedRestaurant.name}`
+                        : 'নির্বাচিত রেস্তোরাঁ'}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAutoDetectGPS}
+                  disabled={isLocating}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                >
+                  <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isLocating
+                      ? lang === 'bn'
+                        ? 'শনাক্ত হচ্ছে...'
+                        : 'Locating...'
+                      : lang === 'bn'
+                      ? '📍 বর্তমান GPS লোকেশন নিন'
+                      : '📍 Detect Live GPS'}
+                  </span>
+                </button>
+              </div>
+
+              {gpsStatusText && (
+                <p className="text-xs font-bold text-emerald-700 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
+                  {gpsStatusText}
+                </p>
+              )}
+
+              {/* Distance in KM Badge */}
+              <div className="flex items-center justify-between p-2.5 bg-white rounded-xl border border-orange-200/80">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#FF6B1A]" />
+                  <span className="text-xs font-bold text-slate-700">
+                    {lang === 'bn' ? 'রেস্তোরাঁ থেকে আপনার দূরত্ব:' : 'Distance to Restaurant:'}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-sm font-black text-[#FF6B1A]">
+                    {distanceKm !== null ? `${distanceKm} কিমি (KM)` : '১.৫ কিমি (ডিফল্ট)'}
+                  </span>
+                  {dynamicDistanceCalc && (
+                    <span className="block text-[10px] text-slate-500 font-semibold">
+                      ডেলিভারি চার্জ: ৳{dynamicDistanceCalc.fee} • সময়: {dynamicDistanceCalc.estimatedMinutes}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Full Street Address */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -418,11 +572,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 </span>
               </div>
               <div className="flex items-center justify-between text-slate-600">
-                <span>
-                  {t('cart.delivery_fee')} ({vehiclePreference === 'cycle' ? 'Cycle' : 'Bike'})
-                </span>
+                <div>
+                  <span>
+                    {t('cart.delivery_fee')} ({vehiclePreference === 'cycle' ? 'Cycle' : 'Bike'})
+                  </span>
+                  {distanceKm !== null && (
+                    <span className="block text-[10px] text-emerald-700 font-bold">
+                      📍 রেস্তোরাঁ থেকে দূরত্ব: {distanceKm} কিমি
+                    </span>
+                  )}
+                </div>
                 <span className="font-mono tabular-nums font-semibold text-slate-900">
-                  {formatPrice(deliveryFee)}
+                  {formatPrice(finalDeliveryCharge)}
                 </span>
               </div>
               {discountAmount > 0 && (
@@ -437,7 +598,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-base font-bold text-[#202124]">
                 <span>{t('cart.total')}</span>
                 <span className="text-lg text-[#FF6B1A] font-mono tabular-nums">
-                  {formatPrice(grandTotal)}
+                  {formatPrice(effectiveGrandTotal)}
                 </span>
               </div>
             </div>

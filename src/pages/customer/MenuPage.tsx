@@ -88,7 +88,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
 
   const siteSettings = Store.getSiteSettings();
   const categories = Store.getCategories().filter((c) => c.is_active);
-  const restaurants = Store.getRestaurants().filter((r) => r.is_active);
+  const restaurants = Store.getApprovedRestaurants();
   const allFoods = Store.getFoods().filter((f) => f.is_available);
 
   const categoryMap = useMemo(() => {

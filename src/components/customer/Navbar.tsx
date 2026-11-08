@@ -11,10 +11,12 @@ import {
   MapPin,
   MessageCircle,
   Minus,
+  Navigation,
   Package,
   Plus,
   ShoppingBag,
   Sparkles,
+  Store as StoreIcon,
   Trash2,
   Truck,
   Utensils,
@@ -25,6 +27,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { requestDeviceLocation } from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import { Logo } from '../common/Logo';
 
@@ -67,8 +70,40 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
   const [showFavoritesModal, setShowFavoritesModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+  const [gpsMessage, setGpsMessage] = useState('');
   const [tick, setTick] = useState(0);
   const notifRef = useRef<HTMLDivElement | null>(null);
+
+  const handleAutoDetectGPS = async () => {
+    setIsLocating(true);
+    setGpsMessage('');
+    try {
+      const res = await requestDeviceLocation();
+      if (res.success && res.coords) {
+        if (res.closestCityId) {
+          const matchCity = activeCities.find((c) => c.id === res.closestCityId);
+          if (matchCity) {
+            setSelectedCity(matchCity);
+            setGpsMessage(
+              lang === 'bn'
+                ? `📍 আপনার লোকেশন সনাক্ত হয়েছে: ${matchCity.name_bn}`
+                : `📍 Location detected: ${matchCity.name}`
+            );
+          }
+        }
+      } else {
+        setGpsMessage(
+          res.error ||
+            (lang === 'bn'
+              ? 'লোকেশন পারমিশন ডিনাই করা হয়েছে। অনুগ্রহ করে ফোনের লোকেশন অন করুন।'
+              : 'Location permission denied. Please turn on device GPS.')
+        );
+      }
+    } finally {
+      setIsLocating(false);
+    }
+  };
 
   const [readIds, setReadIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
@@ -298,10 +333,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
   return (
     <>
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 md:gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
           {/* Zone 1: Brand & Multi-City Location Picker (Foodpanda / Foodi Style) */}
-          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-            <Logo size="md" showTagline onClick={() => navigate('/')} />
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
+            <div className="shrink-0">
+              <Logo size="md" showTagline onClick={() => navigate('/')} />
+            </div>
 
             <button
               type="button"
@@ -310,15 +347,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                 setShowFavoritesModal(false);
                 setShowNotifications(false);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-orange-50/90 hover:bg-orange-100 border border-orange-200/80 text-xs text-slate-800 font-bold transition-all cursor-pointer max-w-40 sm:max-w-60 shadow-2xs"
+              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl bg-orange-50/90 hover:bg-orange-100 border border-orange-200/80 text-xs text-slate-800 font-bold transition-all cursor-pointer min-w-0 max-w-[135px] sm:max-w-[220px] shadow-2xs shrink"
               title={lang === 'bn' ? 'ডেলিভারি লোকেশন পরিবর্তন করুন' : 'Change delivery location'}
             >
               <MapPin className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
-              <div className="truncate text-left leading-tight">
-                <span className="block text-[10px] font-semibold text-slate-500">
+              <div className="truncate text-left leading-tight min-w-0 flex-1">
+                <span className="block text-[9px] sm:text-[10px] font-semibold text-slate-500 truncate">
                   {lang === 'bn' ? selectedCity.name_bn : selectedCity.name}
                 </span>
-                <span className="block text-[11px] font-extrabold text-[#202124] truncate">
+                <span className="block text-[11px] sm:text-xs font-extrabold text-[#202124] truncate">
                   {lang === 'bn' ? selectedArea.name_bn : selectedArea.name}
                 </span>
               </div>
@@ -723,10 +760,55 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
             </div>
 
             <div className="p-5 overflow-y-auto flex-1 space-y-5">
+              {/* Merged Auto GPS Location Card inside Header Location Modal */}
+              <div className="bg-gradient-to-r from-orange-50 via-white to-amber-50 p-3.5 sm:p-4 rounded-2xl border border-orange-200/90 shadow-2xs flex flex-col gap-3">
+                <div className="flex items-center gap-3 w-full">
+                  <div className="w-9 h-9 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-extrabold text-slate-900">
+                        {lang === 'bn'
+                          ? `বর্তমান লোকেশন: ${selectedCity.name_bn}`
+                          : `Location: ${selectedCity.name}`}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        {lang === 'bn' ? 'সরাসরি ডেলিভারি' : 'Live Delivery'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
+                      {gpsMessage ||
+                        (lang === 'bn'
+                          ? 'ফোনের লোকেশন অন করে জিপিএস দিয়ে নিকটস্থ রেস্তোরাঁ ও মেন্যু খুঁজুন'
+                          : 'Turn on device location to detect closest restaurants')}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAutoDetectGPS}
+                  disabled={isLocating}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isLocating
+                      ? lang === 'bn'
+                        ? 'শনাক্ত হচ্ছে...'
+                        : 'Locating...'
+                      : lang === 'bn'
+                      ? '📍 GPS লোকেশন ট্র্যাক করুন'
+                      : '📍 Auto Track Location'}
+                  </span>
+                </button>
+              </div>
+
               {/* Step 1: Select City / Upazila */}
               <div>
                 <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5">
-                  {lang === 'bn' ? '১. শহর / উপজেলা নির্বাচন করুন:' : '1. Select City / Upazila:'}
+                  {lang === 'bn' ? '১. অথবা শহর / উপজেলা নির্বাচন করুন:' : '1. Or Select City / Upazila:'}
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {activeCities.map((city) => {

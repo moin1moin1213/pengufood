@@ -870,6 +870,18 @@ export const AdminOrdersPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Customer Distance in KM */}
+            {selectedOrder.distance_km && (
+              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
+                <span className="font-bold flex items-center gap-1">
+                  <span>📍 রেস্তোরাঁ থেকে গ্রাহকের দূরত্ব:</span>
+                </span>
+                <span className="font-black text-sm font-mono text-emerald-700">
+                  {selectedOrder.distance_km} কিমি (KM)
+                </span>
+              </div>
+            )}
+
             {/* Customer Live Location Link (if provided) */}
             {selectedOrder.live_location_url && (
               <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between gap-2">

@@ -454,6 +454,23 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               </span>
               <p className="font-bold text-slate-800">{order.delivery_area}</p>
               <p className="text-slate-600">{order.delivery_address}</p>
+              {order.distance_km && (
+                <p className="text-[11px] font-extrabold text-emerald-700 flex items-center gap-1 pt-0.5">
+                  <Navigation className="w-3 h-3" />
+                  <span>রেস্তোরাঁ থেকে দূরত্ব: {order.distance_km} কিমি (KM)</span>
+                </p>
+              )}
+              {order.live_location_url && (
+                <a
+                  href={order.live_location_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline pt-0.5"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>গুগল ম্যাপে লাইভ লোকেশন দেখুন</span>
+                </a>
+              )}
               {order.special_instructions && (
                 <p className="text-[11px] text-orange-800 italic pt-1">
                   &ldquo;{order.special_instructions}&rdquo;

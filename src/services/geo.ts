@@ -1,0 +1,232 @@
+// =========================================================================
+// PenguFood Geolocation, GPS Tracking & Haversine Distance Engine
+// Provides Foodbaria / Foodpanda-style real-time GPS location detection
+// and road/aerial distance calculation between customer and restaurant in KM.
+// =========================================================================
+
+export interface Coordinates {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  timestamp?: number;
+}
+
+export interface CityCoordinateTarget {
+  id: string;
+  name: string;
+  name_bn: string;
+  latitude: number;
+  longitude: number;
+}
+
+// Known regional geographic centers for multi-location cities
+export const REGIONAL_CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
+  'city-mathbaria': { lat: 22.2876, lng: 89.961 }, // Mathbaria Thana / Bazar Center
+  'city-pirojpur': { lat: 22.5793, lng: 89.9752 }, // Pirojpur Sadar
+  'city-bhandaria': { lat: 22.4883, lng: 90.0637 }, // Bhandaria
+  'city-patharghata': { lat: 22.0465, lng: 89.9686 }, // Patharghata, Barguna
+  'city-bamna': { lat: 22.3023, lng: 90.0827 }, // Bamna, Barguna
+  'city-barishal': { lat: 22.701, lng: 90.3535 }, // Barishal City Sadar
+  'city-dhaka': { lat: 23.8103, lng: 90.4125 }, // Dhaka City
+};
+
+const CUSTOMER_COORDS_STORAGE_KEY = 'pengufood_customer_gps_coords_v1';
+
+/**
+ * Calculates the great-circle distance between two GPS coordinates using the Haversine formula.
+ * Returns distance in Kilometers (KM) rounded to 1 decimal place (e.g. 2.4).
+ */
+export function calculateHaversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  if (
+    typeof lat1 !== 'number' ||
+    typeof lon1 !== 'number' ||
+    typeof lat2 !== 'number' ||
+    typeof lon2 !== 'number' ||
+    isNaN(lat1) ||
+    isNaN(lon1) ||
+    isNaN(lat2) ||
+    isNaN(lon2)
+  ) {
+    return 1.5; // Default fallback distance (1.5 KM)
+  }
+
+  // Earth's radius in kilometers
+  const R = 6371;
+
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const distance = R * c;
+
+  // Round to 1 decimal place (e.g. 2.3 KM), min 0.3 km
+  const rounded = Math.round(Math.max(0.3, distance) * 10) / 10;
+  return rounded;
+}
+
+/**
+ * Calculates dynamic delivery fee based on real GPS distance in KM.
+ * Model:
+ *  - Up to 1.5 KM: Base fee (30 Tk)
+ *  - 1.5 KM to 3.0 KM: 40 Tk
+ *  - 3.0 KM to 5.0 KM: 50 Tk
+ *  - 5.0 KM to 7.0 KM: 70 Tk
+ *  - 7.0 KM+: 85 Tk + 10 Tk per additional km
+ */
+export function calculateDeliveryFeeFromDistance(
+  distanceKm: number,
+  baseFee = 30,
+  vehicle: 'bike' | 'cycle' = 'bike'
+): { fee: number; estimatedMinutes: string } {
+  let fee = baseFee;
+  let estimatedMinutes = '20-30 মিনিট';
+
+  if (distanceKm <= 1.5) {
+    fee = baseFee;
+    estimatedMinutes = vehicle === 'cycle' ? '20-25 মিনিট' : '15-20 মিনিট';
+  } else if (distanceKm <= 3.0) {
+    fee = baseFee + 10; // 40
+    estimatedMinutes = vehicle === 'cycle' ? '25-35 মিনিট' : '20-30 মিনিট';
+  } else if (distanceKm <= 5.0) {
+    fee = baseFee + 20; // 50
+    estimatedMinutes = vehicle === 'cycle' ? '35-45 মিনিট' : '25-35 মিনিট';
+  } else if (distanceKm <= 7.0) {
+    fee = baseFee + 40; // 70
+    estimatedMinutes = vehicle === 'cycle' ? '45-60 মিনিট' : '35-45 মিনিট';
+  } else {
+    // 7 km and above
+    const extraKm = Math.ceil(distanceKm - 7.0);
+    fee = baseFee + 55 + extraKm * 10;
+    estimatedMinutes = '45-65 মিনিট';
+  }
+
+  // 5 Tk discount for cycle if within 3 km
+  if (vehicle === 'cycle' && distanceKm <= 3.0) {
+    fee = Math.max(25, fee - 5);
+  }
+
+  return { fee, estimatedMinutes };
+}
+
+/**
+ * Returns saved customer GPS coordinates from localStorage if available.
+ */
+export function getSavedCustomerCoordinates(): Coordinates | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(CUSTOMER_COORDS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (
+        parsed &&
+        typeof parsed.latitude === 'number' &&
+        typeof parsed.longitude === 'number'
+      ) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/**
+ * Saves customer GPS coordinates to localStorage.
+ */
+export function saveCustomerCoordinates(coords: Coordinates): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(CUSTOMER_COORDS_STORAGE_KEY, JSON.stringify(coords));
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Request real-time GPS location from the customer's device browser (Mobile/Desktop).
+ * High accuracy enabled with graceful fallbacks.
+ */
+export function requestDeviceLocation(): Promise<{
+  success: boolean;
+  coords?: Coordinates;
+  error?: string;
+  closestCityId?: string;
+}> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      resolve({
+        success: false,
+        error: 'আপনার ডিভাইসে জিপিএস (GPS) লোকেশন সাপোর্ট করে না।',
+      });
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const coords: Coordinates = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy,
+          timestamp: position.timestamp,
+        };
+
+        saveCustomerCoordinates(coords);
+
+        // Determine closest known city by distance
+        let closestCityId = 'city-mathbaria';
+        let minDistance = Infinity;
+
+        for (const [cityId, center] of Object.entries(REGIONAL_CITY_COORDINATES)) {
+          const dist = calculateHaversineDistanceKm(
+            coords.latitude,
+            coords.longitude,
+            center.lat,
+            center.lng
+          );
+          if (dist < minDistance) {
+            minDistance = dist;
+            closestCityId = cityId;
+          }
+        }
+
+        resolve({
+          success: true,
+          coords,
+          closestCityId,
+        });
+      },
+      (err) => {
+        let msg = 'মোবাইলের লোকেশন অন করুন এবং অনুমতি (Allow) দিন।';
+        if (err.code === 1) {
+          msg = 'লোকেশন পারমিশন ডিনাই করা হয়েছে। অনুগ্রহ করে ব্রাউজার সেটিংসে গিয়ে লোকেশন অন করুন।';
+        } else if (err.code === 2) {
+          msg = 'আপনার বর্তমান অবস্থান পাওয়া যায়নি। জিপিএস সক্রিয় কিনা চেক করুন।';
+        } else if (err.code === 3) {
+          msg = 'লোকেশন রিকোয়েস্ট টাইমআউট হয়েছে। আবার চেষ্টা করুন।';
+        }
+        resolve({
+          success: false,
+          error: msg,
+        });
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 60000,
+      }
+    );
+  });
+}

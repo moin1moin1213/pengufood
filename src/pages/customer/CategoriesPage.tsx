@@ -8,13 +8,33 @@ import { Category, Food } from '../../types';
 interface CategoriesPageProps {
   navigate: (route: string) => void;
   onSelectFood: (food: Food) => void;
+  initialCategoryId?: string;
 }
 
-export const CategoriesPage: React.FC<CategoriesPageProps> = ({ navigate, onSelectFood }) => {
+export const CategoriesPage: React.FC<CategoriesPageProps> = ({
+  navigate,
+  onSelectFood,
+  initialCategoryId,
+}) => {
   const { lang } = useLanguage();
   const [, setTick] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
+    initialCategoryId || null
+  );
+
+  useEffect(() => {
+    setSelectedCategoryId(initialCategoryId || null);
+  }, [initialCategoryId]);
+
+  const handleSelectCategory = (catId: string | null) => {
+    setSelectedCategoryId(catId);
+    if (catId) {
+      navigate(`/categories/${encodeURIComponent(catId)}`);
+    } else {
+      navigate('/categories');
+    }
+  };
 
   useEffect(() => {
     const unsub = subscribeToStore(() => {
@@ -55,7 +75,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ navigate, onSele
               type="button"
               onClick={() => {
                 if (selectedCategoryId) {
-                  setSelectedCategoryId(null);
+                  handleSelectCategory(null);
                 } else {
                   navigate('/');
                 }
@@ -93,7 +113,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ navigate, onSele
           {selectedCategoryId && (
             <button
               type="button"
-              onClick={() => setSelectedCategoryId(null)}
+              onClick={() => handleSelectCategory(null)}
               className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#FF6B1A] text-xs font-bold text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
             >
               {lang === 'bn' ? 'সব ক্যাটাগরি' : 'All Categories'}
@@ -131,7 +151,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ navigate, onSele
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setSelectedCategoryId(cat.id)}
+                    onClick={() => handleSelectCategory(cat.id)}
                     className="group bg-white rounded-2xl border border-slate-200/90 hover:border-[#FF6B1A] shadow-2xs hover:shadow-md transition-all p-4 flex flex-col items-center text-center justify-between gap-2.5 cursor-pointer active:scale-98"
                   >
                     <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-orange-50/80 border border-orange-100 flex items-center justify-center overflow-hidden group-hover:scale-105 transition-transform">
@@ -183,7 +203,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ navigate, onSele
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setSelectedCategoryId(cat.id)}
+                    onClick={() => handleSelectCategory(cat.id)}
                     className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-xs'
@@ -217,7 +237,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ navigate, onSele
                 </p>
                 <button
                   type="button"
-                  onClick={() => setSelectedCategoryId(null)}
+                  onClick={() => handleSelectCategory(null)}
                   className="px-4 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold cursor-pointer"
                 >
                   {lang === 'bn' ? 'অন্য ক্যাটাগরি দেখুন' : 'Browse Other Categories'}

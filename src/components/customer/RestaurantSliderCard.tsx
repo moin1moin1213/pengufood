@@ -182,7 +182,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-2xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-40 sm:h-48 flex flex-col justify-between ${borderClass} ${className}`}
+        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 flex flex-col justify-between ${borderClass} ${className}`}
         style={{ background: gradientBg }}
       >
         <img
@@ -217,7 +217,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-2xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-40 sm:h-48 flex flex-col justify-between ${borderClass} ${className}`}
+        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 flex flex-col justify-between ${borderClass} ${className}`}
         style={{ background: gradientBg }}
       >
         <img
@@ -277,7 +277,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-2xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-40 sm:h-48 p-2 sm:p-3 flex flex-col items-center justify-between text-center ${borderClass} ${className}`}
+        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 p-2 sm:p-2.5 flex flex-col items-center justify-between text-center ${borderClass} ${className}`}
         style={{ background: gradientBg, color: design.textColor || '#FFFFFF' }}
       >
         {/* Top Badge */}
@@ -306,7 +306,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
         </div>
 
         {/* Center Circular Photo */}
-        <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-full p-0.5 bg-white/90 shadow-md overflow-hidden shrink-0 my-0.5">
+        <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full p-0.5 bg-white/90 shadow-md overflow-hidden shrink-0 my-0.5">
           <img
             src={restaurant.image_url}
             alt={rName}
@@ -333,10 +333,10 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-2xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-40 sm:h-48 p-1.5 sm:p-2 flex flex-col justify-between ${borderClass} ${className}`}
+        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 p-1.5 sm:p-2 flex flex-col justify-between ${borderClass} ${className}`}
         style={{ background: gradientBg, color: design.textColor || '#FFFFFF' }}
       >
-        <div className="relative h-22 sm:h-26 w-full rounded-xl overflow-hidden bg-slate-900/20">
+        <div className="relative h-18 sm:h-22 w-full rounded-lg overflow-hidden bg-slate-900/20">
           <img
             src={restaurant.image_url}
             alt={rName}
@@ -374,11 +374,11 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
   return (
     <div
       onClick={onClick}
-      className={`relative rounded-2xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-40 sm:h-48 flex flex-col ${borderClass} ${className}`}
+      className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 flex flex-col ${borderClass} ${className}`}
       style={{ background: gradientBg, color: design.textColor || '#FFFFFF' }}
     >
       {/* Top Image Half */}
-      <div className="relative h-22 sm:h-26 w-full bg-slate-100 overflow-hidden shrink-0">
+      <div className="relative h-18 sm:h-22 w-full bg-slate-100 overflow-hidden shrink-0">
         <img
           src={restaurant.image_url}
           alt={rName}

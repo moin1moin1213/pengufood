@@ -68,7 +68,7 @@ export const Logo: React.FC<LogoProps> = ({
   return (
     <div
       onClick={handleClick}
-      className={`inline-flex items-center gap-2 cursor-pointer select-none group ${className}`}
+      className={`inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer select-none group shrink-0 ${className}`}
     >
       <div className="relative shrink-0 flex items-center justify-center">
         <img
@@ -83,7 +83,7 @@ export const Logo: React.FC<LogoProps> = ({
       </div>
 
       {variant !== 'icon-only' && (
-        <div className="flex flex-col tracking-tight font-extrabold whitespace-nowrap leading-tight">
+        <div className="flex flex-col tracking-tight font-extrabold whitespace-nowrap leading-tight shrink-0">
           <div className="flex items-center">
             <span
               className={`${textSizes[size]} ${
@@ -95,7 +95,7 @@ export const Logo: React.FC<LogoProps> = ({
             <span className={`${textSizes[size]} text-[#FF6B1A]`}>Food</span>
           </div>
           {showTagline && (
-            <span className="text-[10px] font-bold text-orange-600/90 tracking-tight">
+            <span className="text-[9px] sm:text-[10px] font-bold text-orange-600/90 tracking-tight leading-none mt-0.5">
               Family time, Food time
             </span>
           )}

@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { applySecurityHeaders } from './middleware/security';
-import { adminAuthRouter } from './routes/adminAuthRoutes';
-import { seoMediaRouter } from './routes/seoMediaRoutes';
-import { supabaseProxyRouter } from './routes/supabaseProxyRoutes';
-import { syncVaultWithDatabase } from './services/adminVault';
+import { applySecurityHeaders } from './middleware/security.ts';
+import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
+import { seoMediaRouter } from './routes/seoMediaRoutes.ts';
+import { supabaseProxyRouter } from './routes/supabaseProxyRoutes.ts';
+import { syncVaultWithDatabase } from './services/adminVault.ts';
 
 /**
  * Dedicated Backend API Service Router (/backend/index.ts)

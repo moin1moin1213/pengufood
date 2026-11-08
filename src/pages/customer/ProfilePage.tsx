@@ -23,16 +23,19 @@ import {
   Save,
   ShieldCheck,
   Sparkles,
+  Store as StoreIcon,
   Trash2,
   User,
   UserPlus,
+  UtensilsCrossed,
 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from '../../components/common/Logo';
 import { useAuth } from '../../context/AuthContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { MATHBARIA_DELIVERY_AREAS, Store, subscribeToStore } from '../../services/store';
+import { RESTAURANT_SESSION_KEY } from '../restaurant/RestaurantAuthPage';
 
 interface ProfilePageProps {
   navigate: (route: string) => void;
@@ -52,7 +55,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const { currentUser, isLoggedIn, loginCustomer, registerCustomer, logout, updateCurrentUser } =
     useAuth();
   const { favoriteIds } = useFavorites();
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
+
+  const loggedInRestaurant = useMemo(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(RESTAURANT_SESSION_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  }, [tick]);
+
   const [activeView, setActiveView] = useState<ProfileSubView>(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;

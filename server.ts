@@ -3,10 +3,14 @@ import express, { type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { ENV } from './backend/config/env';
-import { backendApiRouter } from './backend/index';
-import { applySecurityHeaders } from './backend/middleware/security';
-import { buildDynamicOgHtml } from './backend/routes/seoMediaRoutes';
+import { ENV } from './backend/config/env.ts';
+import { backendApiRouter } from './backend/index.ts';
+import { applySecurityHeaders } from './backend/middleware/security.ts';
+import {
+  buildDynamicOgHtml,
+  serveRobotsTxt,
+  serveSitemapXml,
+} from './backend/routes/seoMediaRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +27,10 @@ async function startServer() {
 
   app.use(express.json({ limit: '15mb' }));
   app.use(applySecurityHeaders);
+
+  // SEO Crawling Endpoints: /robots.txt & /sitemap.xml
+  app.get('/robots.txt', serveRobotsTxt);
+  app.get('/sitemap.xml', serveSitemapXml);
 
   // Mount the dedicated, isolated Backend API Service under /api
   app.use('/api', backendApiRouter);

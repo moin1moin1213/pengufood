@@ -2,8 +2,8 @@ import {
   Check,
   Edit2,
   Filter,
-  Image as ImageIcon,
-  Plus,
+  Layers,
+  Percent,
   Search,
   Star,
   Store as StoreIcon,
@@ -24,7 +24,6 @@ interface AdminFoodsPageProps {
 
 export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   initialRestaurantId,
-  autoOpenAdd,
 }) => {
   const { lang, t, formatPrice } = useLanguage();
   const [foods, setFoods] = useState<Food[]>(() => Store.getFoods());
@@ -33,16 +32,24 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   const [restaurantFilter, setRestaurantFilter] = useState(initialRestaurantId || 'all');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Modal State
+  // Bulk Discount Controls State
+  const [bulkRestaurantId, setBulkRestaurantId] = useState<string>('');
+  const [bulkRestaurantDiscount, setBulkRestaurantDiscount] = useState<string>('10');
+  const [bulkCategoryId, setBulkCategoryId] = useState<string>('');
+  const [bulkCategoryDiscount, setBulkCategoryDiscount] = useState<string>('10');
+  const [customItemDiscounts, setCustomItemDiscounts] = useState<Record<string, string>>({});
+
+  // Edit Modal State (Admin edits existing food items or discounts; Admin does NOT add new foods)
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingFood, setEditingFood] = useState<Food | null>(null);
 
-  // Form Fields
+  // Form Fields for Editing Existing Food
   const [name, setName] = useState('');
   const [nameBn, setNameBn] = useState('');
   const [desc, setDesc] = useState('');
   const [descBn, setDescBn] = useState('');
   const [price, setPrice] = useState(150);
+  const [discountPercent, setDiscountPercent] = useState(0);
   const [imageUrl, setImageUrl] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [restaurantId, setRestaurantId] = useState('');
@@ -71,11 +78,9 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   useEffect(() => {
     if (initialRestaurantId) {
       setRestaurantFilter(initialRestaurantId);
+      setBulkRestaurantId(initialRestaurantId);
     }
-    if (autoOpenAdd) {
-      handleOpenAdd(initialRestaurantId);
-    }
-  }, [initialRestaurantId, autoOpenAdd]);
+  }, [initialRestaurantId]);
 
   const filteredFoods = useMemo(() => {
     return foods.filter((f) => {
@@ -93,30 +98,14 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
     });
   }, [foods, search, categoryFilter, restaurantFilter]);
 
-  const handleOpenAdd = (defaultRestId?: string) => {
-    setEditingFood(null);
-    setName('');
-    setNameBn('');
-    setDesc('');
-    setDescBn('');
-    setPrice(150);
-    setImageUrl('');
-    setCategoryId(categories[0]?.id || '');
-    const chosenRestId = defaultRestId || (restaurantFilter !== 'all' ? restaurantFilter : restaurants[0]?.id || '');
-    setRestaurantId(chosenRestId);
-    setIsAvailable(true);
-    setIsPopular(false);
-    setPrepTime('20 mins');
-    setIsModalOpen(true);
-  };
-
   const handleOpenEdit = (food: Food) => {
     setEditingFood(food);
     setName(food.name);
     setNameBn(food.name_bn);
     setDesc(food.description);
     setDescBn(food.description_bn);
-    setPrice(food.price);
+    setPrice(food.original_price && food.original_price > 0 ? food.original_price : food.price);
+    setDiscountPercent(food.discount_percent || 0);
     setImageUrl(food.image_url);
     setCategoryId(food.category_id);
     setRestaurantId(food.restaurant_id);
@@ -128,56 +117,95 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
 
   const handleSaveFood = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingFood) return;
 
-    if (!restaurantId) {
-      showToast('⚠️ অনুগ্রহ করে রেস্তোরাঁ নির্বাচন করুন / Please select a restaurant.');
-      return;
-    }
-
-    if (!imageUrl.trim()) {
-      showToast('⚠️ অনুগ্রহ করে খাবারের একটি ছবি আপলোড করুন / Please upload a food photo.');
-      return;
-    }
+    const basePrice = Math.max(1, Number(price) || 0);
+    const cleanDiscount = Math.max(0, Math.min(90, Math.round(Number(discountPercent) || 0)));
+    const finalPrice =
+      cleanDiscount > 0
+        ? Math.max(1, Math.round((basePrice * (100 - cleanDiscount)) / 100))
+        : basePrice;
 
     const foodData: Food = {
-      id: editingFood ? editingFood.id : `real-food-${Date.now()}`,
-      restaurant_id: restaurantId,
-      category_id: categoryId || categories[0]?.id || '',
-      name: name.trim() || 'Food Item',
-      name_bn: nameBn.trim() || name.trim() || 'খাবারের নাম',
+      ...editingFood,
+      restaurant_id: restaurantId || editingFood.restaurant_id,
+      category_id: categoryId || editingFood.category_id,
+      name: name.trim() || editingFood.name,
+      name_bn: nameBn.trim() || name.trim() || editingFood.name_bn,
       description: desc.trim(),
       description_bn: descBn.trim(),
-      price: Number(price) || 0,
-      image_url: imageUrl.trim(),
+      price: finalPrice,
+      original_price: cleanDiscount > 0 ? basePrice : undefined,
+      discount_percent: cleanDiscount > 0 ? cleanDiscount : 0,
+      image_url: imageUrl.trim() || editingFood.image_url,
       is_available: isAvailable,
       is_popular: isPopular,
       preparation_time: prepTime.trim(),
-      created_at: editingFood ? editingFood.created_at : new Date().toISOString(),
     };
 
     Store.saveFood(foodData);
     setIsModalOpen(false);
-
-    const targetRest = restaurants.find((r) => r.id === restaurantId);
-    const targetRestName = targetRest ? (lang === 'bn' ? targetRest.name_bn : targetRest.name) : 'Selected Restaurant';
-    const savedName = lang === 'bn' ? foodData.name_bn : foodData.name;
     showToast(
       lang === 'bn'
-        ? `✅ "${savedName}" খাবারটি সফলভাবে সংরক্ষিত হয়েছে এবং "${targetRestName}" রেস্তোরাঁয় যুক্ত করা হয়েছে!`
-        : `✅ "${savedName}" saved and assigned to "${targetRestName}" successfully!`
+        ? `✅ "${foodData.name_bn}" খাবারের তথ্য ও ডিসকাউন্ট সফলভাবে আপডেট হয়েছে!`
+        : `✅ "${foodData.name}" updated successfully!`
     );
   };
 
-  const handleQuickChangeRestaurant = (food: Food, newRestId: string) => {
-    const targetRest = restaurants.find((r) => r.id === newRestId);
-    const targetRestName = targetRest ? (lang === 'bn' ? targetRest.name_bn : targetRest.name) : 'Selected Restaurant';
-    const foodName = lang === 'bn' ? food.name_bn : food.name;
-    Store.saveFood({ ...food, restaurant_id: newRestId });
-    showToast(
-      lang === 'bn'
-        ? `🔄 "${foodName}" খাবারটি "${targetRestName}" রেস্তোরাঁয় স্থানান্তর করা হয়েছে!`
-        : `🔄 Reassigned "${foodName}" to "${targetRestName}"!`
-    );
+  const handleApplyFoodDiscount = (food: Food, pct: number) => {
+    const updated = Store.setFoodDiscount(food.id, pct);
+    if (!updated) return;
+    if (pct > 0) {
+      showToast(
+        lang === 'bn'
+          ? `✅ "${food.name_bn}" খাবারে ${pct}% ডিসকাউন্ট দেওয়া হয়েছে (নতুন মূল্য: ${formatPrice(updated.price)})!`
+          : `✅ Applied ${pct}% discount to "${food.name}"!`
+      );
+    } else {
+      showToast(
+        lang === 'bn'
+          ? `✂️ "${food.name_bn}" খাবারের ডিসকাউন্ট কেটে দেওয়া হয়েছে (মূল্য: ${formatPrice(updated.price)})!`
+          : `✂️ Removed discount from "${food.name}"!`
+      );
+    }
+  };
+
+  const handleApplyRestaurantBulkDiscount = (pct: number) => {
+    const targetRestId = bulkRestaurantId || (restaurantFilter !== 'all' ? restaurantFilter : '');
+    if (!targetRestId) {
+      showToast('⚠️ অনুগ্রহ করে প্রথমে একটি রেস্তোরাঁ নির্বাচন করুন।');
+      return;
+    }
+    const rest = restaurants.find((r) => r.id === targetRestId);
+    const count = Store.setRestaurantDiscount(targetRestId, pct);
+    if (pct > 0) {
+      showToast(
+        `✅ "${rest?.name_bn || rest?.name}" রেস্তোরাঁর মোট ${count} টি খাবারে ${pct}% ডিসকাউন্ট চালু করা হয়েছে!`
+      );
+    } else {
+      showToast(
+        `✂️ "${rest?.name_bn || rest?.name}" রেস্তোরাঁর সকল খাবারের ডিসকাউন্ট কেটে দেওয়া (বন্ধ করা) হয়েছে!`
+      );
+    }
+  };
+
+  const handleApplyCategoryBulkDiscount = (pct: number) => {
+    const targetCatId = bulkCategoryId || (categoryFilter !== 'all' ? categoryFilter : '');
+    if (!targetCatId) {
+      showToast('⚠️ অনুগ্রহ করে প্রথমে একটি ক্যাটাগরি নির্বাচন করুন।');
+      return;
+    }
+    const cat = categories.find((c) => c.id === targetCatId);
+    const count = Store.setCategoryDiscount(targetCatId, pct);
+    if (pct > 0) {
+      showToast(
+        `✅ "${cat?.name_bn || cat?.name}" ক্যাটাগরির মোট ${count} টি খাবারে ${pct}% ডিসকাউন্ট চালু করা হয়েছে!`
+      );
+    } else {
+      showToast(
+        `✂️ "${cat?.name_bn || cat?.name}" ক্যাটাগরির সকল খাবারের ডিসকাউন্ট কেটে দেওয়া (বন্ধ করা) হয়েছে!`
+      );
+    }
   };
 
   const handleDelete = (id: string, foodName: string) => {
@@ -206,24 +234,152 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
         </div>
       )}
 
-      {/* Top Header */}
+      {/* Top Header (No Add Food Button — Restaurants add their own foods) */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {t('admin.foods')}
+            খাবার ও ডিসকাউন্ট নিয়ন্ত্রণ ({t('admin.foods')})
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            খাবারের তালিকা, রেস্তোরাঁ নির্বাচন ও মূল্য নির্ধারণ (Mathbaria Menu Management)
+            রেস্তোরাঁ মালিকরা নিজেদের প্যানেল থেকে খাবার যুক্ত করবেন। অ্যাডমিন এখান থেকে যেকোনো খাবার, রেস্তোরাঁ বা ক্যাটাগরিতে ডিসকাউন্ট দিতে বা কাটতে পারবেন।
           </p>
         </div>
 
-        <button
-          onClick={() => handleOpenAdd()}
-          className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>নতুন খাবার যোগ করুন / Add New Food</span>
-        </button>
+        <div className="px-3.5 py-2 rounded-xl bg-orange-50 border border-orange-200 text-xs font-bold text-[#FF6B1A] flex items-center gap-2 self-start sm:self-auto">
+          <Percent className="w-4 h-4 shrink-0" />
+          <span>ডিসকাউন্ট কন্ট্রোল মোড সক্রিয়</span>
+        </div>
+      </div>
+
+      {/* Admin Bulk Discount Control Panel (Restaurant-wide & Category-wide) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* 1. Restaurant-wide Discount Control */}
+        <div className="bg-white p-4 rounded-2xl border border-orange-200 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center">
+                <StoreIcon className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  রেস্তোরাঁ অনুযায়ী ডিসকাউন্ট দিন বা কাটুন
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  নির্বাচিত রেস্তোরাঁর সব খাবারে একসাথে ছাড় চালু বা বন্ধ করুন
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <select
+              value={bulkRestaurantId}
+              onChange={(e) => setBulkRestaurantId(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+            >
+              <option value="">-- রেস্তোরাঁ নির্বাচন করুন --</option>
+              {restaurants.map((r) => {
+                const count = foods.filter((f) => f.restaurant_id === r.id).length;
+                return (
+                  <option key={r.id} value={r.id}>
+                    {r.name_bn} ({r.name}) — {count} টি খাবার
+                  </option>
+                );
+              })}
+            </select>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={90}
+                value={bulkRestaurantDiscount}
+                onChange={(e) => setBulkRestaurantDiscount(e.target.value)}
+                className="w-16 px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold text-center focus:outline-hidden focus:border-[#FF6B1A]"
+                placeholder="%"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  handleApplyRestaurantBulkDiscount(Number(bulkRestaurantDiscount) || 0)
+                }
+                className="px-3 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                % ছাড় দিন
+              </button>
+              <button
+                type="button"
+                onClick={() => handleApplyRestaurantBulkDiscount(0)}
+                className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                ✂️ ডিসকাউন্ট কাটুন
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Category-wide Discount Control */}
+        <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  ক্যাটাগরি অনুযায়ী ডিসকাউন্ট দিন বা কাটুন
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  নির্বাচিত ক্যাটাগরির সব খাবারে একসাথে ছাড় চালু বা বন্ধ করুন
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <select
+              value={bulkCategoryId}
+              onChange={(e) => setBulkCategoryId(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+            >
+              <option value="">-- ক্যাটাগরি নির্বাচন করুন --</option>
+              {categories.map((c) => {
+                const count = foods.filter((f) => f.category_id === c.id).length;
+                return (
+                  <option key={c.id} value={c.id}>
+                    {c.name_bn} ({c.name}) — {count} টি খাবার
+                  </option>
+                );
+              })}
+            </select>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={90}
+                value={bulkCategoryDiscount}
+                onChange={(e) => setBulkCategoryDiscount(e.target.value)}
+                className="w-16 px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold text-center focus:outline-hidden focus:border-[#FF6B1A]"
+                placeholder="%"
+              />
+              <button
+                type="button"
+                onClick={() => handleApplyCategoryBulkDiscount(Number(bulkCategoryDiscount) || 0)}
+                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                % ছাড় দিন
+              </button>
+              <button
+                type="button"
+                onClick={() => handleApplyCategoryBulkDiscount(0)}
+                className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                ✂️ ডিসকাউন্ট কাটুন
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Quick Restaurant Tabs Bar */}
@@ -241,7 +397,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           <button
             onClick={() => setRestaurantFilter('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
               restaurantFilter === 'all'
                 ? 'bg-[#202124] text-white shadow-2xs'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -257,8 +413,11 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
             return (
               <button
                 key={r.id}
-                onClick={() => setRestaurantFilter(r.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                onClick={() => {
+                  setRestaurantFilter(r.id);
+                  setBulkRestaurantId(r.id);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
                   isSelected
                     ? 'bg-[#FF6B1A] text-white shadow-2xs'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -281,7 +440,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search foods by English or Bangla name..."
+              placeholder="খাবারের নাম দিয়ে খুঁজুন (বাংলা বা ইংরেজি)..."
               className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
             />
           </div>
@@ -303,7 +462,10 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
             <span className="text-xs font-bold text-slate-700 whitespace-nowrap">রেস্তোরাঁ:</span>
             <select
               value={restaurantFilter}
-              onChange={(e) => setRestaurantFilter(e.target.value)}
+              onChange={(e) => {
+                setRestaurantFilter(e.target.value);
+                if (e.target.value !== 'all') setBulkRestaurantId(e.target.value);
+              }}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-800 focus:outline-hidden focus:border-[#FF6B1A]"
             >
               <option value="all">সকল রেস্তোরাঁ / All Restaurants ({foods.length})</option>
@@ -324,7 +486,10 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
             <span className="text-xs font-bold text-slate-700 whitespace-nowrap">ক্যাটাগরি:</span>
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                if (e.target.value !== 'all') setBulkCategoryId(e.target.value);
+              }}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-800 focus:outline-hidden focus:border-[#FF6B1A]"
             >
               <option value="all">সকল ক্যাটাগরি / All Categories ({foods.length})</option>
@@ -346,10 +511,9 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
               <thead className="bg-slate-50/80 text-slate-500 uppercase tracking-wider text-[11px] border-b border-slate-100">
                 <tr>
                   <th className="py-3 px-4 font-bold">Item & Photo</th>
-                  <th className="py-3 px-4 font-bold">Bangla Title</th>
-                  <th className="py-3 px-4 font-bold">Category</th>
-                  <th className="py-3 px-4 font-bold">রেস্তোরাঁ / Assigned Restaurant</th>
-                  <th className="py-3 px-4 font-bold">Price</th>
+                  <th className="py-3 px-4 font-bold">Category & Restaurant</th>
+                  <th className="py-3 px-4 font-bold">মূল্য (Price)</th>
+                  <th className="py-3 px-4 font-bold">ডিসকাউন্ট নিয়ন্ত্রণ (Give / Cut Discount)</th>
                   <th className="py-3 px-4 font-bold">Availability</th>
                   <th className="py-3 px-4 font-bold">Popular</th>
                   <th className="py-3 px-4 font-bold text-right">Actions</th>
@@ -359,6 +523,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                 {filteredFoods.map((food) => {
                   const cat = categories.find((c) => c.id === food.category_id);
                   const rest = restaurants.find((r) => r.id === food.restaurant_id);
+                  const hasDiscount = Boolean(food.discount_percent && food.discount_percent > 0);
 
                   return (
                     <tr key={food.id} className="hover:bg-slate-50/80 transition-colors">
@@ -370,56 +535,104 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                             className="w-12 h-12 rounded-lg object-cover bg-slate-100 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="font-bold text-slate-800 line-clamp-1">{food.name}</div>
+                            <div className="font-bold text-slate-800 line-clamp-1">
+                              {food.name_bn || food.name}
+                            </div>
                             <div className="text-[11px] text-slate-400 line-clamp-1">
-                              {food.preparation_time}
+                              {food.name} • {food.preparation_time}
                             </div>
-                            <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#FF6B1A] bg-orange-50 px-1.5 py-0.5 rounded mt-0.5 max-w-full truncate">
-                              <StoreIcon className="w-2.5 h-2.5 shrink-0" />
-                              <span className="truncate">{rest ? rest.name_bn : 'Unknown'}</span>
-                            </div>
+                            {hasDiscount && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                                {food.discount_percent}% ছাড় চলছে
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 font-medium text-slate-800 line-clamp-1">
-                        {food.name_bn}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-slate-600 font-medium">
-                        {cat?.name_bn || cat?.name || 'General'}
-                      </td>
-
-                      {/* Interactive inline restaurant selector */}
-                      <td className="py-3.5 px-4 min-w-[200px]">
-                        <div className="space-y-1">
-                          <select
-                            value={food.restaurant_id}
-                            onChange={(e) => handleQuickChangeRestaurant(food, e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-orange-200 bg-orange-50/60 hover:bg-white text-xs font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/40 transition-all cursor-pointer shadow-2xs"
-                            title="খাবারের রেস্তোরাঁ পরিবর্তন করুন"
-                          >
-                            {restaurants.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.name_bn} ({r.name})
-                              </option>
-                            ))}
-                          </select>
-                          <span className="text-[10px] text-slate-400 block font-medium">
-                            {lang === 'bn' ? 'ড্রপডাউন থেকে পরিবর্তন করুন' : 'Change restaurant'}
-                          </span>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-slate-800">
+                          {rest ? rest.name_bn : 'Unknown Restaurant'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          ক্যাটাগরি: {cat?.name_bn || cat?.name || 'General'}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
-                        {formatPrice(food.price)}
+                      <td className="py-3.5 px-4 font-mono tabular-nums">
+                        <div className="font-extrabold text-slate-900 text-sm">
+                          {formatPrice(food.price)}
+                        </div>
+                        {Boolean(food.original_price && food.original_price > food.price) && (
+                          <div className="text-[11px] text-slate-400 line-through">
+                            আসল: {formatPrice(food.original_price!)}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Interactive Per-Food Discount Control */}
+                      <td className="py-3.5 px-4 min-w-[270px]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {[5, 10, 15, 20, 25].map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => handleApplyFoodDiscount(food, pct)}
+                              className={`px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors cursor-pointer ${
+                                food.discount_percent === pct
+                                  ? 'bg-[#FF6B1A] text-white'
+                                  : 'bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-[#FF6B1A]'
+                              }`}
+                            >
+                              {pct}%
+                            </button>
+                          ))}
+
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={1}
+                              max={90}
+                              placeholder="%"
+                              value={customItemDiscounts[food.id] || ''}
+                              onChange={(e) =>
+                                setCustomItemDiscounts((prev) => ({
+                                  ...prev,
+                                  [food.id]: e.target.value,
+                                }))
+                              }
+                              className="w-12 px-1.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-mono text-center"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const val = Number(customItemDiscounts[food.id]);
+                                if (val > 0) handleApplyFoodDiscount(food, val);
+                              }}
+                              className="px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              দিন
+                            </button>
+                          </div>
+
+                          {hasDiscount && (
+                            <button
+                              type="button"
+                              onClick={() => handleApplyFoodDiscount(food, 0)}
+                              className="px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[10px] font-extrabold cursor-pointer"
+                              title="ডিসকাউন্ট কেটে দিন"
+                            >
+                              ✂️ কাটুন (Off)
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {/* Availability Toggle */}
                       <td className="py-3.5 px-4">
                         <button
                           onClick={() => handleToggleAvailability(food.id)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
                             food.is_available
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                               : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
@@ -435,7 +648,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                           onClick={() => {
                             Store.saveFood({ ...food, is_popular: !food.is_popular });
                           }}
-                          className={`p-1.5 rounded-lg border transition-colors ${
+                          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                             food.is_popular
                               ? 'bg-amber-50 text-amber-600 border-amber-200'
                               : 'bg-slate-50 text-slate-300 border-slate-200'
@@ -451,7 +664,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                           <button
                             onClick={() => handleOpenEdit(food)}
                             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer"
-                            title="Edit Food & Restaurant"
+                            title="Edit Food & Discount"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
@@ -478,27 +691,20 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
             <h4 className="text-sm font-bold text-slate-800">
               কোনো খাবার এখনো যুক্ত করা হয়নি / No Foods Added Yet
             </h4>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              সব ডামি খাবার পরিষ্কার করা হয়েছে। আপনার রেস্তোরাঁর আসল মেন্যু যোগ করতে নিচের বাটনে ক্লিক করুন।
+            <p className="text-xs text-slate-400 max-w-md mx-auto">
+              খাবার যোগ করার দায়িত্ব রেস্তোরাঁর। রেস্তোরাঁ মালিকরা তাদের পার্টনার পোর্টাল থেকে খাবার যোগ করলে সেগুলো এখানে দেখা যাবে এবং আপনি ডিসকাউন্ট নিয়ন্ত্রণ করতে পারবেন।
             </p>
-            <button
-              onClick={() => handleOpenAdd()}
-              className="px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ প্রথম আসল খাবার যোগ করুন / Add First Food</span>
-            </button>
           </div>
         )}
       </div>
 
-      {/* Add / Edit Food Modal */}
-      {isModalOpen && (
+      {/* Edit Existing Food & Discount Modal */}
+      {isModalOpen && editingFood && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-lg font-bold text-slate-900">
-                {editingFood ? 'খাবার সম্পাদনা করুন / Edit Food' : 'নতুন খাবার যোগ করুন / Add New Food'}
+                খাবার ও ডিসকাউন্ট সম্পাদনা করুন / Edit Food & Discount
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -509,65 +715,6 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
             </div>
 
             <form onSubmit={handleSaveFood} className="space-y-4">
-              {/* Highlighted Restaurant Selection Box */}
-              <div className="p-4 rounded-xl bg-orange-50/90 border-2 border-orange-300 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-black text-[#FF6B1A] uppercase tracking-wider flex items-center gap-1.5">
-                    <StoreIcon className="w-4 h-4" />
-                    <span>রেস্তোরাঁ নির্বাচন করুন / Select Restaurant (Required) *</span>
-                  </label>
-                  <span className="text-[11px] font-bold text-orange-700 bg-orange-100 px-2.5 py-0.5 rounded-full">
-                    বাধ্যতামূলক / Required
-                  </span>
-                </div>
-
-                <select
-                  required
-                  value={restaurantId}
-                  onChange={(e) => setRestaurantId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-orange-300 bg-white text-xs sm:text-sm font-bold text-slate-900 shadow-2xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/40"
-                >
-                  <option value="" disabled>-- রেস্তোরাঁ বেছে নিন / Select Restaurant --</option>
-                  {restaurants.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name_bn} ({r.name}) — {r.address}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Real-time Visual Confirmation of chosen restaurant */}
-                {(() => {
-                  const chosen = restaurants.find((r) => r.id === restaurantId);
-                  if (!chosen) {
-                    return (
-                      <p className="text-[11px] text-orange-800">
-                        ⚠️ খাবারটি কোন রেস্তোরাঁর তা নিশ্চিত করতে তালিকা থেকে রেস্তোরাঁটি নির্বাচন করুন।
-                      </p>
-                    );
-                  }
-                  return (
-                    <div className="p-2.5 bg-white rounded-lg border border-orange-200 flex items-center gap-3 shadow-2xs">
-                      <img
-                        src={chosen.image_url}
-                        alt={chosen.name}
-                        className="w-10 h-10 rounded-lg object-cover bg-slate-100 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold text-xs text-slate-900 truncate flex items-center gap-1.5">
-                          <span>{chosen.name_bn}</span>
-                          <span className="text-slate-400 font-normal">({chosen.name})</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate flex items-center gap-1.5 mt-0.5">
-                          <span>📍 {chosen.address}</span>
-                          <span>·</span>
-                          <span>⏱️ {chosen.delivery_time}</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -578,7 +725,6 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Mutton Kacchi Biryani"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
@@ -592,7 +738,6 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                     required
                     value={nameBn}
                     onChange={(e) => setNameBn(e.target.value)}
-                    placeholder="যেমন: স্পেশাল খাসির কাচ্চি বিরিয়ানি"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
@@ -601,12 +746,12 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Price (BDT ৳) *
+                    আসল মূল্য / Base Price (৳) *
                   </label>
                   <input
                     type="number"
                     required
-                    min={0}
+                    min={1}
                     value={price}
                     onChange={(e) => setPrice(Number(e.target.value))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono font-bold focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
@@ -614,8 +759,33 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                 </div>
 
                 <div>
+                  <label className="block text-xs font-bold text-[#FF6B1A] mb-1">
+                    ডিসকাউন্ট (Discount %)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={discountPercent}
+                      onChange={(e) => setDiscountPercent(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl border border-orange-300 bg-orange-50/40 text-xs font-mono font-bold focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    />
+                    {discountPercent > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDiscountPercent(0)}
+                        className="px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                      >
+                        Off
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Category *
+                    ক্যাটাগরি *
                   </label>
                   <select
                     value={categoryId}
@@ -629,51 +799,26 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    প্রস্তুতির সময় (Prep Time)
-                  </label>
-                  <input
-                    type="text"
-                    value={prepTime}
-                    onChange={(e) => setPrepTime(e.target.value)}
-                    placeholder="20 mins"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
               </div>
+
+              {discountPercent > 0 && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center justify-between">
+                  <span>
+                    🎉 {discountPercent}% ডিসকাউন্ট পর গ্রাহকের মূল্য হবে:{' '}
+                    <strong className="text-sm font-mono">
+                      {formatPrice(Math.max(1, Math.round((price * (100 - discountPercent)) / 100)))}
+                    </strong>{' '}
+                    <span className="line-through text-slate-400 ml-1">{formatPrice(price)}</span>
+                  </span>
+                </div>
+              )}
 
               <DirectImageUpload
                 value={imageUrl}
                 onChange={setImageUrl}
-                label="খাবারের ছবি সরাসরি আপলোড করুন / Upload Food Photo *"
+                label="খাবারের ছবি পরিবর্তন করুন / Food Photo *"
                 required
               />
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Description (English)
-                </label>
-                <textarea
-                  rows={2}
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  বিবরণ (বাংলা)
-                </label>
-                <textarea
-                  rows={2}
-                  value={descBn}
-                  onChange={(e) => setDescBn(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                />
-              </div>
 
               <div className="flex items-center gap-6 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
@@ -707,9 +852,9 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs"
+                  className="px-5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
                 >
-                  Save Food Item
+                  Save Changes
                 </button>
               </div>
             </form>

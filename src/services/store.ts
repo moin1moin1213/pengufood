@@ -9,9 +9,13 @@ import {
   OrderItem,
   OrderStatus,
   PaymentStatus,
+  PayoutMethodConfig,
+  RestaurantPayoutRecord,
+  RiderPayoutRecord,
   Profile,
   PromoCode,
   Restaurant,
+  RestaurantCardDesign,
   Rider,
   SiteSettings,
 } from '../types';
@@ -528,6 +532,8 @@ interface InitialState {
   promotions: PromoCode[];
   campaigns: CampaignBanner[];
   custom_notifications?: CustomNotification[];
+  restaurant_payouts?: RestaurantPayoutRecord[];
+  rider_payouts?: RiderPayoutRecord[];
 }
 
 const BENGALI_TO_ENGLISH_DIGITS: Record<string, string> = {
@@ -745,10 +751,48 @@ const DEFAULT_SEED_DATA: InitialState = {
   custom_notifications: [],
 };
 
+const DELETED_RESTAURANTS_STORAGE_KEY = 'pengufood_deleted_restaurant_ids_v1';
+
+function getDeletedRestaurantIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(DELETED_RESTAURANTS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function markRestaurantIdDeleted(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedRestaurantIds();
+    set.add(id);
+    localStorage.setItem(DELETED_RESTAURANTS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
+}
+
+function unmarkRestaurantIdDeleted(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedRestaurantIds();
+    if (set.delete(id)) {
+      localStorage.setItem(DELETED_RESTAURANTS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function getLocalData(): InitialState {
   if (typeof window === 'undefined') return DEFAULT_SEED_DATA;
   try {
     const dedicatedOrders = readDedicatedOrders();
+    const deletedRestIds = getDeletedRestaurantIds();
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const initial = {
@@ -791,13 +835,13 @@ function getLocalData(): InitialState {
       parsed.orders = mergeOrdersList(parsed.orders, dedicatedOrders);
     }
 
-    // Auto-purge dummy/sample seed items (food-*, rest-*, rider-1/2, promo-1/2, camp-1) so only real user-created items remain
-    if (parsed.foods && parsed.foods.some((f) => f.id.startsWith('food-'))) {
-      parsed.foods = parsed.foods.filter((f) => !f.id.startsWith('food-'));
+    // Auto-purge dummy/sample seed items (food-1..99, rest-1..99, rider-1/2, promo-1/2, camp-1) and explicitly deleted restaurants
+    if (parsed.foods && parsed.foods.some((f) => /^food-\d{1,3}$/.test(f.id) || (f.restaurant_id && deletedRestIds.has(f.restaurant_id)))) {
+      parsed.foods = parsed.foods.filter((f) => !/^food-\d{1,3}$/.test(f.id) && !(f.restaurant_id && deletedRestIds.has(f.restaurant_id)));
       modified = true;
     }
-    if (parsed.restaurants && parsed.restaurants.some((r) => r.id.startsWith('rest-'))) {
-      parsed.restaurants = parsed.restaurants.filter((r) => !r.id.startsWith('rest-'));
+    if (parsed.restaurants && parsed.restaurants.some((r) => /^rest-\d{1,3}$/.test(r.id) || deletedRestIds.has(r.id))) {
+      parsed.restaurants = parsed.restaurants.filter((r) => !/^rest-\d{1,3}$/.test(r.id) && !deletedRestIds.has(r.id));
       modified = true;
     }
     if (
@@ -942,6 +986,11 @@ async function syncSingleOrderToSupabase(newOrder: Order): Promise<void> {
       city_id: newOrder.city_id || newOrder.location_id || 'city-mathbaria',
       city_name: newOrder.city_name || null,
       live_location_url: newOrder.live_location_url || null,
+      customer_lat: newOrder.customer_lat || null,
+      customer_lng: newOrder.customer_lng || null,
+      restaurant_lat: newOrder.restaurant_lat || null,
+      restaurant_lng: newOrder.restaurant_lng || null,
+      distance_km: newOrder.distance_km || null,
     };
 
     // Attempt 1: insert with multi-location partitioning fields (location_id, city_id, live_location_url)
@@ -1050,12 +1099,14 @@ export const Store = {
       const client = getSupabaseClient();
       if (client) {
         const { data, error } = await client.from('restaurants').select('*');
-        if (!error && data && data.length > 0) {
+        if (!error && Array.isArray(data)) {
+          const deletedIds = getDeletedRestaurantIds();
+          const filtered = data.filter((r: Restaurant) => r && r.id && !deletedIds.has(r.id));
           const local = getLocalData();
-          local.restaurants = data;
+          local.restaurants = filtered;
           saveLocalData(local);
-          notifyStoreChange('RESTAURANTS_FETCHED', data);
-          return data;
+          notifyStoreChange('RESTAURANTS_FETCHED', filtered);
+          return filtered;
         }
       }
     }
@@ -1185,6 +1236,103 @@ export const Store = {
     return false;
   },
 
+  setFoodDiscount(foodId: string, discountPercent: number): Food | undefined {
+    const data = getLocalData();
+    const item = data.foods.find((f) => f.id === foodId);
+    if (!item) return undefined;
+
+    const cleanPercent = Math.max(0, Math.min(90, Math.round(Number(discountPercent) || 0)));
+    const basePrice =
+      item.original_price && item.original_price > 0 ? item.original_price : item.price;
+
+    if (cleanPercent > 0) {
+      item.original_price = basePrice;
+      item.discount_percent = cleanPercent;
+      item.price = Math.max(1, Math.round((basePrice * (100 - cleanPercent)) / 100));
+    } else {
+      item.price = basePrice;
+      item.original_price = undefined;
+      item.discount_percent = 0;
+    }
+
+    saveLocalData(data);
+    notifyStoreChange('FOOD_UPDATED', item);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('foods').update({ price: item.price }).eq('id', item.id).then();
+      }
+    }
+    return item;
+  },
+
+  setRestaurantDiscount(restaurantId: string, discountPercent: number): number {
+    const data = getLocalData();
+    const cleanPercent = Math.max(0, Math.min(90, Math.round(Number(discountPercent) || 0)));
+    let updatedCount = 0;
+
+    const rest = data.restaurants.find((r) => r.id === restaurantId);
+    if (rest) {
+      rest.discount_percent = cleanPercent;
+    }
+
+    data.foods.forEach((item) => {
+      if (item.restaurant_id === restaurantId) {
+        const basePrice =
+          item.original_price && item.original_price > 0 ? item.original_price : item.price;
+        if (cleanPercent > 0) {
+          item.original_price = basePrice;
+          item.discount_percent = cleanPercent;
+          item.price = Math.max(1, Math.round((basePrice * (100 - cleanPercent)) / 100));
+        } else {
+          item.price = basePrice;
+          item.original_price = undefined;
+          item.discount_percent = 0;
+        }
+        updatedCount += 1;
+      }
+    });
+
+    saveLocalData(data);
+    notifyStoreChange('FOODS_UPDATED_REALTIME');
+    notifyStoreChange('RESTAURANTS_UPDATED_REALTIME');
+    return updatedCount;
+  },
+
+  setCategoryDiscount(categoryId: string, discountPercent: number): number {
+    const data = getLocalData();
+    const cleanPercent = Math.max(0, Math.min(90, Math.round(Number(discountPercent) || 0)));
+    let updatedCount = 0;
+
+    const cat = data.categories.find((c) => c.id === categoryId);
+    if (cat) {
+      cat.discount_percent = cleanPercent;
+    }
+
+    data.foods.forEach((item) => {
+      if (item.category_id === categoryId) {
+        const basePrice =
+          item.original_price && item.original_price > 0 ? item.original_price : item.price;
+        if (cleanPercent > 0) {
+          item.original_price = basePrice;
+          item.discount_percent = cleanPercent;
+          item.price = Math.max(1, Math.round((basePrice * (100 - cleanPercent)) / 100));
+        } else {
+          item.price = basePrice;
+          item.original_price = undefined;
+          item.discount_percent = 0;
+        }
+        updatedCount += 1;
+      }
+    });
+
+    saveLocalData(data);
+    notifyStoreChange('FOODS_UPDATED_REALTIME');
+    notifyStoreChange('CATEGORIES_UPDATED_REALTIME');
+    return updatedCount;
+  },
+
   // Categories
   getCategories(): Category[] {
     return getLocalData().categories;
@@ -1238,27 +1386,51 @@ export const Store = {
   // Restaurants
   getRestaurants(): Restaurant[] {
     return getLocalData().restaurants.map((r) => {
-      if (!r.card_design && Array.isArray(r.tags)) {
-        const designTag = r.tags.find((t) => typeof t === 'string' && t.startsWith('__design__:'));
+      let finalRest = { ...r };
+      // Default approval status to 'approved' for backwards compatibility
+      if (!finalRest.approval_status) {
+        finalRest.approval_status = 'approved';
+      }
+      // Default coordinates if unset (Mathbaria regional center)
+      if (typeof finalRest.latitude !== 'number' || isNaN(finalRest.latitude)) {
+        finalRest.latitude = 22.2876;
+      }
+      if (typeof finalRest.longitude !== 'number' || isNaN(finalRest.longitude)) {
+        finalRest.longitude = 89.961;
+      }
+
+      if (!finalRest.card_design && Array.isArray(finalRest.tags)) {
+        const designTag = finalRest.tags.find((t) => typeof t === 'string' && t.startsWith('__design__:'));
         if (designTag) {
           try {
             const parsed = JSON.parse(designTag.slice('__design__:'.length));
-            return {
-              ...r,
+            finalRest = {
+              ...finalRest,
               card_design: parsed,
-              tags: r.tags.filter((t) => !t.startsWith('__design__:')),
+              tags: finalRest.tags.filter((t) => !t.startsWith('__design__:')),
             };
           } catch {
             // ignore invalid JSON
           }
         }
       }
-      return r;
+      return finalRest;
     });
   },
+
+  // Customer-facing method: returns only approved and active restaurants
+  getApprovedRestaurants(cityId?: string): Restaurant[] {
+    const list = this.getRestaurants().filter(
+      (r) => r.is_active && (!r.approval_status || r.approval_status === 'approved')
+    );
+    if (!cityId || cityId === 'all') return list;
+    return list.filter((r) => !r.city_id || r.city_id === 'all' || r.city_id === cityId);
+  },
+
   getRestaurantById(id: string): Restaurant | undefined {
     return this.getRestaurants().find((r) => r.id === id);
   },
+
   saveRestaurant(restaurant: Restaurant): Restaurant {
     const cleanTags = (restaurant.tags || []).filter(
       (t) => typeof t === 'string' && !t.startsWith('__design__:')
@@ -1269,9 +1441,19 @@ export const Store = {
       ...restaurant,
       location_id: resolvedLocationId,
       city_id: restaurant.city_id || resolvedLocationId,
+      approval_status: restaurant.approval_status || 'approved',
+      latitude:
+        typeof restaurant.latitude === 'number' && !isNaN(restaurant.latitude)
+          ? restaurant.latitude
+          : 22.2876,
+      longitude:
+        typeof restaurant.longitude === 'number' && !isNaN(restaurant.longitude)
+          ? restaurant.longitude
+          : 89.961,
       tags: cleanTags,
     };
 
+    unmarkRestaurantIdDeleted(normalizedRestaurant.id);
     const data = getLocalData();
     const idx = data.restaurants.findIndex((r) => r.id === normalizedRestaurant.id);
     if (idx >= 0) {
@@ -1288,6 +1470,30 @@ export const Store = {
         const supabaseTags = normalizedRestaurant.card_design
           ? [...cleanTags, `__design__:${JSON.stringify(normalizedRestaurant.card_design)}`]
           : cleanTags;
+        const fullRestRow = {
+          id: normalizedRestaurant.id,
+          name: normalizedRestaurant.name,
+          name_bn: normalizedRestaurant.name_bn,
+          image_url: normalizedRestaurant.image_url,
+          rating: normalizedRestaurant.rating,
+          review_count: normalizedRestaurant.review_count,
+          delivery_time: normalizedRestaurant.delivery_time,
+          min_order: normalizedRestaurant.min_order,
+          address: normalizedRestaurant.address,
+          address_bn: normalizedRestaurant.address_bn,
+          is_active: normalizedRestaurant.is_active,
+          approval_status: normalizedRestaurant.approval_status,
+          owner_name: normalizedRestaurant.owner_name || null,
+          latitude: normalizedRestaurant.latitude,
+          longitude: normalizedRestaurant.longitude,
+          account_phone: normalizedRestaurant.account_phone || null,
+          alternative_phone: normalizedRestaurant.alternative_phone || null,
+          contact_email: normalizedRestaurant.contact_email || null,
+          tags: supabaseTags,
+          location_id: normalizedRestaurant.location_id,
+          city_id: normalizedRestaurant.city_id,
+        };
+
         const baseRestRow = {
           id: normalizedRestaurant.id,
           name: normalizedRestaurant.name,
@@ -1302,16 +1508,24 @@ export const Store = {
           is_active: normalizedRestaurant.is_active,
           tags: supabaseTags,
         };
+
         client
           .from('restaurants')
-          .upsert({
-            ...baseRestRow,
-            location_id: normalizedRestaurant.location_id,
-            city_id: normalizedRestaurant.city_id,
-          })
+          .upsert(fullRestRow)
           .then(({ error }) => {
             if (error) {
-              client.from('restaurants').upsert(baseRestRow).then();
+              client
+                .from('restaurants')
+                .upsert({
+                  ...baseRestRow,
+                  location_id: normalizedRestaurant.location_id,
+                  city_id: normalizedRestaurant.city_id,
+                })
+                .then(({ error: err2 }) => {
+                  if (err2) {
+                    client.from('restaurants').upsert(baseRestRow).then();
+                  }
+                });
             }
           });
       }
@@ -1319,17 +1533,574 @@ export const Store = {
 
     return normalizedRestaurant;
   },
-  deleteRestaurant(id: string): boolean {
+
+  // Self-registration for restaurant partners (Async with Supabase & RTCOM OTP verification support)
+  async registerRestaurantPartnerAsync(data: {
+    name: string;
+    name_bn: string;
+    owner_name: string;
+    phone: string;
+    alternative_phone?: string;
+    contact_email?: string;
+    password: string;
+    address: string;
+    address_bn?: string;
+    city_id: string;
+    latitude?: number;
+    longitude?: number;
+    delivery_time?: string;
+    min_order?: number;
+    image_url?: string;
+    banner_url?: string;
+    card_design?: RestaurantCardDesign;
+    tags?: string[];
+    verifiedToken?: string;
+  }): Promise<{ success: boolean; restaurant?: Restaurant; message?: string }> {
+    const cleanPhone = data.phone.trim().replace(/[-\s]/g, '');
+    const bdPhoneRegex = /^(?:\+?88)?01[3-9]\d{8}$/;
+    if (!cleanPhone || !bdPhoneRegex.test(cleanPhone)) {
+      return {
+        success: false,
+        message: 'অনুগ্রহ করে সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 01813097020)।',
+      };
+    }
+
+    const normalizedPhone = cleanPhone.slice(-11);
+
+    if (!data.verifiedToken) {
+      return {
+        success: false,
+        message: 'রেজিস্ট্রেশন সম্পন্ন করতে ওটিপি (OTP) পাঠিয়ে মোবাইল নম্বরটি যাচাই করুন।',
+      };
+    }
+
+    if (data.alternative_phone) {
+      const cleanAlt = data.alternative_phone.trim().replace(/[-\s]/g, '');
+      if (cleanAlt && !bdPhoneRegex.test(cleanAlt)) {
+        return {
+          success: false,
+          message: 'বিকল্প / হোয়াটসঅ্যাপ নম্বরটি সঠিক ১১ ডিজিটের হতে হবে।',
+        };
+      }
+    }
+
+    if (data.contact_email) {
+      const cleanEmail = data.contact_email.trim();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (cleanEmail && !emailRegex.test(cleanEmail)) {
+        return {
+          success: false,
+          message: 'অনুগ্রহ করে সঠিক ইমেইল এড্রেস লিখুন (যেমন: partner@example.com)।',
+        };
+      }
+    }
+
+    if (!data.name.trim()) {
+      return { success: false, message: 'রেস্তোরাঁর ইংরেজি নাম লিখুন।' };
+    }
+    if (!data.owner_name.trim() || data.owner_name.trim().length < 2) {
+      return { success: false, message: 'মালিক বা পরিচালকের নাম লিখুন (কমপক্ষে ২ অক্ষর)।' };
+    }
+    if (!data.address.trim() || data.address.trim().length < 4) {
+      return { success: false, message: 'দোকান/রেস্তোরাঁর বিস্তারিত ঠিকানা লিখুন (কমপক্ষে ৪ অক্ষর)।' };
+    }
+    if (!data.password.trim() || data.password.trim().length < 4) {
+      return { success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' };
+    }
+
+    // Try backend registration API first
+    try {
+      const res = await fetch('/api/restaurant/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...data,
+          phone: normalizedPhone,
+          alternative_phone: data.alternative_phone ? data.alternative_phone.trim().slice(-11) : undefined,
+          contact_email: data.contact_email ? data.contact_email.trim().toLowerCase() : undefined,
+          verifiedToken: data.verifiedToken,
+        }),
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.restaurant) {
+          const mergedRest: Restaurant = {
+            ...json.restaurant,
+            image_url: data.image_url?.trim() || json.restaurant.image_url,
+            banner_url: data.banner_url?.trim() || json.restaurant.banner_url,
+            card_design: data.card_design || json.restaurant.card_design,
+          };
+          const registered = this.saveRestaurant(mergedRest);
+          return { success: true, restaurant: registered, message: json.message };
+        }
+        if (json.message) {
+          return { success: false, message: json.message };
+        }
+      } else if (res.status === 403 || res.status === 409) {
+        const json = await res.json().catch(() => ({}));
+        return {
+          success: false,
+          message:
+            json.message ||
+            (res.status === 403
+              ? 'ওটিপি (OTP) যাচাইকরণ ব্যর্থ হয়েছে। আবার ওটিপি দিয়ে যাচাই করুন।'
+              : 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি একাউন্ট খোলা রয়েছে।'),
+        };
+      }
+    } catch {
+      // Backend request failed or offline; fall through to local and direct Supabase sync
+    }
+
+    // Fallback: Check local duplicate
+    const all = this.getRestaurants();
+    const existing = all.find((r) => r.account_phone === normalizedPhone);
+    if (existing) {
+      return {
+        success: false,
+        message: 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি রেস্টুরেন্ট একাউন্ট রয়েছে। দয়া করে লগইন করুন।',
+      };
+    }
+
+    const newRest: Restaurant = {
+      id: `rest-${Date.now()}`,
+      location_id: data.city_id || 'city-mathbaria',
+      city_id: data.city_id || 'city-mathbaria',
+      name: data.name.trim(),
+      name_bn: data.name_bn?.trim() || data.name.trim(),
+      owner_name: data.owner_name?.trim() || 'Restaurant Partner',
+      image_url:
+        data.image_url?.trim() ||
+        'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80',
+      banner_url: data.banner_url?.trim() || undefined,
+      card_design: data.card_design,
+      rating: 5.0,
+      review_count: 0,
+      delivery_time: data.delivery_time || '২৫-৩৫ মিনিট',
+      min_order: data.min_order || 100,
+      address: data.address.trim(),
+      address_bn: data.address_bn?.trim() || data.address.trim(),
+      is_active: false, // Default inactive until Admin approval
+      approval_status: 'pending', // Default status of 'pending' for admin approval
+      latitude: data.latitude ?? 22.2876,
+      longitude: data.longitude ?? 89.961,
+      account_phone: normalizedPhone,
+      alternative_phone: data.alternative_phone ? data.alternative_phone.trim().slice(-11) : undefined,
+      contact_email: data.contact_email ? data.contact_email.trim().toLowerCase() : undefined,
+      account_password: data.password.trim(),
+      commission_rate: 12,
+      tags: data.tags && data.tags.length > 0 ? data.tags : ['Local', 'Fresh'],
+      created_at: new Date().toISOString(),
+    };
+
+    const saved = this.saveRestaurant(newRest);
+    return {
+      success: true,
+      restaurant: saved,
+      message: 'রেজিস্ট্রেশন সফল হয়েছে! আপনার আবেদনটি পর্যালোচনার জন্য জমা দেওয়া হয়েছে এবং অ্যাডমিন অনুমোদনের অপেক্ষায় রয়েছে।',
+    };
+  },
+
+  // Self-registration for restaurant partners (Synchronous wrapper)
+  registerRestaurantPartner(data: {
+    name: string;
+    name_bn: string;
+    owner_name: string;
+    phone: string;
+    alternative_phone?: string;
+    contact_email?: string;
+    password: string;
+    address: string;
+    address_bn?: string;
+    city_id: string;
+    latitude?: number;
+    longitude?: number;
+    delivery_time?: string;
+    min_order?: number;
+    image_url?: string;
+    banner_url?: string;
+    card_design?: RestaurantCardDesign;
+    tags?: string[];
+  }): { success: boolean; restaurant?: Restaurant; message?: string } {
+    const cleanPhone = data.phone.trim().replace(/[-\s]/g, '');
+    const bdPhoneRegex = /^(?:\+?88)?01[3-9]\d{8}$/;
+    if (!cleanPhone || !bdPhoneRegex.test(cleanPhone)) {
+      return { success: false, message: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 01813097020)।' };
+    }
+    const normalizedPhone = cleanPhone.slice(-11);
+
+    if (data.alternative_phone) {
+      const cleanAlt = data.alternative_phone.trim().replace(/[-\s]/g, '');
+      if (cleanAlt && !bdPhoneRegex.test(cleanAlt)) {
+        return { success: false, message: 'বিকল্প / হোয়াটসঅ্যাপ নম্বরটি সঠিক ১১ ডিজিটের হতে হবে।' };
+      }
+    }
+
+    if (data.contact_email) {
+      const cleanEmail = data.contact_email.trim();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (cleanEmail && !emailRegex.test(cleanEmail)) {
+        return { success: false, message: 'অনুগ্রহ করে সঠিক ইমেইল এড্রেস লিখুন।' };
+      }
+    }
+
+    if (!data.name.trim()) {
+      return { success: false, message: 'রেস্তোরাঁর নাম লিখুন।' };
+    }
+    if (!data.owner_name.trim() || data.owner_name.trim().length < 2) {
+      return { success: false, message: 'মালিকের নাম লিখুন (কমপক্ষে ২ অক্ষর)।' };
+    }
+    if (!data.address.trim() || data.address.trim().length < 4) {
+      return { success: false, message: 'দোকান/রেস্তোরাঁর বিস্তারিত ঠিকানা দিন।' };
+    }
+    if (!data.password.trim() || data.password.trim().length < 4) {
+      return { success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' };
+    }
+
+    const all = this.getRestaurants();
+    const existing = all.find((r) => r.account_phone === normalizedPhone);
+    if (existing) {
+      return {
+        success: false,
+        message: 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি রেস্টুরেন্ট একাউন্ট রয়েছে। অনুগ্রহ করে লগইন করুন।',
+      };
+    }
+
+    const newRest: Restaurant = {
+      id: `rest-${Date.now()}`,
+      location_id: data.city_id || 'city-mathbaria',
+      city_id: data.city_id || 'city-mathbaria',
+      name: data.name.trim(),
+      name_bn: data.name_bn?.trim() || data.name.trim(),
+      owner_name: data.owner_name?.trim() || 'Restaurant Partner',
+      image_url:
+        data.image_url?.trim() ||
+        'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=600&auto=format&fit=crop&q=80',
+      banner_url: data.banner_url?.trim() || undefined,
+      card_design: data.card_design,
+      rating: 5.0,
+      review_count: 0,
+      delivery_time: data.delivery_time || '২৫-৩৫ মিনিট',
+      min_order: data.min_order || 100,
+      address: data.address.trim(),
+      address_bn: data.address_bn?.trim() || data.address.trim(),
+      is_active: false, // Inactive until Admin approval
+      approval_status: 'pending', // PENDING APPROVAL
+      latitude: data.latitude ?? 22.2876,
+      longitude: data.longitude ?? 89.961,
+      account_phone: normalizedPhone,
+      alternative_phone: data.alternative_phone ? data.alternative_phone.trim().slice(-11) : undefined,
+      contact_email: data.contact_email ? data.contact_email.trim().toLowerCase() : undefined,
+      account_password: data.password.trim(),
+      commission_rate: 12,
+      tags: data.tags && data.tags.length > 0 ? data.tags : ['Local', 'Fresh'],
+      created_at: new Date().toISOString(),
+    };
+
+    this.saveRestaurant(newRest);
+    return { success: true, restaurant: newRest };
+  },
+
+  // Admin approves restaurant
+  approveRestaurant(id: string): boolean {
+    const rest = this.getRestaurantById(id);
+    if (!rest) return false;
+    this.saveRestaurant({
+      ...rest,
+      approval_status: 'approved',
+      is_active: true,
+    });
+    return true;
+  },
+
+  // Admin rejects restaurant
+  rejectRestaurant(id: string): boolean {
+    const rest = this.getRestaurantById(id);
+    if (!rest) return false;
+    this.saveRestaurant({
+      ...rest,
+      approval_status: 'rejected',
+      is_active: false,
+    });
+    return true;
+  },
+
+  // Restaurant login via phone and password
+  loginRestaurantPartner(
+    phone: string,
+    password = ''
+  ): { success: boolean; restaurant?: Restaurant; message?: string } {
+    const cleanPhone = phone.trim().replace(/[-\s]/g, '');
+    const cleanPass = password.trim();
+
+    if (!cleanPhone || !cleanPass) {
+      return { success: false, message: 'ফোন নম্বর এবং পাসওয়ার্ড উভয়ই প্রয়োজন।' };
+    }
+
+    const all = this.getRestaurants();
+    const found = all.find(
+      (r) =>
+        r.account_phone &&
+        r.account_phone.replace(/[-\s]/g, '') === cleanPhone &&
+        r.account_password === cleanPass
+    );
+
+    if (!found) {
+      return { success: false, message: 'ভুল ফোন নম্বর বা পাসওয়ার্ড! আবার চেষ্টা করুন।' };
+    }
+
+    return { success: true, restaurant: found };
+  },
+
+  // Reset restaurant password by phone number
+  resetRestaurantPassword(phone: string, newPassword: string): { success: boolean; message?: string } {
+    const cleanPhone = phone.trim().replace(/[-\s]/g, '').slice(-11);
+    const cleanPass = newPassword.trim();
+
+    if (!cleanPhone || cleanPass.length < 4) {
+      return { success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' };
+    }
+
+    const all = this.getRestaurants();
+    const found = all.find(
+      (r) => r.account_phone && r.account_phone.replace(/[-\s]/g, '').slice(-11) === cleanPhone
+    );
+
+    if (!found) {
+      return { success: false, message: 'এই মোবাইল নম্বরে কোনো নিবন্ধিত রেস্তোরাঁ পাওয়া যায়নি।' };
+    }
+
+    this.saveRestaurant({
+      ...found,
+      account_password: cleanPass,
+    });
+
+    return { success: true };
+  },
+
+  // Get restaurant payout records
+  getRestaurantPayouts(restaurantId?: string): RestaurantPayoutRecord[] {
     const data = getLocalData();
-    data.restaurants = data.restaurants.filter((r) => r.id !== id);
+    const list = data.restaurant_payouts || [];
+    if (restaurantId) {
+      return list.filter((p) => p.restaurant_id === restaurantId);
+    }
+    return list;
+  },
+
+  // Create payout request by restaurant
+  requestRestaurantPayout(params: {
+    restaurant_id: string;
+    amount: number;
+    payout_method: 'bkash' | 'nagad' | 'rocket' | 'bank';
+    account_details: string;
+    admin_note?: string;
+  }): RestaurantPayoutRecord {
+    const data = getLocalData();
+    if (!data.restaurant_payouts) data.restaurant_payouts = [];
+
+    const newPayout: RestaurantPayoutRecord = {
+      id: `payout-${Date.now()}`,
+      restaurant_id: params.restaurant_id,
+      amount: Math.round(params.amount),
+      payout_method: params.payout_method,
+      account_details: params.account_details,
+      status: 'pending',
+      admin_note: params.admin_note,
+      created_at: new Date().toISOString(),
+    };
+
+    data.restaurant_payouts.unshift(newPayout);
     saveLocalData(data);
-    notifyStoreChange('RESTAURANT_DELETED', { id });
+    notifyStoreChange('PAYOUT_REQUESTED', newPayout);
 
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
       if (client) {
-        client.from('restaurants').delete().eq('id', id).then();
+        client.from('restaurant_payouts').insert(newPayout).then();
       }
+    }
+
+    return newPayout;
+  },
+
+  // Settle / Disburse payout by admin
+  settleRestaurantPayout(payoutId: string, referenceNumber?: string, adminNote?: string): boolean {
+    const data = getLocalData();
+    if (!data.restaurant_payouts) return false;
+    const target = data.restaurant_payouts.find((p) => p.id === payoutId);
+    if (!target) return false;
+
+    target.status = 'settled';
+    target.reference_number =
+      referenceNumber?.trim() || `TRX-${Date.now().toString(36).toUpperCase()}`;
+    if (adminNote?.trim()) {
+      target.admin_note = adminNote.trim();
+    }
+    target.settled_at = new Date().toISOString();
+
+    saveLocalData(data);
+    notifyStoreChange('PAYOUT_SETTLED', target);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('restaurant_payouts').upsert(target).then();
+      }
+    }
+
+    return true;
+  },
+
+  // Admin records a direct payout to a restaurant
+  recordDirectRestaurantPayout(params: {
+    restaurant_id: string;
+    amount: number;
+    payout_method: 'bkash' | 'nagad' | 'rocket' | 'bank';
+    account_details: string;
+    reference_number?: string;
+    admin_note?: string;
+  }): RestaurantPayoutRecord {
+    const data = getLocalData();
+    if (!data.restaurant_payouts) data.restaurant_payouts = [];
+
+    const now = new Date().toISOString();
+    const record: RestaurantPayoutRecord = {
+      id: `payout-${Date.now()}`,
+      restaurant_id: params.restaurant_id,
+      amount: Math.round(params.amount),
+      payout_method: params.payout_method,
+      account_details: params.account_details.trim() || 'Direct Admin Payout',
+      status: 'settled',
+      reference_number:
+        params.reference_number?.trim() || `TRX-${Date.now().toString(36).toUpperCase()}`,
+      admin_note: params.admin_note?.trim() || 'অ্যাডমিন প্যানেল থেকে সরাসরি পরিশোধিত',
+      created_at: now,
+      settled_at: now,
+    };
+
+    data.restaurant_payouts.unshift(record);
+    saveLocalData(data);
+    notifyStoreChange('PAYOUT_SETTLED', record);
+    return record;
+  },
+
+  // Admin rejects a pending restaurant payout request
+  rejectRestaurantPayout(payoutId: string, adminNote?: string): boolean {
+    const data = getLocalData();
+    if (!data.restaurant_payouts) return false;
+    const target = data.restaurant_payouts.find((p) => p.id === payoutId);
+    if (!target) return false;
+
+    target.status = 'rejected';
+    if (adminNote?.trim()) {
+      target.admin_note = adminNote.trim();
+    }
+    saveLocalData(data);
+    notifyStoreChange('PAYOUT_REJECTED', target);
+    return true;
+  },
+
+  // Get Rider Payout & COD Settlement Ledger Records
+  getRiderPayouts(riderId?: string): RiderPayoutRecord[] {
+    const data = getLocalData();
+    const list = data.rider_payouts || [];
+    if (riderId) {
+      return list.filter((p) => p.rider_id === riderId);
+    }
+    return list;
+  },
+
+  // Admin pays delivery earnings to a Rider and logs it in the Admin ledger
+  recordRiderPayout(params: {
+    rider_id: string;
+    amount: number;
+    payout_method: 'cash' | 'bkash' | 'nagad' | 'rocket' | 'bank';
+    payment_date?: string;
+    reference_number?: string;
+    admin_note?: string;
+  }): RiderPayoutRecord | undefined {
+    const data = getLocalData();
+    const rider = (data.riders || []).find((r) => r.id === params.rider_id);
+    if (!rider) return undefined;
+
+    const cleanAmount = Math.max(1, Math.round(Number(params.amount) || 0));
+    rider.paid_earnings = (rider.paid_earnings || 0) + cleanAmount;
+
+    if (!Array.isArray(data.rider_payouts)) {
+      data.rider_payouts = [];
+    }
+
+    const nowIso = new Date().toISOString();
+    const resolvedPaymentDate = params.payment_date?.trim()
+      ? params.payment_date.trim()
+      : nowIso.split('T')[0];
+
+    const record: RiderPayoutRecord = {
+      id: `rider-payout-${Date.now()}`,
+      rider_id: rider.id,
+      rider_name: rider.name_bn || rider.name,
+      rider_phone: rider.phone,
+      amount: cleanAmount,
+      payout_type: 'rider_payment',
+      payout_method: params.payout_method,
+      payment_date: resolvedPaymentDate,
+      reference_number:
+        params.reference_number?.trim() || `RDR-${Date.now().toString(36).toUpperCase()}`,
+      admin_note: params.admin_note?.trim() || 'রাইডার ডেলিভারি আয় পরিশোধ',
+      created_at: nowIso,
+    };
+
+    data.rider_payouts.unshift(record);
+    saveLocalData(data);
+    notifyStoreChange('RIDER_PAYOUT_RECORDED', record);
+    return record;
+  },
+
+  // Update individual rider delivery commission rate & per-delivery fee
+  updateRiderCommissionSettings(
+    riderId: string,
+    perDeliveryFee: number,
+    commissionPercent?: number
+  ): Rider | undefined {
+    const data = getLocalData();
+    const rider = (data.riders || []).find((r) => r.id === riderId);
+    if (!rider) return undefined;
+    rider.per_delivery_fee = Math.max(0, Math.round(Number(perDeliveryFee) || 0));
+    if (typeof commissionPercent === 'number') {
+      rider.commission_percent = Math.min(100, Math.max(0, Math.round(commissionPercent)));
+    }
+    saveLocalData(data);
+    notifyStoreChange('RIDER_UPDATED', rider);
+    return rider;
+  },
+
+  // Update payout settings / account information for restaurant
+  updateRestaurantPayoutConfig(restaurantId: string, config: PayoutMethodConfig): boolean {
+    const rest = this.getRestaurantById(restaurantId);
+    if (!rest) return false;
+    rest.payout_config = config;
+    this.saveRestaurant(rest);
+    return true;
+  },
+  deleteRestaurant(id: string): boolean {
+    if (!id) return false;
+    markRestaurantIdDeleted(id);
+    const data = getLocalData();
+    data.restaurants = (data.restaurants || []).filter((r) => r.id !== id);
+    data.foods = (data.foods || []).filter((f) => f.restaurant_id !== id);
+    saveLocalData(data);
+    notifyStoreChange('RESTAURANT_DELETED', { id });
+
+    const client = getSupabaseClient() || supabase;
+    if (client) {
+      client
+        .from('foods')
+        .delete()
+        .eq('restaurant_id', id)
+        .then(() => {
+          client.from('restaurants').delete().eq('id', id).then();
+        });
     }
     return true;
   },
@@ -1453,9 +2224,15 @@ export const Store = {
         if (order.assigned_rider_id) {
           const rider = data.riders.find((r) => r.id === order.assigned_rider_id);
           if (rider) {
+            const baseFee = rider.per_delivery_fee || 30;
+            const commPct = rider.commission_percent ?? 85;
+            const pctCommission = Math.round(((order.delivery_charge || 0) * commPct) / 100);
+            const earnedForDelivery =
+              order.rider_payment || Math.max(baseFee, pctCommission);
+            order.rider_payment = earnedForDelivery;
+
             rider.total_deliveries = (rider.total_deliveries || 0) + 1;
-            rider.total_earnings =
-              (rider.total_earnings || 0) + (order.rider_payment || rider.per_delivery_fee || 35);
+            rider.total_earnings = (rider.total_earnings || 0) + earnedForDelivery;
             rider.cod_collected = (rider.cod_collected || 0) + order.total_amount;
             rider.status = 'online';
           }
@@ -1592,11 +2369,12 @@ export const Store = {
     }
     return true;
   },
-  settleRiderCod(riderId: string): Rider | undefined {
+  settleRiderCod(riderId: string, adminNote?: string): Rider | undefined {
     const data = getLocalData();
     const rider = (data.riders || []).find((r) => r.id === riderId);
     if (rider && rider.cod_collected > 0) {
-      rider.cod_settled = (rider.cod_settled || 0) + rider.cod_collected;
+      const settledNow = rider.cod_collected;
+      rider.cod_settled = (rider.cod_settled || 0) + settledNow;
       rider.cod_collected = 0;
       // Mark all delivered orders for this rider as settled
       data.orders.forEach((o) => {
@@ -1604,6 +2382,25 @@ export const Store = {
           o.payment_status = 'settled';
         }
       });
+
+      if (!Array.isArray(data.rider_payouts)) {
+        data.rider_payouts = [];
+      }
+      const nowIso = new Date().toISOString();
+      data.rider_payouts.unshift({
+        id: `rider-cod-${Date.now()}`,
+        rider_id: rider.id,
+        rider_name: rider.name_bn || rider.name,
+        rider_phone: rider.phone,
+        amount: settledNow,
+        payout_type: 'cod_settlement',
+        payout_method: 'cash',
+        payment_date: nowIso.split('T')[0],
+        reference_number: `COD-${Date.now().toString(36).toUpperCase()}`,
+        admin_note: adminNote?.trim() || 'রাইডার থেকে সংগৃহীত COD ক্যাশ জমা নেওয়া হয়েছে',
+        created_at: nowIso,
+      });
+
       saveLocalData(data);
       notifyStoreChange('RIDER_COD_SETTLED', rider);
       return rider;
@@ -2144,10 +2941,12 @@ export const Store = {
       let totalFetched = 0;
 
       // 1. Restaurants
+      const deletedRestIds = getDeletedRestaurantIds();
       const { data: remoteRests, error: restErr } = await client.from('restaurants').select('*');
-      if (!restErr && remoteRests && remoteRests.length > 0) {
-        data.restaurants = remoteRests;
-        totalFetched += remoteRests.length;
+      if (!restErr && Array.isArray(remoteRests)) {
+        const validRests = remoteRests.filter((r: Restaurant) => r && r.id && !deletedRestIds.has(r.id));
+        data.restaurants = validRests;
+        totalFetched += validRests.length;
       }
 
       // 2. Categories

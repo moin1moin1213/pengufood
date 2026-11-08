@@ -192,7 +192,7 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
         </div>
       </div>
 
-      {/* Real Data Onboarding Banner when catalog is empty */}
+      {/* Real Data & Role Notice Banner */}
       {foods.length === 0 && (
         <div className="p-5 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/5 to-white border border-orange-300 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -201,31 +201,31 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
             </div>
             <div>
               <span className="text-xs font-black uppercase text-[#FF6B1A] tracking-wider">
-                রিয়েল ডেটা সেটআপ মোড সক্রিয় / Ready For Real Data
+                অ্যাডমিন নিয়ন্ত্রণ নীতিমালা / Admin Role Policy
               </span>
               <h3 className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">
-                মঠবাড়িয়ার আসল রেস্তোরাঁ ও খাবারের মেন্যু সাজানো শুরু করুন
+                রেস্তোরাঁ ও খাবার স্বয়ংক্রিয়ভাবে পার্টনার পোর্টাল থেকে যুক্ত হবে — অ্যাডমিন শুধু রাইডার যুক্ত ও ডিসকাউন্ট নিয়ন্ত্রণ করবেন
               </h3>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-xl">
-                প্রথমে আপনার আসল রেস্তোরাঁ যুক্ত করুন (কমিশন হার ও কার্ড ডিজাইনসহ), এরপর সেই রেস্তোরাঁর খাবার মেন্যু যুক্ত করুন।
+                রেস্তোরাঁ মালিকরা পার্টনার পোর্টাল থেকে রেজিস্ট্রেশন ও খাবার যোগ করবেন। অ্যাডমিন হিসেবে আপনি রাইডার যোগ করতে পারবেন এবং যেকোনো খাবার, রেস্তোরাঁ বা ক্যাটাগরিতে ডিসকাউন্ট দিতে বা কাটতে পারবেন।
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0 w-full md:w-auto">
             <button
-              onClick={() => navigate('/admin/restaurants')}
+              onClick={() => navigate('/admin/riders')}
               className="flex-1 md:flex-none px-4 py-2.5 rounded-xl bg-[#202124] hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <StoreIcon className="w-4 h-4 text-[#FF6B1A]" />
-              <span>+ ১. রেস্তোরাঁ যোগ করুন</span>
+              <Bike className="w-4 h-4 text-[#FF6B1A]" />
+              <span>+ রাইডার যোগ করুন (Add Rider)</span>
             </button>
             <button
-              onClick={() => navigate('/admin/foods?action=add')}
+              onClick={() => navigate('/admin/foods')}
               className="flex-1 md:flex-none px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>+ ২. খাবার যোগ করুন</span>
+              <Percent className="w-4 h-4" />
+              <span>ডিসকাউন্ট নিয়ন্ত্রণ করুন</span>
             </button>
           </div>
         </div>

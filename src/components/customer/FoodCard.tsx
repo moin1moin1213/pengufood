@@ -125,6 +125,12 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
             {t('food.popular')}
           </span>
         )}
+
+        {Boolean(food.discount_percent && food.discount_percent > 0 && food.is_available) && (
+          <span className="absolute bottom-2 left-2 text-[10px] sm:text-[11px] font-extrabold text-white bg-emerald-600 px-2 py-0.5 rounded-md shadow-sm">
+            {lang === 'bn' ? `${food.discount_percent}% ছাড়` : `${food.discount_percent}% OFF`}
+          </span>
+        )}
       </div>
 
       {/* Card Body */}
@@ -173,9 +179,16 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
         <div className="mt-2.5 sm:mt-4 pt-2 sm:pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">
           <div className="flex flex-col shrink-0">
             <span className="hidden sm:inline text-[11px] text-slate-400 leading-none">মূল্য / Price</span>
-            <span className="text-sm sm:text-lg font-extrabold text-[#202124] tabular-nums leading-snug whitespace-nowrap">
-              {formatPrice(food.price)}
-            </span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-sm sm:text-lg font-extrabold text-[#202124] tabular-nums leading-snug whitespace-nowrap">
+                {formatPrice(food.price)}
+              </span>
+              {Boolean(food.original_price && food.original_price > food.price) && (
+                <span className="text-[10px] sm:text-xs font-bold text-slate-400 line-through tabular-nums">
+                  {formatPrice(food.original_price!)}
+                </span>
+              )}
+            </div>
           </div>
 
           {food.is_available ? (

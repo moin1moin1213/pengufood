@@ -1,14 +1,12 @@
 -- =========================================================================
--- PenguFood Multi-Location Partitioning & Server Admin Security Vault Migration
+-- PenguFood Multi-Location Partitioning & Restaurant Partner Migration
 -- Migration: 20261107_multi_location_partitioning.sql
--- Purpose:
---   1. Stores encrypted Admin Password Hash in Supabase SQL (`public.admin_security_vault`
---      & `public.site_settings.admin_password_hash`) synced with the Node.js Backend Server.
---   2. Ensures all core tables & columns (`status`, `is_active`, `is_available`, `location_id`,
---      `city_id`) exist safely even on older or partial schemas.
---   3. Adds multi-city / multi-location partitioning (`location_id`) to orders,
---      restaurants, riders, foods, and delivery_areas.
--- Safety:    100% Idempotent, Self-Healing & Non-Destructive
+-- Features:
+--   1. Admin Security Vault (`admin_security_vault` + `site_settings.admin_password_hash`)
+--   2. Multi-City & Location Partitioning (`locations`, `delivery_areas`)
+--   3. Restaurant Self-Registration & Approval (`approval_status`, `owner_name`, GPS coords)
+--   4. Live Map GPS Distance in KM & Routing (`customer_lat`, `customer_lng`, `restaurant_lat`, `restaurant_lng`, `distance_km`)
+-- Safety: 100% Idempotent, Non-Destructive & Self-Healing (Works on existing tables)
 -- =========================================================================
 
 BEGIN;
@@ -108,12 +106,12 @@ ON CONFLICT (id) DO UPDATE SET
     updated_at = NOW();
 
 -- =========================================================================
--- 2. ENSURE CORE TABLES EXIST BEFORE ALTERING COLUMNS
+-- 2. ENSURE ALL CORE TABLES EXIST BEFORE ALTERING
 -- =========================================================================
 CREATE TABLE IF NOT EXISTS public.profiles (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     full_name TEXT NOT NULL DEFAULT 'Customer',
-    phone TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT 'customer',
     address TEXT,
     delivery_area TEXT,
@@ -126,8 +124,8 @@ CREATE TABLE IF NOT EXISTS public.restaurants (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     location_id TEXT DEFAULT 'city-mathbaria',
     city_id TEXT DEFAULT 'city-mathbaria',
-    name TEXT NOT NULL,
-    name_bn TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'Restaurant',
+    name_bn TEXT NOT NULL DEFAULT 'রেস্তোরাঁ',
     image_url TEXT,
     rating NUMERIC(3,1) DEFAULT 4.5,
     review_count INT DEFAULT 0,
@@ -145,8 +143,8 @@ CREATE TABLE IF NOT EXISTS public.foods (
     location_id TEXT DEFAULT 'city-mathbaria',
     restaurant_id TEXT,
     category_id TEXT,
-    name TEXT NOT NULL,
-    name_bn TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'Food Item',
+    name_bn TEXT NOT NULL DEFAULT 'খাবার',
     description TEXT,
     description_bn TEXT,
     price NUMERIC(10,2) NOT NULL DEFAULT 0,
@@ -161,21 +159,21 @@ CREATE TABLE IF NOT EXISTS public.foods (
 
 CREATE TABLE IF NOT EXISTS public.orders (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    order_code TEXT NOT NULL UNIQUE,
+    order_code TEXT,
     location_id TEXT DEFAULT 'city-mathbaria',
     city_id TEXT DEFAULT 'city-mathbaria',
     city_name TEXT DEFAULT 'মঠবাড়িয়া',
     customer_id TEXT,
-    customer_name TEXT NOT NULL,
-    customer_phone TEXT NOT NULL,
-    delivery_address TEXT NOT NULL,
-    delivery_area TEXT NOT NULL,
+    customer_name TEXT NOT NULL DEFAULT 'Customer',
+    customer_phone TEXT NOT NULL DEFAULT '',
+    delivery_address TEXT NOT NULL DEFAULT '',
+    delivery_area TEXT NOT NULL DEFAULT '',
     live_location_url TEXT,
     special_instructions TEXT,
     subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
     delivery_charge NUMERIC(10,2) NOT NULL DEFAULT 0,
     total_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'pending',
+    status TEXT DEFAULT 'pending',
     payment_method TEXT NOT NULL DEFAULT 'cod',
     assigned_rider_id TEXT,
     assigned_rider_name TEXT,
@@ -186,10 +184,10 @@ CREATE TABLE IF NOT EXISTS public.orders (
 
 CREATE TABLE IF NOT EXISTS public.delivery_areas (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    location_id TEXT NOT NULL DEFAULT 'city-mathbaria',
+    location_id TEXT DEFAULT 'city-mathbaria',
     city_id TEXT DEFAULT 'city-mathbaria',
-    name TEXT NOT NULL,
-    name_bn TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'Area',
+    name_bn TEXT NOT NULL DEFAULT 'এলাকা',
     delivery_fee NUMERIC(10,2) NOT NULL DEFAULT 30,
     cycle_fee NUMERIC(10,2) DEFAULT 25,
     bike_fee NUMERIC(10,2) DEFAULT 40,
@@ -200,17 +198,17 @@ CREATE TABLE IF NOT EXISTS public.delivery_areas (
 
 CREATE TABLE IF NOT EXISTS public.riders (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    location_id TEXT NOT NULL DEFAULT 'city-mathbaria',
+    location_id TEXT DEFAULT 'city-mathbaria',
     city_id TEXT DEFAULT 'city-mathbaria',
-    name TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT 'Rider',
     name_bn TEXT NOT NULL DEFAULT '',
-    phone TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
     vehicle_type TEXT NOT NULL DEFAULT 'bike',
     vehicle_number TEXT,
     nid_number TEXT,
     image_url TEXT,
     is_verified BOOLEAN DEFAULT TRUE,
-    status TEXT NOT NULL DEFAULT 'online',
+    status TEXT DEFAULT 'online',
     rating NUMERIC(3,1) DEFAULT 4.9,
     per_delivery_fee NUMERIC(10,2) DEFAULT 35,
     total_deliveries INT DEFAULT 0,
@@ -222,32 +220,41 @@ CREATE TABLE IF NOT EXISTS public.riders (
 );
 
 -- =========================================================================
--- 3. SELF-HEALING COLUMN MIGRATIONS (Fixes missing `status`, `location_id`, etc. on existing tables)
+-- 3. BULLETPROOF COLUMN GUARANTEES (Solves "column 'status' does not exist")
 -- =========================================================================
 
--- 3a. Restaurants Columns
-ALTER TABLE public.restaurants
-    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
-    ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
-    ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
-
--- 3b. Orders Columns (Guarantees `status`, `created_at`, `location_id`, `city_id` exist)
+-- 3a. Orders Columns
 ALTER TABLE public.orders
+    ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending',
+    ADD COLUMN IF NOT EXISTS order_code TEXT,
     ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
     ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
     ADD COLUMN IF NOT EXISTS city_name TEXT DEFAULT 'মঠবাড়িয়া',
-    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
-    ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cod',
+    ADD COLUMN IF NOT EXISTS customer_name TEXT DEFAULT 'Customer',
+    ADD COLUMN IF NOT EXISTS customer_phone TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS delivery_address TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS delivery_area TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS subtotal NUMERIC(10,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS delivery_charge NUMERIC(10,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS total_amount NUMERIC(10,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'cod',
     ADD COLUMN IF NOT EXISTS live_location_url TEXT,
+    ADD COLUMN IF NOT EXISTS customer_lat NUMERIC(10,7),
+    ADD COLUMN IF NOT EXISTS customer_lng NUMERIC(10,7),
+    ADD COLUMN IF NOT EXISTS restaurant_lat NUMERIC(10,7),
+    ADD COLUMN IF NOT EXISTS restaurant_lng NUMERIC(10,7),
+    ADD COLUMN IF NOT EXISTS distance_km NUMERIC(6,2),
     ADD COLUMN IF NOT EXISTS assigned_rider_id TEXT,
     ADD COLUMN IF NOT EXISTS assigned_rider_name TEXT,
     ADD COLUMN IF NOT EXISTS assigned_rider_phone TEXT,
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
--- 3c. Riders Columns (Guarantees `status`, `location_id`, `city_id`, etc. exist if `riders` table was created earlier)
+UPDATE public.orders SET status = 'pending' WHERE status IS NULL OR status = '';
+
+-- 3b. Riders Columns
 ALTER TABLE public.riders
+    ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'online',
     ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
     ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
     ADD COLUMN IF NOT EXISTS name_bn TEXT DEFAULT '',
@@ -256,7 +263,6 @@ ALTER TABLE public.riders
     ADD COLUMN IF NOT EXISTS nid_number TEXT,
     ADD COLUMN IF NOT EXISTS image_url TEXT,
     ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT TRUE,
-    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'online',
     ADD COLUMN IF NOT EXISTS rating NUMERIC(3,1) DEFAULT 4.9,
     ADD COLUMN IF NOT EXISTS per_delivery_fee NUMERIC(10,2) DEFAULT 35,
     ADD COLUMN IF NOT EXISTS total_deliveries INT DEFAULT 0,
@@ -266,8 +272,30 @@ ALTER TABLE public.riders
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW(),
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
+UPDATE public.riders SET status = 'online' WHERE status IS NULL OR status = '';
+
+-- 3c. Restaurants Columns (Adds Partner Portal + GPS Coordinates)
+ALTER TABLE public.restaurants
+    ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active',
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS approval_status TEXT DEFAULT 'approved',
+    ADD COLUMN IF NOT EXISTS owner_name TEXT,
+    ADD COLUMN IF NOT EXISTS account_phone TEXT,
+    ADD COLUMN IF NOT EXISTS account_password TEXT,
+    ADD COLUMN IF NOT EXISTS latitude NUMERIC(10,7) DEFAULT 22.2876,
+    ADD COLUMN IF NOT EXISTS longitude NUMERIC(10,7) DEFAULT 89.9610,
+    ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS city_id TEXT DEFAULT 'city-mathbaria',
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+
+UPDATE public.restaurants SET approval_status = 'approved' WHERE approval_status IS NULL OR approval_status = '';
+UPDATE public.restaurants SET is_active = TRUE WHERE is_active IS NULL;
+UPDATE public.restaurants SET latitude = 22.2876 WHERE latitude IS NULL;
+UPDATE public.restaurants SET longitude = 89.9610 WHERE longitude IS NULL;
+
 -- 3d. Foods, Delivery Areas & Profiles Columns
 ALTER TABLE public.foods
+    ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'available',
     ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria',
     ADD COLUMN IF NOT EXISTS is_available BOOLEAN DEFAULT TRUE,
     ADD COLUMN IF NOT EXISTS is_popular BOOLEAN DEFAULT FALSE,
@@ -288,7 +316,7 @@ ALTER TABLE public.profiles
     ADD COLUMN IF NOT EXISTS location_id TEXT DEFAULT 'city-mathbaria';
 
 -- =========================================================================
--- 4. BACKFILL EXISTING ROWS & KEEP `location_id` <-> `city_id` AUTOMATICALLY SYNCED
+-- 4. BACKFILL EXISTING ROWS & KEEP `location_id` <-> `city_id` SYNCED
 -- =========================================================================
 UPDATE public.restaurants
 SET location_id = COALESCE(NULLIF(location_id, ''), NULLIF(city_id, ''), 'city-mathbaria'),
@@ -340,6 +368,9 @@ CREATE TRIGGER trg_sync_riders_location
 CREATE INDEX IF NOT EXISTS idx_restaurants_location_active
     ON public.restaurants(location_id, is_active);
 
+CREATE INDEX IF NOT EXISTS idx_restaurants_approval
+    ON public.restaurants(approval_status);
+
 CREATE INDEX IF NOT EXISTS idx_orders_location_status_created
     ON public.orders(location_id, status, created_at DESC);
 
@@ -384,29 +415,31 @@ CREATE POLICY "Allow backend manage riders"
     ON public.riders FOR ALL USING (true) WITH CHECK (true);
 
 -- =========================================================================
--- 7. REALTIME PUBLICATION FOR MULTI-LOCATION TABLES
+-- 7. REALTIME PUBLICATION FOR MULTI-LOCATION TABLES (IDEMPOTENT & SAFE)
 -- =========================================================================
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'locations'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.locations;
-  END IF;
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'locations'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.locations;
+    END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'delivery_areas'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.delivery_areas;
-  END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'delivery_areas'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.delivery_areas;
+    END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'riders'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.riders;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'riders'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.riders;
+    END IF;
   END IF;
 END $$;
 
