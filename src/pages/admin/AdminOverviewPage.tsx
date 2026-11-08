@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { AdminVisualTrendsPanel } from '../../components/admin/AdminVisualTrendsPanel';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store, subscribeToStore } from '../../services/store';
 import { verifyNoExposedSupabaseKeys } from '../../services/supabase';
@@ -261,6 +262,9 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
           );
         })}
       </div>
+
+      {/* Visual Trends & Peak Hours Analytics Panel (Using Recharts) */}
+      <AdminVisualTrendsPanel orders={orders} />
 
       {/* Recent Orders Control Table (With Direct Rider Assign & Status Control) */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">

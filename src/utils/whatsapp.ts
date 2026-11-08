@@ -1,3 +1,8 @@
+import {
+  extractOrderCoordinates,
+  formatGoogleMapsCoords,
+  getGoogleMapsSearchUrl,
+} from '../services/geo';
 import { Order, OrderStatus, SiteSettings } from '../types';
 
 export function formatPhoneForWhatsApp(phone: string): string {
@@ -32,6 +37,13 @@ export function buildCustomerOrderWhatsAppMessage(
     .join('\n');
 
   const statusText = STATUS_LABEL_BN[order.status] || order.status;
+  const coords = extractOrderCoordinates(order);
+  const coordStr = coords ? formatGoogleMapsCoords(coords.latitude, coords.longitude) : '';
+  const mapUrl = getGoogleMapsSearchUrl(
+    coords?.latitude,
+    coords?.longitude,
+    order.live_location_url
+  );
 
   if (mode === 'status_update') {
     const riderLine = order.assigned_rider_name
@@ -50,7 +62,8 @@ export function buildCustomerOrderWhatsAppMessage(
       itemsText,
       `💰 মোট বিল (COD): *৳${order.total_amount}*`,
       `📍 ঠিকানা: ${order.delivery_area}, ${order.delivery_address}${riderLine}`,
-      order.live_location_url ? `🗺️ লাইভ লোকেশন: ${order.live_location_url}` : '',
+      coordStr ? `📌 *GPS কোঅর্ডিনেট (Google Maps):* ${coordStr}` : '',
+      mapUrl ? `🗺️ *লাইভ লোকেশন ম্যাপ:* ${mapUrl}` : '',
       ``,
       `ধন্যবাদান্তে,`,
       `*PenguFood (Family time, Food time)*`,
@@ -67,7 +80,8 @@ export function buildCustomerOrderWhatsAppMessage(
     `মোবাইল: ${order.customer_phone}`,
     `এলাকা: ${order.delivery_area}`,
     `ঠিকানা: ${order.delivery_address}`,
-    order.live_location_url ? `🗺️ লাইভ লোকেশন লিংক: ${order.live_location_url}` : '',
+    coordStr ? `📌 *Google Maps কোঅর্ডিনেট (Copy & Paste):* ${coordStr}` : '',
+    mapUrl ? `🗺️ *গুগল ম্যাপ লোকেশন লিংক:* ${mapUrl}` : '',
     order.special_instructions ? `নির্দেশনা: ${order.special_instructions}` : '',
     ``,
     `🍔 *অর্ডারকৃত খাবার:*`,
@@ -88,7 +102,7 @@ export function buildCustomerOrderWhatsAppMessage(
 /**
  * Builds the comprehensive WhatsApp message sent to a Rider when assigned to an order.
  * Includes Delivery ID / Order Code, Customer Mobile, Area, Detailed Address,
- * Live Location link (if provided), Kitchen/Restaurant names, Items list, and Cash collection amount.
+ * Google Maps Search-Optimized Coordinates (Lat, Lng), Live Location link, Kitchen/Restaurant names, Items list, and Cash collection amount.
  */
 export function buildRiderOrderAssignmentMessage(
   order: Order,
@@ -107,6 +121,14 @@ export function buildRiderOrderAssignmentMessage(
     new Set((order.items || []).map((i) => i.restaurant_name).filter(Boolean))
   ).join(', ');
 
+  const coords = extractOrderCoordinates(order);
+  const coordStr = coords ? formatGoogleMapsCoords(coords.latitude, coords.longitude) : '';
+  const mapUrl = getGoogleMapsSearchUrl(
+    coords?.latitude,
+    coords?.longitude,
+    order.live_location_url
+  );
+
   return [
     `🛵 *নতুন ডেলিভারি অ্যাসাইনমেন্ট | PenguFood*`,
     riderName ? `হ্যালো *${riderName}*, আপনাকে একটি নতুন ডেলিভারি অ্যাসাইন করা হয়েছে!` : '',
@@ -116,7 +138,8 @@ export function buildRiderOrderAssignmentMessage(
     `📞 *কাস্টমারের মোবাইল:* ${order.customer_phone}`,
     `📍 *ডেলিভারি এলাকা:* ${order.delivery_area}`,
     `🏠 *বিস্তারিত ঠিকানা:* ${order.delivery_address}`,
-    order.live_location_url ? `🗺️ *কাস্টমারের লাইভ লোকেশন:* ${order.live_location_url}` : '',
+    coordStr ? `📌 *Google Maps কোঅর্ডিনেট (Copy & Paste):* ${coordStr}` : '',
+    mapUrl ? `🗺️ *কাস্টমারের গুগল ম্যাপ লোকেশন:* ${mapUrl}` : '',
     order.special_instructions ? `📝 *বিশেষ নির্দেশনা:* ${order.special_instructions}` : '',
     kitchenNames ? `🍳 *পিকআপ রেস্তোরাঁ / কিচেন:* ${kitchenNames}` : '',
     ``,

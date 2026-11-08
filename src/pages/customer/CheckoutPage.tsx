@@ -1,7 +1,11 @@
 import confetti from 'canvas-confetti';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Lock,
   MapPin,
   Navigation,
@@ -10,7 +14,7 @@ import {
   Ticket,
   User,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -18,10 +22,11 @@ import {
   calculateDeliveryFeeFromDistance,
   calculateHaversineDistanceKm,
   Coordinates,
-  getSavedCustomerCoordinates,
+  formatGoogleMapsCoords,
+  getGoogleMapsSearchUrl,
   requestDeviceLocation,
 } from '../../services/geo';
-import { MATHBARIA_DELIVERY_AREAS, Store } from '../../services/store';
+import { Store } from '../../services/store';
 import { triggerAutoWhatsAppOrder } from '../../utils/whatsapp';
 
 interface CheckoutPageProps {
@@ -67,15 +72,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       ? currentUser.address || ''
       : ''
   );
-  const [customerCoords, setCustomerCoords] = useState<Coordinates | null>(() =>
-    getSavedCustomerCoordinates()
-  );
+  const [customerCoords, setCustomerCoords] = useState<Coordinates | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [gpsStatusText, setGpsStatusText] = useState('');
-  const [liveLocation, setLiveLocation] = useState(() => {
-    const saved = getSavedCustomerCoordinates();
-    return saved ? `https://www.google.com/maps?q=${saved.latitude},${saved.longitude}` : '';
-  });
+  const [gpsError, setGpsError] = useState(false);
+  const [copiedCoords, setCopiedCoords] = useState(false);
   const [instructions, setInstructions] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -111,27 +112,57 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     dynamicDistanceCalc !== null ? dynamicDistanceCalc.fee : deliveryFee;
   const effectiveGrandTotal = Math.max(0, subtotal + finalDeliveryCharge - discountAmount);
 
+  const formattedCoordsString = customerCoords
+    ? formatGoogleMapsCoords(customerCoords.latitude, customerCoords.longitude)
+    : '';
+  const googleMapsUrl = customerCoords
+    ? getGoogleMapsSearchUrl(customerCoords.latitude, customerCoords.longitude)
+    : '';
+
   const handleAutoDetectGPS = async () => {
     setIsLocating(true);
     setGpsStatusText('');
+    setGpsError(false);
     try {
       const res = await requestDeviceLocation();
       if (res.success && res.coords) {
         setCustomerCoords(res.coords);
-        setLiveLocation(`https://www.google.com/maps?q=${res.coords.latitude},${res.coords.longitude}`);
+        setGpsError(false);
+        setErrorMsg('');
         if (res.closestCityId) {
           const matched = activeCities.find((c) => c.id === res.closestCityId);
           if (matched) setSelectedCity(matched);
         }
         setGpsStatusText(
-          lang === 'bn' ? '✅ জিপিএস লোকেশন সনাক্ত হয়েছে!' : '✅ GPS coordinates captured!'
+          lang === 'bn'
+            ? '✅ আপনার লাইভ GPS লোকেশন সফলভাবে যুক্ত হয়েছে!'
+            : '✅ Live GPS coordinates verified!'
         );
       } else {
-        setGpsStatusText(res.error || 'জিপিএস সক্রিয় করুন');
+        setGpsError(true);
+        setGpsStatusText(
+          res.error ||
+            (lang === 'bn'
+              ? 'অনুগ্রহ করে ফোনের Location (GPS) অন করে Allow দিন।'
+              : 'Please turn on device Location (GPS) and Allow permission.')
+        );
       }
     } finally {
       setIsLocating(false);
     }
+  };
+
+  // Auto-request live GPS location when checkout opens
+  useEffect(() => {
+    handleAutoDetectGPS();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleCopyCoords = () => {
+    if (!formattedCoordsString) return;
+    navigator.clipboard?.writeText(formattedCoordsString);
+    setCopiedCoords(true);
+    setTimeout(() => setCopiedCoords(false), 2000);
   };
 
   if (items.length === 0) {
@@ -139,7 +170,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     return null;
   }
 
-  const handleSubmitOrder = (e: React.FormEvent) => {
+  const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -168,6 +199,31 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       return;
     }
 
+    // MANDATORY GPS LOCATION CHECK
+    let activeCoords = customerCoords;
+    if (
+      !activeCoords ||
+      typeof activeCoords.latitude !== 'number' ||
+      typeof activeCoords.longitude !== 'number'
+    ) {
+      setIsLocating(true);
+      const gpsRes = await requestDeviceLocation();
+      setIsLocating(false);
+      if (gpsRes.success && gpsRes.coords) {
+        activeCoords = gpsRes.coords;
+        setCustomerCoords(gpsRes.coords);
+        setGpsError(false);
+      } else {
+        setGpsError(true);
+        setErrorMsg(
+          lang === 'bn'
+            ? '⚠️ অর্ডার করার জন্য আপনার ফোনের Location (GPS) অন করা বাধ্যতামূলক! অনুগ্রহ করে ফোনের লোকেশন অন করে "📍 লোকেশন অন করুন" বাটনে ক্লিক করে Allow দিন।'
+            : '⚠️ Turning on GPS Location is mandatory to place an order! Please enable Location and allow browser access.'
+        );
+        return;
+      }
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -194,6 +250,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
 
       const cityNameLabel = lang === 'bn' ? selectedCity.name_bn : selectedCity.name;
       const areaNameLabel = lang === 'bn' ? selectedArea.name_bn : selectedArea.name;
+      const exactLat = Number(activeCoords.latitude.toFixed(6));
+      const exactLng = Number(activeCoords.longitude.toFixed(6));
+      const mapsSearchUrl = getGoogleMapsSearchUrl(exactLat, exactLng);
 
       const newOrder = Store.createOrder({
         city_id: selectedCity.id,
@@ -203,13 +262,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         customer_phone: cleanPhone,
         delivery_address: address.trim(),
         delivery_area: `${cityNameLabel} - ${areaNameLabel}`,
-        live_location_url:
-          liveLocation.trim() ||
-          (customerCoords
-            ? `https://www.google.com/maps?q=${customerCoords.latitude},${customerCoords.longitude}`
-            : undefined),
-        customer_lat: customerCoords?.latitude,
-        customer_lng: customerCoords?.longitude,
+        live_location_url: mapsSearchUrl,
+        customer_lat: exactLat,
+        customer_lng: exactLng,
         restaurant_lat: orderedRestaurant?.latitude,
         restaurant_lng: orderedRestaurant?.longitude,
         distance_km: distanceKm || undefined,
@@ -379,18 +434,59 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               </div>
             </div>
 
-            {/* Foodbaria-style Live GPS Distance Calculation Box */}
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-50/90 to-amber-50/90 border border-orange-200/90 space-y-3">
+            {/* Mandatory Live GPS Location & Distance Box */}
+            <div
+              className={`p-4 rounded-2xl border-2 space-y-3 transition-all ${
+                customerCoords
+                  ? 'bg-gradient-to-r from-emerald-50/90 to-teal-50/90 border-emerald-300'
+                  : gpsError
+                  ? 'bg-red-50/90 border-red-300'
+                  : 'bg-gradient-to-r from-orange-50/90 to-amber-50/90 border-orange-300'
+              }`}
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
-                    <Navigation className="w-4 h-4" />
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      customerCoords
+                        ? 'bg-emerald-600 text-white'
+                        : gpsError
+                        ? 'bg-red-600 text-white'
+                        : 'bg-orange-100 text-[#FF6B1A]'
+                    }`}
+                  >
+                    {customerCoords ? (
+                      <CheckCircle2 className="w-5 h-5" />
+                    ) : gpsError ? (
+                      <AlertTriangle className="w-5 h-5" />
+                    ) : (
+                      <Navigation className="w-4 h-4" />
+                    )}
                   </div>
                   <div>
-                    <span className="text-xs font-black text-slate-900 block">
-                      {lang === 'bn' ? 'ম্যাপ ও জিপিএস দূরত্ব (KM)' : 'Map & GPS Distance (KM)'}
-                    </span>
-                    <span className="text-[11px] text-slate-600 block">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-black text-slate-900">
+                        {lang === 'bn'
+                          ? '📍 আপনার লাইভ লোকেশন (GPS)'
+                          : '📍 Your Live GPS Location'}
+                      </span>
+                      <span
+                        className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
+                          customerCoords
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-red-600 text-white animate-pulse'
+                        }`}
+                      >
+                        {customerCoords
+                          ? lang === 'bn'
+                            ? '✓ অন করা আছে'
+                            : '✓ Verified'
+                          : lang === 'bn'
+                          ? '* বাধ্যতামূলক (Mandatory)'
+                          : '* Mandatory'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-600 block mt-0.5">
                       {orderedRestaurant
                         ? lang === 'bn'
                           ? `রেস্তোরাঁ: ${orderedRestaurant.name_bn || orderedRestaurant.name}`
@@ -404,25 +500,94 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   type="button"
                   onClick={handleAutoDetectGPS}
                   disabled={isLocating}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 self-start sm:self-auto transition-all ${
+                    customerCoords
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white ring-2 ring-[#FF6B1A]/30'
+                  }`}
                 >
                   <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
                   <span>
                     {isLocating
                       ? lang === 'bn'
-                        ? 'শনাক্ত হচ্ছে...'
+                        ? 'লোকেশন নেওয়া হচ্ছে...'
                         : 'Locating...'
+                      : customerCoords
+                      ? lang === 'bn'
+                        ? '🔄 লোকেশন আপডেট করুন'
+                        : '🔄 Refresh GPS'
                       : lang === 'bn'
-                      ? '📍 বর্তমান GPS লোকেশন নিন'
-                      : '📍 Detect Live GPS'}
+                      ? '📍 লোকেশন অন করুন (Allow GPS)'
+                      : '📍 Turn On GPS Location'}
                   </span>
                 </button>
               </div>
 
               {gpsStatusText && (
-                <p className="text-xs font-bold text-emerald-700 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
+                <p
+                  className={`text-xs font-bold p-2.5 rounded-xl border ${
+                    customerCoords
+                      ? 'text-emerald-800 bg-emerald-100/70 border-emerald-200'
+                      : 'text-red-800 bg-red-100/80 border-red-200'
+                  }`}
+                >
                   {gpsStatusText}
                 </p>
+              )}
+
+              {/* Google Maps Search-Optimized Coordinates (Latitude, Longitude) */}
+              {customerCoords && formattedCoordsString ? (
+                <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        Google Maps Search Coordinates (Lat, Lng)
+                      </span>
+                      <span className="font-mono text-xs sm:text-sm font-black text-slate-900 select-all">
+                        {formattedCoordsString}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyCoords}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                          copiedCoords
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                        }`}
+                        title="কপি করে Google Maps-এ পেস্ট করুন"
+                      >
+                        {copiedCoords ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>কপি হয়েছে</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>কপি</span>
+                          </>
+                        )}
+                      </button>
+                      <a
+                        href={googleMapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>ম্যাপ</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 bg-white/90 rounded-xl border border-orange-200 text-[11px] text-slate-700 leading-relaxed">
+                  {lang === 'bn'
+                    ? '🔔 ডেলিভারি রাইডার যেনো সরাসরি আপনার সঠিক ঠিকানায় পৌঁছাতে পারে, তাই অর্ডার কনফার্ম করার আগে ফোনের Location (GPS) অন করে উপরে "📍 লোকেশন অন করুন" বাটনে ক্লিক করে Allow দিন।'
+                    : '🔔 Please turn on your device Location (GPS) and click "Turn On GPS Location" above so our rider can track and deliver to your exact spot.'}
+                </div>
               )}
 
               {/* Distance in KM Badge */}
@@ -435,7 +600,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 </div>
                 <div className="text-right">
                   <span className="text-sm font-black text-[#FF6B1A]">
-                    {distanceKm !== null ? `${distanceKm} কিমি (KM)` : '১.৫ কিমি (ডিফল্ট)'}
+                    {distanceKm !== null ? `${distanceKm} কিমি (KM)` : 'লোকেশন অন করুন'}
                   </span>
                   {dynamicDistanceCalc && (
                     <span className="block text-[10px] text-slate-500 font-semibold">
@@ -459,34 +624,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 placeholder={t('checkout.address_placeholder')}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
               />
-            </div>
-
-            {/* Optional Live Location URL */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                <span>
-                  {lang === 'bn' ? '🗺️ লাইভ লোকেশন লিংক (ঐচ্ছিক)' : '🗺️ Live Location Link (Optional)'}
-                </span>
-                <span className="text-[10px] text-slate-400 font-normal">
-                  {lang === 'bn' ? 'WhatsApp বা Google Maps' : 'WhatsApp or Google Maps'}
-                </span>
-              </label>
-              <input
-                type="url"
-                value={liveLocation}
-                onChange={(e) => setLiveLocation(e.target.value)}
-                placeholder={
-                  lang === 'bn'
-                    ? 'যেমন: Google Maps বা WhatsApp Live Location লিংক পেস্ট করুন'
-                    : 'Paste Google Maps or WhatsApp Live Location link'
-                }
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-              />
-              <p className="text-[10px] text-slate-400 mt-0.5">
-                {lang === 'bn'
-                  ? 'লোকেশন দিলে রাইডার সরাসরি আপনার বাড়িতে সহজেই পৌঁছাতে পারবে।'
-                  : 'Allows riders to reach your exact doorstep without needing to call.'}
-              </p>
             </div>
 
             {/* Special Instructions */}

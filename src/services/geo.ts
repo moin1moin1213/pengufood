@@ -224,9 +224,81 @@ export function requestDeviceLocation(): Promise<{
       },
       {
         enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 60000,
+        timeout: 15000,
+        maximumAge: 0,
       }
     );
   });
 }
+
+/**
+ * Formats latitude and longitude into the exact Google Maps Search-optimized
+ * Decimal Degrees (DD) string: "22.287612, 89.961045"
+ * Pasting this string directly into Google Maps search bar immediately pins the location.
+ */
+export function formatGoogleMapsCoords(lat?: number | null, lng?: number | null): string {
+  if (
+    typeof lat !== 'number' ||
+    typeof lng !== 'number' ||
+    isNaN(lat) ||
+    isNaN(lng)
+  ) {
+    return '';
+  }
+  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+}
+
+/**
+ * Builds a universal Google Maps Search URL optimized for both mobile app & web browser.
+ */
+export function getGoogleMapsSearchUrl(
+  lat?: number | null,
+  lng?: number | null,
+  fallbackUrl?: string
+): string {
+  if (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    !isNaN(lat) &&
+    !isNaN(lng)
+  ) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  }
+  return fallbackUrl || '';
+}
+
+/**
+ * Extracts { latitude, longitude } from an order's customer_lat/customer_lng
+ * or parses them from live_location_url if present.
+ */
+export function extractOrderCoordinates(order: {
+  customer_lat?: number | null;
+  customer_lng?: number | null;
+  live_location_url?: string | null;
+}): { latitude: number; longitude: number } | null {
+  if (
+    typeof order.customer_lat === 'number' &&
+    typeof order.customer_lng === 'number' &&
+    !isNaN(order.customer_lat) &&
+    !isNaN(order.customer_lng)
+  ) {
+    return {
+      latitude: order.customer_lat,
+      longitude: order.customer_lng,
+    };
+  }
+
+  if (order.live_location_url) {
+    const match = order.live_location_url.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (!isNaN(lat) && !isNaN(lng)) {
+        return { latitude: lat, longitude: lng };
+      }
+    }
+  }
+
+  return null;
+}
+

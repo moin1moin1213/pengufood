@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Copy,
   CreditCard,
   DollarSign,
   Download,
@@ -51,7 +52,12 @@ import {
   RestaurantSliderCard,
 } from '../../components/customer/RestaurantSliderCard';
 import { useLanguage } from '../../context/LanguageContext';
-import { requestDeviceLocation } from '../../services/geo';
+import {
+  extractOrderCoordinates,
+  formatGoogleMapsCoords,
+  getGoogleMapsSearchUrl,
+  requestDeviceLocation,
+} from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import {
   Category,
@@ -1529,17 +1535,44 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                             {order.delivery_area} — {order.delivery_address}
                           </span>
                         </p>
-                        {order.live_location_url && (
-                          <a
-                            href={order.live_location_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline pt-0.5"
-                          >
-                            <Navigation className="w-3 h-3" />
-                            <span>গ্রাহকের লাইভ লোকেশন ম্যাপে দেখুন</span>
-                          </a>
-                        )}
+                        {(() => {
+                          const coords = extractOrderCoordinates(order);
+                          const coordStr = coords
+                            ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
+                            : '';
+                          const mapUrl = getGoogleMapsSearchUrl(
+                            coords?.latitude,
+                            coords?.longitude,
+                            order.live_location_url
+                          );
+                          if (!coordStr && !mapUrl) return null;
+                          return (
+                            <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
+                              {coordStr && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigator.clipboard?.writeText(coordStr)}
+                                  className="px-2 py-1 rounded-lg bg-white hover:bg-orange-50 border border-slate-200 hover:border-orange-300 text-[11px] font-mono font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
+                                  title="কপি করে সরাসরি Google Maps-এ পেস্ট করুন"
+                                >
+                                  <Copy className="w-3 h-3 text-[#FF6B1A]" />
+                                  <span>{coordStr}</span>
+                                </button>
+                              )}
+                              {mapUrl && (
+                                <a
+                                  href={mapUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                                >
+                                  <Navigation className="w-3 h-3" />
+                                  <span>ম্যাপে ট্র্যাক করুন</span>
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Itemized Food List */}

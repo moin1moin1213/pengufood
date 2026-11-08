@@ -1,10 +1,14 @@
 import {
   Bell,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  ExternalLink,
   Eye,
   MapPin,
   MessageCircle,
+  Navigation,
   Package,
   RefreshCw,
   Search,
@@ -16,6 +20,11 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  extractOrderCoordinates,
+  formatGoogleMapsCoords,
+  getGoogleMapsSearchUrl,
+} from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import { getSupabaseClient, isSupabaseConnected } from '../../services/supabase';
 import { Order, OrderStatus } from '../../types';
@@ -63,6 +72,16 @@ export const AdminOrdersPage: React.FC = () => {
   const [autoWaEnabled, setAutoWaEnabled] = useState<boolean>(
     () => Store.getSiteSettings().auto_whatsapp_admin_status ?? true
   );
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+
+  const handleCopyOrderCoords = (orderId: string, coordsText: string) => {
+    if (!coordsText) return;
+    navigator.clipboard?.writeText(coordsText);
+    setCopiedOrderId(orderId);
+    setTimeout(() => {
+      setCopiedOrderId((prev) => (prev === orderId ? null : prev));
+    }, 2000);
+  };
 
   const toggleAutoWa = () => {
     const next = !autoWaEnabled;
@@ -661,9 +680,61 @@ export const AdminOrdersPage: React.FC = () => {
                         <div className="font-mono text-slate-500 text-[11px]">
                           {order.customer_phone}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate max-w-36">
+                        <div className="text-[10px] text-slate-400 truncate max-w-44">
                           📍 {order.delivery_area}
                         </div>
+                        {(() => {
+                          const coords = extractOrderCoordinates(order);
+                          const coordStr = coords
+                            ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
+                            : '';
+                          const mapUrl = getGoogleMapsSearchUrl(
+                            coords?.latitude,
+                            coords?.longitude,
+                            order.live_location_url
+                          );
+                          if (!coordStr && !mapUrl) return null;
+                          return (
+                            <div className="mt-1 flex items-center gap-1 flex-wrap">
+                              {coordStr && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyOrderCoords(order.id, coordStr)}
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                                    copiedOrderId === order.id
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-slate-100 hover:bg-orange-50 text-slate-800 border-slate-200 hover:border-orange-300'
+                                  }`}
+                                  title="কপি করে সরাসরি Google Maps-এ পেস্ট করুন"
+                                >
+                                  {copiedOrderId === order.id ? (
+                                    <>
+                                      <Check className="w-2.5 h-2.5" />
+                                      <span>কপি হয়েছে</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-2.5 h-2.5 text-[#FF6B1A]" />
+                                      <span>{coordStr}</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              {mapUrl && (
+                                <a
+                                  href={mapUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[10px] font-bold flex items-center gap-0.5 transition-colors"
+                                  title="Google Maps-এ খুলুন"
+                                >
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                  <span>ম্যাপ</span>
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-3.5 px-4 max-w-48">
                         <div className="font-bold text-[#FF6B1A] text-[11px] truncate">
@@ -882,32 +953,88 @@ export const AdminOrdersPage: React.FC = () => {
               </div>
             )}
 
-            {/* Customer Live Location Link (if provided) */}
-            {selectedOrder.live_location_url && (
-              <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="font-bold flex items-center gap-1 text-blue-800">
-                    <span>🗺️ কাস্টমারের লাইভ লোকেশন লিংক:</span>
-                  </span>
-                  <a
-                    href={selectedOrder.live_location_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-600 font-semibold hover:underline truncate block mt-0.5"
-                  >
-                    {selectedOrder.live_location_url}
-                  </a>
+            {/* Google Maps Search-Optimized Coordinates (Copy & Paste directly into Google Maps) */}
+            {(() => {
+              const coords = extractOrderCoordinates(selectedOrder);
+              const coordStr = coords
+                ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
+                : '';
+              const mapUrl = getGoogleMapsSearchUrl(
+                coords?.latitude,
+                coords?.longitude,
+                selectedOrder.live_location_url
+              );
+              if (!coordStr && !mapUrl) return null;
+              return (
+                <div className="p-3.5 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
+                      <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                      <span>📍 কাস্টমারের Google Maps কোঅর্ডিনেট (Lat, Lng):</span>
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                      Google Maps Search Ready
+                    </span>
+                  </div>
+
+                  {coordStr && (
+                    <div className="p-2.5 bg-white rounded-lg border border-blue-200 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold block">
+                          কপি করে Google Maps সার্চ বারে পেস্ট করুন:
+                        </span>
+                        <span className="font-mono text-sm font-black text-slate-900 select-all">
+                          {coordStr}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOrderCoords(selectedOrder.id, coordStr)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                          copiedOrderId === selectedOrder.id
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-900 hover:bg-[#FF6B1A] text-white'
+                        }`}
+                      >
+                        {copiedOrderId === selectedOrder.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>কপি হয়েছে!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>কপি করুন</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {mapUrl && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <a
+                        href={mapUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-blue-700 font-semibold hover:underline truncate"
+                      >
+                        {mapUrl}
+                      </a>
+                      <a
+                        href={mapUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shrink-0 text-xs flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Google Maps-এ ট্র্যাক করুন</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
-                <a
-                  href={selectedOrder.live_location_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shrink-0 text-[11px]"
-                >
-                  ওপেন ম্যাপ
-                </a>
-              </div>
-            )}
+              );
+            })()}
 
             {selectedOrder.special_instructions && (
               <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-700">

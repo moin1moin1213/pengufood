@@ -2,9 +2,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bike,
+  Check,
   CheckCircle2,
   Clock,
   CookingPot,
+  Copy,
   Home,
   MapPin,
   MessageCircle,
@@ -18,6 +20,11 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  extractOrderCoordinates,
+  formatGoogleMapsCoords,
+  getGoogleMapsSearchUrl,
+} from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import { Order, OrderStatus } from '../../types';
 
@@ -460,17 +467,51 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   <span>রেস্তোরাঁ থেকে দূরত্ব: {order.distance_km} কিমি (KM)</span>
                 </p>
               )}
-              {order.live_location_url && (
-                <a
-                  href={order.live_location_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline pt-0.5"
-                >
-                  <MapPin className="w-3 h-3" />
-                  <span>গুগল ম্যাপে লাইভ লোকেশন দেখুন</span>
-                </a>
-              )}
+              {(() => {
+                const coords = extractOrderCoordinates(order);
+                const coordStr = coords
+                  ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
+                  : '';
+                const mapUrl = getGoogleMapsSearchUrl(
+                  coords?.latitude,
+                  coords?.longitude,
+                  order.live_location_url
+                );
+                if (!coordStr && !mapUrl) return null;
+                return (
+                  <div className="pt-1 space-y-1.5">
+                    {coordStr && (
+                      <div className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg">
+                        <span className="font-mono text-[11px] font-bold text-slate-900 select-all">
+                          {coordStr}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigator.clipboard?.writeText(coordStr)}
+                          className="text-[#FF6B1A] hover:text-[#E85B0D] text-[10px] font-extrabold flex items-center gap-0.5 cursor-pointer"
+                          title="কপি করে Google Maps-এ পেস্ট করুন"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>কপি</span>
+                        </button>
+                      </div>
+                    )}
+                    {mapUrl && (
+                      <div>
+                        <a
+                          href={mapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          <span>গুগল ম্যাপে লাইভ লোকেশন ট্র্যাক করুন</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               {order.special_instructions && (
                 <p className="text-[11px] text-orange-800 italic pt-1">
                   &ldquo;{order.special_instructions}&rdquo;

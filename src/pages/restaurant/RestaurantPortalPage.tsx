@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Copy,
   DollarSign,
   Edit2,
   ExternalLink,
@@ -28,7 +29,12 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { MultiDirectImageUpload } from '../../components/admin/DirectImageUpload';
 import { useLanguage } from '../../context/LanguageContext';
-import { requestDeviceLocation } from '../../services/geo';
+import {
+  extractOrderCoordinates,
+  formatGoogleMapsCoords,
+  getGoogleMapsSearchUrl,
+  requestDeviceLocation,
+} from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import { Category, Food, Order, OrderStatus, Restaurant } from '../../types';
 import { RESTAURANT_SESSION_KEY } from './RestaurantAuthPage';
@@ -644,17 +650,44 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                           </div>
                         ) : null}
 
-                        {order.live_location_url && (
-                          <a
-                            href={order.live_location_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline pt-1"
-                          >
-                            <MapPin className="w-3.5 h-3.5" />
-                            <span>গুগল ম্যাপে গ্রাহকের লাইভ অবস্থান দেখুন</span>
-                          </a>
-                        )}
+                        {(() => {
+                          const coords = extractOrderCoordinates(order);
+                          const coordStr = coords
+                            ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
+                            : '';
+                          const mapUrl = getGoogleMapsSearchUrl(
+                            coords?.latitude,
+                            coords?.longitude,
+                            order.live_location_url
+                          );
+                          if (!coordStr && !mapUrl) return null;
+                          return (
+                            <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
+                              {coordStr && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigator.clipboard?.writeText(coordStr)}
+                                  className="px-2 py-1 rounded-lg bg-white hover:bg-orange-50 border border-slate-200 hover:border-orange-300 text-[11px] font-mono font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
+                                  title="কপি করে সরাসরি Google Maps-এ পেস্ট করুন"
+                                >
+                                  <Copy className="w-3 h-3 text-[#FF6B1A]" />
+                                  <span>{coordStr}</span>
+                                </button>
+                              )}
+                              {mapUrl && (
+                                <a
+                                  href={mapUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                                >
+                                  <MapPin className="w-3.5 h-3.5" />
+                                  <span>গুগল ম্যাপে দেখুন</span>
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Dishes in this order */}

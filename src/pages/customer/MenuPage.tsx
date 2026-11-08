@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Check,
   Flame,
   Grid,
   Heart,
@@ -58,6 +59,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
   const [showPopularOnly, setShowPopularOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'popular' | 'price-asc' | 'price-desc'>('popular');
   const [displayMode, setDisplayMode] = useState<'grid' | 'grouped'>('grid');
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [, setTick] = useState(0);
 
@@ -205,12 +207,33 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     return groups;
   }, [categories, filteredFoods]);
 
+  const activeSecondaryFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedRestaurantId !== 'all') count += 1;
+    if (searchedPrice !== null) count += 1;
+    if (showPopularOnly) count += 1;
+    if (showFavoritesOnly) count += 1;
+    if (sortBy !== 'popular') count += 1;
+    return count;
+  }, [selectedRestaurantId, searchedPrice, showPopularOnly, showFavoritesOnly, sortBy]);
+
   const hasActiveFilters =
     search.trim() !== '' ||
     selectedCategoryId !== 'all' ||
     selectedRestaurantId !== 'all' ||
     showFavoritesOnly ||
-    showPopularOnly;
+    showPopularOnly ||
+    sortBy !== 'popular';
+
+  const handleResetSecondaryFilters = () => {
+    setSelectedRestaurantId('all');
+    if (searchedPrice !== null) {
+      setSearch('');
+    }
+    setShowFavoritesOnly(false);
+    setShowPopularOnly(false);
+    setSortBy('popular');
+  };
 
   const handleClearAllFilters = () => {
     setSearch('');
@@ -218,6 +241,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     setSelectedRestaurantId('all');
     setShowFavoritesOnly(false);
     setShowPopularOnly(false);
+    setSortBy('popular');
   };
 
   const hotlineNumber =
@@ -228,219 +252,102 @@ export const MenuPage: React.FC<MenuPageProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-14 pt-4 sm:pt-6">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-5">
-        {/* Top Header Card */}
-        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-          {/* Title & Back Row */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              {navigate && (
+    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-14 pt-3 sm:pt-5">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-3 sm:space-y-4">
+        {/* Unified Clean Header & Search */}
+        <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-3">
+          {/* Top Row: Back button, Search input, and Filter button */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {navigate && (
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-orange-50 border border-slate-200/90 hover:border-[#FF6B1A] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
+                aria-label={lang === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
+
+            {/* Search Input Box */}
+            <div className="relative flex-1 flex items-center bg-slate-50 rounded-xl border border-slate-200/90 focus-within:bg-white focus-within:border-[#FF6B1A] focus-within:ring-2 focus-within:ring-[#FF6B1A]/15 transition-all">
+              <Search className="absolute left-3.5 w-4 h-4 text-[#FF6B1A] pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setSearch('');
+                }}
+                placeholder={
+                  lang === 'bn'
+                    ? 'খাবারের নাম বা রেস্তোরাঁ খুঁজুন...'
+                    : 'Search dishes or restaurants...'
+                }
+                className="w-full pl-10 pr-10 py-2.5 bg-transparent rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden font-medium"
+              />
+              {search && (
                 <button
                   type="button"
-                  onClick={() => navigate('/')}
-                  className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-orange-50 border border-slate-200/90 hover:border-[#FF6B1A] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
-                  aria-label={lang === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+                  onClick={() => {
+                    setSearch('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="absolute right-3 p-1 text-slate-400 hover:text-slate-700 rounded-lg transition-colors cursor-pointer"
+                  aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-extrabold text-[#FF6B1A] uppercase tracking-wider">
-                    {lang === 'bn' ? 'মঠবাড়িয়া ফুড মেন্যু' : 'Mathbaria Food Menu'}
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="text-[11px] font-bold text-slate-500">
-                    {lang === 'bn'
-                      ? `${filteredFoods.length} টি খাবার পাওয়া গেছে`
-                      : `${filteredFoods.length} items available`}
-                  </span>
-                </div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124] tracking-tight truncate">
-                  {selectedCategory
-                    ? lang === 'bn'
-                      ? selectedCategory.name_bn
-                      : selectedCategory.name
-                    : selectedRestaurant
-                    ? lang === 'bn'
-                      ? selectedRestaurant.name_bn
-                      : selectedRestaurant.name
-                    : t('menu.title')}
-                </h1>
-              </div>
             </div>
 
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={handleClearAllFilters}
-                className="shrink-0 px-3 py-2 rounded-xl border border-orange-200 bg-orange-50/70 hover:bg-orange-100 text-[#FF6B1A] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{t('menu.reset_all')}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Search Input Box (Name, Restaurant, or Price Budget e.g. 200) */}
-          <div className="relative flex items-center bg-slate-50 rounded-xl border border-slate-200/90 focus-within:bg-white focus-within:border-[#FF6B1A] focus-within:ring-2 focus-within:ring-[#FF6B1A]/15 transition-all">
-            <Search className="absolute left-3.5 w-4 h-4 sm:w-5 sm:h-5 text-[#FF6B1A] pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setSearch('');
-              }}
-              placeholder={
-                lang === 'bn'
-                  ? 'খাবারের নাম, রেস্তোরাঁ বা দাম (যেমন: ২০০) লিখে খুঁজুন...'
-                  : 'Search by dish name, restaurant, or price (e.g. 200)...'
-              }
-              className="w-full pl-10 pr-20 py-3 bg-transparent rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden font-medium"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  searchInputRef.current?.focus();
-                }}
-                className="absolute right-12 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg transition-colors cursor-pointer"
-                aria-label={lang === 'bn' ? 'সার্চ মুছুন' : 'Clear search'}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-            <div className="absolute right-2.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200/80 text-[11px] font-extrabold text-slate-700 pointer-events-none shadow-2xs">
-              {filteredFoods.length}
-            </div>
-          </div>
-
-          {/* Quick Budget Search Chips + Quick Filter Toggles */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 shrink-0 pr-1">
-              <Wallet className="w-3.5 h-3.5 text-[#FF6B1A]" />
-              <span>{lang === 'bn' ? 'বাজেট:' : 'Budget:'}</span>
-            </span>
-            {QUICK_BUDGETS.map((budget) => {
-              const isBudgetActive = searchedPrice === budget;
-              return (
-                <button
-                  key={budget}
-                  type="button"
-                  onClick={() => setSearch(isBudgetActive ? '' : String(budget))}
-                  className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                    isBudgetActive
-                      ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
-                      : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-[#FF6B1A] hover:text-[#FF6B1A]'
-                  }`}
-                >
-                  {formatPrice(budget)}
-                </button>
-              );
-            })}
-
-            <div className="h-4 w-px bg-slate-200 shrink-0 mx-1" />
-
-            {/* Popular Toggle Chip */}
+            {/* Filter Icon Button (Right side of Search Bar) */}
             <button
               type="button"
-              onClick={() => setShowPopularOnly(!showPopularOnly)}
-              className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer ${
-                showPopularOnly
-                  ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
-                  : 'bg-amber-50/70 text-amber-800 border-amber-200/80 hover:bg-amber-100'
+              onClick={() => setIsFilterModalOpen(true)}
+              className={`relative h-10 px-3 sm:px-3.5 rounded-xl border font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                activeSecondaryFilterCount > 0
+                  ? 'bg-orange-50 border-[#FF6B1A] text-[#FF6B1A] shadow-2xs'
+                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200/90 text-slate-700'
               }`}
+              title={lang === 'bn' ? 'ফিল্টার ও সাজান' : 'Filter & Sort'}
+              aria-label={lang === 'bn' ? 'ফিল্টার ও সাজান' : 'Filter & Sort'}
             >
-              <Flame className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'জনপ্রিয়' : 'Popular'}</span>
-            </button>
-
-            {/* Favorites Toggle Chip */}
-            <button
-              type="button"
-              onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
-              className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer ${
-                showFavoritesOnly
-                  ? 'bg-rose-500 text-white border-rose-500 shadow-2xs'
-                  : 'bg-rose-50/70 text-rose-700 border-rose-200/80 hover:bg-rose-100'
-              }`}
-            >
-              <Heart
-                className={`w-3.5 h-3.5 ${
-                  showFavoritesOnly ? 'fill-white' : 'fill-rose-500 text-rose-500'
+              <SlidersHorizontal
+                className={`w-4 h-4 ${
+                  activeSecondaryFilterCount > 0 ? 'text-[#FF6B1A]' : 'text-slate-600'
                 }`}
               />
-              <span>{t('favorites.filter_chip')}</span>
-              <span className="text-[10px] opacity-90">({favoriteCount})</span>
+              <span className="hidden sm:inline">
+                {lang === 'bn' ? 'ফিল্টার' : 'Filter'}
+              </span>
+              {activeSecondaryFilterCount > 0 && (
+                <span className="w-5 h-5 rounded-full bg-[#FF6B1A] text-white text-[11px] font-bold flex items-center justify-center font-mono">
+                  {activeSecondaryFilterCount}
+                </span>
+              )}
             </button>
           </div>
 
-          {/* Smart Price Search Banner when user searches by price */}
-          {searchedPrice !== null && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-orange-50/90 border border-orange-200/80 flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-slate-800">
-                {lang === 'bn'
-                  ? `💰 ${formatPrice(searchedPrice)} বাজেটে (${formatPrice(
-                      Math.max(0, searchedPrice - 50)
-                    )} – ${formatPrice(searchedPrice + 50)} এর মধ্যে) মোট ${
-                      filteredFoods.length
-                    } টি খাবার পাওয়া গেছে`
-                  : `💰 Showing ${filteredFoods.length} dishes around ${formatPrice(
-                      searchedPrice
-                    )} (${formatPrice(Math.max(0, searchedPrice - 50))} – ${formatPrice(
-                      searchedPrice + 50
-                    )})`}
-              </p>
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="text-xs font-bold text-[#FF6B1A] hover:underline shrink-0 cursor-pointer"
-              >
-                {lang === 'bn' ? 'মুছুন' : 'Clear'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Category Strip with Icons & Item Counts */}
-        {categories.length > 0 && (
-          <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-                <Utensils className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                <span>{lang === 'bn' ? 'ক্যাটাগরি অনুযায়ী দেখুন' : 'Filter by Category'}</span>
-              </span>
-              {navigate && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/categories')}
-                  className="text-[11px] font-bold text-[#FF6B1A] hover:underline cursor-pointer"
-                >
-                  {lang === 'bn' ? 'সকল ক্যাটাগরি পেজ >' : 'All Categories Page >'}
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* Row 2: Clean Category Pills Strip (Kept exactly as it is) */}
+          {categories.length > 0 && (
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 pt-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
                 onClick={() => setSelectedCategoryId('all')}
-                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
                   selectedCategoryId === 'all'
-                    ? 'bg-[#202124] text-white border-[#202124] shadow-2xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-[#FF6B1A]'
+                    ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-slate-300'
                 }`}
               >
                 <span>🍽️</span>
                 <span>{lang === 'bn' ? 'সব খাবার' : 'All Items'}</span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                     selectedCategoryId === 'all'
-                      ? 'bg-white/20 text-white'
+                      ? 'bg-white/25 text-white'
                       : 'bg-slate-200/80 text-slate-600'
                   }`}
                 >
@@ -457,18 +364,18 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedCategoryId(isSelected ? 'all' : c.id)}
-                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-[#FF6B1A]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-slate-300'
                     }`}
                   >
                     <span>{c.icon || '🍽️'}</span>
                     <span>{catName}</span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                         isSelected
-                          ? 'bg-white/20 text-white'
+                          ? 'bg-white/25 text-white'
                           : 'bg-slate-200/80 text-slate-600'
                       }`}
                     >
@@ -478,125 +385,148 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Restaurant Filter Bar (Only shown if there are active restaurants) */}
-        {restaurants.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <button
-              type="button"
-              onClick={() => setSelectedRestaurantId('all')}
-              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
-                selectedRestaurantId === 'all'
-                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                  : 'bg-white text-slate-700 border-slate-200/90 hover:border-[#FF6B1A]'
-              }`}
-            >
-              <StoreIcon className="w-3.5 h-3.5" />
-              <span>{lang === 'bn' ? 'সকল রেস্তোরাঁ' : 'All Restaurants'}</span>
-            </button>
+          {/* Active Secondary Filter Chips Bar */}
+          {activeSecondaryFilterCount > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100 text-xs">
+              <span className="text-[11px] font-bold text-slate-400">
+                {lang === 'bn' ? 'ফিল্টার:' : 'Active:'}
+              </span>
 
-            {restaurants.map((rest) => {
-              const isSelected = selectedRestaurantId === rest.id;
-              const restName = lang === 'bn' ? rest.name_bn : rest.name;
-              return (
-                <button
-                  key={rest.id}
-                  type="button"
-                  onClick={() => setSelectedRestaurantId(isSelected ? 'all' : rest.id)}
-                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
-                      : 'bg-white text-slate-700 border-slate-200/90 hover:border-[#FF6B1A]'
-                  }`}
-                >
-                  {rest.image_url ? (
-                    <img
-                      src={rest.image_url}
-                      alt={restName}
-                      referrerPolicy="no-referrer"
-                      className="w-4 h-4 rounded-full object-cover"
-                    />
-                  ) : (
-                    <StoreIcon className="w-3.5 h-3.5" />
-                  )}
-                  <span>{restName}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+              {selectedRestaurantId !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#FF6B1A] text-[11px] font-bold">
+                  🏪{' '}
+                  {restaurantMap.get(selectedRestaurantId)?.name_bn ||
+                    restaurantMap.get(selectedRestaurantId)?.name}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRestaurantId('all')}
+                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    aria-label="Remove restaurant filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
 
-        {/* Toolbar: Count, View Mode Toggle & Sort */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-xl border border-slate-200/90 shadow-2xs text-xs">
-          <div className="font-bold text-slate-600 flex items-center gap-1.5 flex-wrap">
+              {searchedPrice !== null && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#FF6B1A] text-[11px] font-bold">
+                  💰 {formatPrice(searchedPrice)}
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    aria-label="Remove budget filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {showPopularOnly && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold">
+                  🔥 {lang === 'bn' ? 'জনপ্রিয়' : 'Popular'}
+                  <button
+                    type="button"
+                    onClick={() => setShowPopularOnly(false)}
+                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    aria-label="Remove popular filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {showFavoritesOnly && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                  ❤️ {lang === 'bn' ? 'পছন্দের খাবার' : 'Favorites'}
+                  <button
+                    type="button"
+                    onClick={() => setShowFavoritesOnly(false)}
+                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    aria-label="Remove favorites filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {sortBy !== 'popular' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold">
+                  ⇅{' '}
+                  {sortBy === 'price-asc'
+                    ? lang === 'bn'
+                      ? 'কম দাম আগে'
+                      : 'Price: Low'
+                    : lang === 'bn'
+                    ? 'বেশি দাম আগে'
+                    : 'Price: High'}
+                  <button
+                    type="button"
+                    onClick={() => setSortBy('popular')}
+                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    aria-label="Reset sort"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={handleResetSecondaryFilters}
+                className="text-[11px] text-slate-500 hover:text-[#FF6B1A] underline ml-1 font-semibold cursor-pointer"
+              >
+                {lang === 'bn' ? 'সব মুছুন' : 'Clear all'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Sub-bar: Minimal Item Count & Grouped/Grid Toggle */}
+        <div className="flex items-center justify-between px-1 text-xs text-slate-500 font-semibold">
+          <div className="flex items-center gap-2">
             <span>
               {lang === 'bn'
-                ? `মোট ${filteredFoods.length} টি পদ দেখানো হচ্ছে`
-                : `Showing ${filteredFoods.length} dishes`}
+                ? `মোট ${filteredFoods.length} টি খাবার পাওয়া গেছে`
+                : `${filteredFoods.length} items available`}
             </span>
-            {showFavoritesOnly && (
-              <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-600 font-bold border border-rose-200/70">
-                {lang === 'bn' ? 'পছন্দের তালিকা' : 'Favorites'}
+            {hasActiveFilters && (
+              <span className="text-[10px] text-[#FF6B1A] font-bold bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
+                ফিল্টার সক্রিয়
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 ml-auto">
-            {/* View Mode Toggle when showing all categories */}
-            {selectedCategoryId === 'all' && groupedSections.length > 1 && (
-              <div className="hidden sm:flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('grid')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                    displayMode === 'grid'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Grid className="w-3 h-3" />
-                  <span>{lang === 'bn' ? 'গ্রিড' : 'Grid'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('grouped')}
-                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
-                    displayMode === 'grouped'
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>{lang === 'bn' ? 'ক্যাটাগরি ভাগ' : 'Grouped'}</span>
-                </button>
-              </div>
-            )}
-
-            {/* Sort Dropdown */}
-            <div className="flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF6B1A]" />
-              <span className="font-bold text-slate-600">
-                {lang === 'bn' ? 'সাজান:' : 'Sort:'}
-              </span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-800 font-bold focus:outline-hidden focus:border-[#FF6B1A] cursor-pointer"
+          {selectedCategoryId === 'all' && groupedSections.length > 1 && (
+            <div className="flex items-center bg-white p-0.5 rounded-lg border border-slate-200/90 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setDisplayMode('grid')}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                  displayMode === 'grid'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <option value="popular">
-                  {lang === 'bn' ? 'জনপ্রিয়তা' : 'Most Popular'}
-                </option>
-                <option value="price-asc">
-                  {lang === 'bn' ? 'কম দাম আগে' : 'Price: Low to High'}
-                </option>
-                <option value="price-desc">
-                  {lang === 'bn' ? 'বেশি দাম আগে' : 'Price: High to Low'}
-                </option>
-              </select>
+                <Grid className="w-3 h-3" />
+                <span>{lang === 'bn' ? 'গ্রিড' : 'Grid'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDisplayMode('grouped')}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                  displayMode === 'grouped'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3 h-3" />
+                <span>{lang === 'bn' ? 'ক্যাটাগরি' : 'Grouped'}</span>
+              </button>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Food Items Listing */}
@@ -765,6 +695,258 @@ export const MenuPage: React.FC<MenuPageProps> = ({
           </div>
         )}
       </div>
+
+      {/* Secondary Filter Modal / Bottom Sheet */}
+      {isFilterModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsFilterModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-100 flex flex-col max-h-[85vh] sm:max-h-[80vh] overflow-hidden animate-in slide-in-from-bottom duration-250"
+            role="dialog"
+            aria-modal="true"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center text-[#FF6B1A]">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-800">
+                    {lang === 'bn' ? 'ফিল্টার ও সাজান' : 'Filter & Sort'}
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {lang === 'bn'
+                      ? 'পছন্দসই খাবার সহজে খুঁজে নিন'
+                      : 'Customize your food search'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsFilterModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Scrollable Content */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* 1. Sort Option */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {lang === 'bn' ? 'সাজানোর ধরণ (Sort By)' : 'Sort By'}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSortBy('popular')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all text-center cursor-pointer ${
+                      sortBy === 'popular'
+                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'জনপ্রিয়তা' : 'Most Popular'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortBy('price-asc')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all text-center cursor-pointer ${
+                      sortBy === 'price-asc'
+                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'কম দাম আগে' : 'Price: Low'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortBy('price-desc')}
+                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all text-center cursor-pointer ${
+                      sortBy === 'price-desc'
+                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    {lang === 'bn' ? 'বেশি দাম আগে' : 'Price: High'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Restaurant Filter */}
+              {restaurants.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      {lang === 'bn' ? 'রেস্তোরাঁ নির্বাচন' : 'Filter by Restaurant'}
+                    </label>
+                    {selectedRestaurantId !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRestaurantId('all')}
+                        className="text-[11px] text-[#FF6B1A] font-semibold hover:underline cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'সকল রেস্তোরাঁ' : 'All Restaurants'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRestaurantId('all')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                        selectedRestaurantId === 'all'
+                          ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <StoreIcon className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'সকল রেস্তোরাঁ' : 'All Restaurants'}</span>
+                    </button>
+                    {restaurants.map((r) => {
+                      const isSelected = selectedRestaurantId === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setSelectedRestaurantId(r.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          {r.image_url ? (
+                            <img
+                              src={r.image_url}
+                              alt=""
+                              className="w-4 h-4 rounded-full object-cover"
+                            />
+                          ) : (
+                            <StoreIcon className="w-3.5 h-3.5" />
+                          )}
+                          <span>{lang === 'bn' ? r.name_bn : r.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 3. Budget Range */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {lang === 'bn' ? 'বাজেট (সর্বোচ্চ মূল্য)' : 'Budget Filter'}
+                  </label>
+                  {searchedPrice !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch('')}
+                      className="text-[11px] text-[#FF6B1A] font-semibold hover:underline cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'মুছুন' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_BUDGETS.map((b) => {
+                    const isSelected = searchedPrice === b;
+                    return (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => setSearch(isSelected ? '' : String(b))}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                          isSelected
+                            ? 'bg-orange-500 text-white border-orange-500 shadow-2xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <Wallet className="w-3 h-3" />
+                        <span>{formatPrice(b)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4. Quick Toggles (Popular & Favorites) */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {lang === 'bn' ? 'বিশেষ পছন্দ' : 'Quick Highlights'}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPopularOnly(!showPopularOnly)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      showPopularOnly
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <Flame className="w-4 h-4 text-amber-500 fill-amber-500" />
+                    <span>{lang === 'bn' ? 'জনপ্রিয় খাবার' : 'Popular Only'}</span>
+                    {showPopularOnly && <Check className="w-3.5 h-3.5 ml-auto text-white" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      showFavoritesOnly
+                        ? 'bg-rose-500 text-white border-rose-500 shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-4 h-4 ${
+                        showFavoritesOnly ? 'fill-white text-white' : 'fill-rose-500 text-rose-500'
+                      }`}
+                    />
+                    <span>{t('favorites.filter_chip')}</span>
+                    {favoriteCount > 0 && (
+                      <span className="text-[10px] font-mono">({favoriteCount})</span>
+                    )}
+                    {showFavoritesOnly && <Check className="w-3.5 h-3.5 ml-auto text-white" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Bottom Action Bar */}
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleResetSecondaryFilters}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'রিসেট' : 'Reset'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsFilterModalOpen(false)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold shadow-md shadow-[#FF6B1A]/20 transition-all text-center cursor-pointer"
+              >
+                {lang === 'bn'
+                  ? `দেখুন (${filteredFoods.length}টি খাবার)`
+                  : `Apply & View (${filteredFoods.length} items)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
