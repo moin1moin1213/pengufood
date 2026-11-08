@@ -131,6 +131,12 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
             {lang === 'bn' ? `${food.discount_percent}% ছাড়` : `${food.discount_percent}% OFF`}
           </span>
         )}
+
+        {Array.isArray(food.images) && food.images.filter(Boolean).length > 1 && !copiedShare && (
+          <span className="absolute bottom-2 right-2 text-[10px] font-bold text-white bg-black/60 backdrop-blur-xs px-1.5 py-0.5 rounded-md">
+            📷 {food.images.filter(Boolean).slice(0, 4).length}
+          </span>
+        )}
       </div>
 
       {/* Card Body */}

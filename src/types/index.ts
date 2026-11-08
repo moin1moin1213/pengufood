@@ -140,6 +140,7 @@ export interface Food {
   original_price?: number;
   discount_percent?: number;
   image_url: string;
+  images?: string[]; // Up to 4 directly uploaded food photos
   is_available: boolean;
   is_popular: boolean;
   preparation_time?: string;

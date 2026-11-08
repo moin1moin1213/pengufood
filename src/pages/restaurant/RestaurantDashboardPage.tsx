@@ -41,7 +41,10 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
-import { DirectImageUpload } from '../../components/admin/DirectImageUpload';
+import {
+  DirectImageUpload,
+  MultiDirectImageUpload,
+} from '../../components/admin/DirectImageUpload';
 import {
   CARD_THEME_PRESETS,
   getDefaultCardDesign,
@@ -99,6 +102,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   // Food Create/Edit Modal State
   const [isFoodModalOpen, setIsFoodModalOpen] = useState(false);
   const [editingFood, setEditingFood] = useState<Food | null>(null);
+  const [foodErrorMsg, setFoodErrorMsg] = useState('');
   const [foodForm, setFoodForm] = useState({
     name: '',
     name_bn: '',
@@ -108,6 +112,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     discount_percent: '0',
     category_id: '',
     image_url: '',
+    images: [] as string[],
     preparation_time: '১৫-২০ মিনিট',
     is_available: true,
     is_popular: false,
@@ -600,6 +605,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   // Open food modal for new dish
   const handleOpenNewFoodModal = () => {
     setEditingFood(null);
+    setFoodErrorMsg('');
     setFoodForm({
       name: '',
       name_bn: '',
@@ -608,8 +614,8 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       price: '',
       discount_percent: '0',
       category_id: categories[0]?.id || '',
-      image_url:
-        'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80',
+      image_url: '',
+      images: [],
       preparation_time: '১৫-২০ মিনিট',
       is_available: true,
       is_popular: false,
@@ -620,8 +626,15 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   // Open food modal for editing
   const handleOpenEditFoodModal = (food: Food) => {
     setEditingFood(food);
+    setFoodErrorMsg('');
     const basePrice =
       food.original_price && food.original_price > 0 ? food.original_price : food.price;
+    const existingImages =
+      food.images && food.images.length > 0
+        ? food.images.filter(Boolean).slice(0, 4)
+        : food.image_url
+        ? [food.image_url]
+        : [];
     setFoodForm({
       name: food.name,
       name_bn: food.name_bn,
@@ -630,7 +643,8 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       price: String(basePrice),
       discount_percent: String(food.discount_percent || 0),
       category_id: food.category_id,
-      image_url: food.image_url || '',
+      image_url: existingImages[0] || food.image_url || '',
+      images: existingImages,
       preparation_time: food.preparation_time || '১৫-২০ মিনিট',
       is_available: food.is_available,
       is_popular: Boolean(food.is_popular),
@@ -672,17 +686,33 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   const handleSaveFood = (e: React.FormEvent) => {
     e.preventDefault();
     if (!restaurant) return;
+    setFoodErrorMsg('');
 
-    if (!foodForm.name.trim() || !foodForm.price.trim()) {
-      alert('নাম এবং মূল্য সঠিকভাবে পূরণ করুন');
+    const cleanNameBn = foodForm.name_bn.trim() || foodForm.name.trim();
+    const cleanNameEn = foodForm.name.trim() || foodForm.name_bn.trim();
+
+    if (!cleanNameBn || !foodForm.price.trim()) {
+      setFoodErrorMsg('খাবারের নাম এবং মূল্য সঠিকভাবে পূরণ করুন।');
       return;
     }
 
     const basePriceNum = parseFloat(foodForm.price);
     if (isNaN(basePriceNum) || basePriceNum <= 0) {
-      alert('সঠিক মূল্য প্রদান করুন');
+      setFoodErrorMsg('সঠিক মূল্য প্রদান করুন।');
       return;
     }
+
+    const cleanImages = (foodForm.images || []).filter(Boolean).slice(0, 4);
+    if (cleanImages.length === 0 && !foodForm.image_url.trim()) {
+      setFoodErrorMsg('অনুগ্রহ করে গ্যালারি বা ডিভাইস থেকে অন্তত ১টি খাবারের ছবি যুক্ত করুন (সর্বোচ্চ ৪টি)।');
+      return;
+    }
+
+    const primaryImage =
+      cleanImages[0] ||
+      foodForm.image_url.trim() ||
+      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80';
+    const finalImagesList = cleanImages.length > 0 ? cleanImages : [primaryImage];
 
     const cleanDiscount = Math.max(
       0,
@@ -697,16 +727,15 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       id: editingFood ? editingFood.id : `real-food-${Date.now()}`,
       restaurant_id: restaurant.id,
       category_id: foodForm.category_id || categories[0]?.id || 'cat-biryani',
-      name: foodForm.name.trim(),
-      name_bn: foodForm.name_bn.trim() || foodForm.name.trim(),
-      description: foodForm.description.trim(),
+      name: cleanNameEn,
+      name_bn: cleanNameBn,
+      description: foodForm.description.trim() || foodForm.description_bn.trim(),
       description_bn: foodForm.description_bn.trim() || foodForm.description.trim(),
       price: finalPrice,
       original_price: cleanDiscount > 0 ? basePriceNum : undefined,
       discount_percent: cleanDiscount > 0 ? cleanDiscount : 0,
-      image_url:
-        foodForm.image_url.trim() ||
-        'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80',
+      image_url: primaryImage,
+      images: finalImagesList,
       is_available: foodForm.is_available,
       is_popular: foodForm.is_popular,
       preparation_time: foodForm.preparation_time.trim() || '১৫-২০ মিনিট',
@@ -718,19 +747,17 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     setIsFoodModalOpen(false);
     setActionSuccessMsg(
       editingFood
-        ? `✅ "${newFood.name_bn}" আপডেট করা হয়েছে!`
-        : `🎉 নতুন খাবার "${newFood.name_bn}" সফলভাবে যুক্ত হয়েছে!`
+        ? `✅ "${newFood.name_bn}" আপডেট করা হয়েছে (${finalImagesList.length}টি ছবি)!`
+        : `🎉 নতুন খাবার "${newFood.name_bn}" সফলভাবে যুক্ত হয়েছে (${finalImagesList.length}টি ছবি)!`
     );
     setTimeout(() => setActionSuccessMsg(''), 4000);
   };
 
   // Delete food item
   const handleDeleteFood = (id: string, nameBn: string) => {
-    if (confirm(`আপনি কি নিশ্চিতভাবে "${nameBn}" ডিলিট করতে চান?`)) {
-      Store.deleteFood(id);
-      setActionSuccessMsg(`🗑️ "${nameBn}" খাবারটি মুছে ফেলা হয়েছে।`);
-      setTimeout(() => setActionSuccessMsg(''), 3000);
-    }
+    Store.deleteFood(id);
+    setActionSuccessMsg(`🗑️ "${nameBn}" খাবারটি মুছে ফেলা হয়েছে।`);
+    setTimeout(() => setActionSuccessMsg(''), 3000);
   };
 
   // Open payout request modal
@@ -3344,16 +3371,25 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ছবির লিংক (Image URL)
-                </label>
-                <input
-                  type="url"
-                  value={foodForm.image_url}
-                  onChange={(e) => setFoodForm({ ...foodForm, image_url: e.target.value })}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+              {foodErrorMsg && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-600 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{foodErrorMsg}</span>
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80">
+                <MultiDirectImageUpload
+                  images={foodForm.images}
+                  onChange={(imgs) =>
+                    setFoodForm({
+                      ...foodForm,
+                      images: imgs,
+                      image_url: imgs[0] || '',
+                    })
+                  }
+                  maxImages={4}
+                  label="খাবারের ছবি আপলোড করুন (সরাসরি সর্বোচ্চ ৪টি ছবি) *"
                 />
               </div>
 

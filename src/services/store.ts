@@ -1083,11 +1083,40 @@ export const Store = {
       if (client) {
         const { data, error } = await client.from('foods').select('*');
         if (!error && data && data.length > 0) {
+          const normalized = data.map((raw: Food) => {
+            const rawTags = Array.isArray(raw.tags) ? raw.tags : [];
+            const imgTag = rawTags.find((t) => typeof t === 'string' && t.startsWith('__images__:'));
+            let parsedImages: string[] = [];
+            if (imgTag) {
+              try {
+                const parsed = JSON.parse(imgTag.slice('__images__:'.length));
+                if (Array.isArray(parsed)) {
+                  parsedImages = parsed.filter((u) => typeof u === 'string' && u.trim().length > 0).slice(0, 4);
+                }
+              } catch {
+                // ignore malformed tag
+              }
+            }
+            const images =
+              parsedImages.length > 0
+                ? parsedImages
+                : Array.isArray(raw.images) && raw.images.length > 0
+                ? raw.images.filter(Boolean).slice(0, 4)
+                : raw.image_url
+                ? [raw.image_url]
+                : [];
+            return {
+              ...raw,
+              image_url: images[0] || raw.image_url || '',
+              images,
+              tags: rawTags.filter((t) => typeof t === 'string' && !t.startsWith('__images__:')),
+            };
+          });
           const local = getLocalData();
-          local.foods = data;
+          local.foods = normalized;
           saveLocalData(local);
-          notifyStoreChange('FOODS_FETCHED', data);
-          return data;
+          notifyStoreChange('FOODS_FETCHED', normalized);
+          return normalized;
         }
       }
     }
@@ -1161,43 +1190,69 @@ export const Store = {
     return getLocalData().foods.find((f) => f.id === id);
   },
   saveFood(food: Food): Food {
+    const cleanImages = (
+      Array.isArray(food.images) && food.images.length > 0
+        ? food.images
+        : food.image_url
+        ? [food.image_url]
+        : []
+    )
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const cleanTags = (Array.isArray(food.tags) ? food.tags : []).filter(
+      (t) => typeof t === 'string' && !t.startsWith('__images__:')
+    );
+
+    const normalizedFood: Food = {
+      ...food,
+      image_url: cleanImages[0] || food.image_url || '',
+      images: cleanImages,
+      tags: cleanTags,
+    };
+
     const data = getLocalData();
-    const existingIndex = data.foods.findIndex((f) => f.id === food.id);
+    const existingIndex = data.foods.findIndex((f) => f.id === normalizedFood.id);
     if (existingIndex >= 0) {
-      data.foods[existingIndex] = food;
+      data.foods[existingIndex] = normalizedFood;
     } else {
-      data.foods.unshift(food);
+      data.foods.unshift(normalizedFood);
     }
     saveLocalData(data);
-    notifyStoreChange('FOOD_UPDATED', food);
+    notifyStoreChange('FOOD_UPDATED', normalizedFood);
 
     // Write through to Supabase if connected
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
       if (client) {
+        const remoteTags =
+          cleanImages.length > 0
+            ? [...cleanTags, `__images__:${JSON.stringify(cleanImages)}`]
+            : cleanTags;
         client
           .from('foods')
           .upsert({
-            id: food.id,
-            restaurant_id: food.restaurant_id,
-            category_id: food.category_id,
-            name: food.name,
-            name_bn: food.name_bn,
-            description: food.description,
-            description_bn: food.description_bn,
-            price: food.price,
-            image_url: food.image_url,
-            is_available: food.is_available,
-            is_popular: food.is_popular,
-            preparation_time: food.preparation_time,
-            tags: food.tags,
+            id: normalizedFood.id,
+            restaurant_id: normalizedFood.restaurant_id,
+            category_id: normalizedFood.category_id,
+            name: normalizedFood.name,
+            name_bn: normalizedFood.name_bn,
+            description: normalizedFood.description,
+            description_bn: normalizedFood.description_bn,
+            price: normalizedFood.price,
+            image_url: normalizedFood.image_url,
+            is_available: normalizedFood.is_available,
+            is_popular: normalizedFood.is_popular,
+            preparation_time: normalizedFood.preparation_time,
+            tags: remoteTags,
             updated_at: new Date().toISOString(),
           })
           .then();
       }
     }
 
-    return food;
+    return normalizedFood;
   },
   deleteFood(id: string): boolean {
     const data = getLocalData();
@@ -2962,8 +3017,37 @@ export const Store = {
       // 3. Foods
       const { data: remoteFoods, error: foodErr } = await client.from('foods').select('*');
       if (!foodErr && remoteFoods && remoteFoods.length > 0) {
-        data.foods = remoteFoods;
-        totalFetched += remoteFoods.length;
+        const normalizedFoods = remoteFoods.map((raw: Food) => {
+          const rawTags = Array.isArray(raw.tags) ? raw.tags : [];
+          const imgTag = rawTags.find((t) => typeof t === 'string' && t.startsWith('__images__:'));
+          let parsedImages: string[] = [];
+          if (imgTag) {
+            try {
+              const parsed = JSON.parse(imgTag.slice('__images__:'.length));
+              if (Array.isArray(parsed)) {
+                parsedImages = parsed.filter((u) => typeof u === 'string' && u.trim().length > 0).slice(0, 4);
+              }
+            } catch {
+              // ignore
+            }
+          }
+          const images =
+            parsedImages.length > 0
+              ? parsedImages
+              : Array.isArray(raw.images) && raw.images.length > 0
+              ? raw.images.filter(Boolean).slice(0, 4)
+              : raw.image_url
+              ? [raw.image_url]
+              : [];
+          return {
+            ...raw,
+            image_url: images[0] || raw.image_url || '',
+            images,
+            tags: rawTags.filter((t) => typeof t === 'string' && !t.startsWith('__images__:')),
+          };
+        });
+        data.foods = normalizedFoods;
+        totalFetched += normalizedFoods.length;
       }
 
       // 4. Delivery settings

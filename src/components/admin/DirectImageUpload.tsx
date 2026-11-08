@@ -222,3 +222,232 @@ export const DirectImageUpload: React.FC<DirectImageUploadProps> = ({
     </div>
   );
 };
+
+interface MultiDirectImageUploadProps {
+  images: string[];
+  onChange: (images: string[]) => void;
+  maxImages?: number;
+  label?: string;
+}
+
+/**
+ * Allows uploading up to `maxImages` (default: 4) photos directly from device/gallery
+ * without requiring any external URL input.
+ * - Supports selecting multiple photos at once or adding one by one up to 4.
+ * - First photo (`images[0]`) is used as the primary thumbnail (`image_url`), and users can click any photo to make it primary or remove it.
+ */
+export const MultiDirectImageUpload: React.FC<MultiDirectImageUploadProps> = ({
+  images,
+  onChange,
+  maxImages = 4,
+  label = 'খাবারের ছবি যুক্ত করুন (সর্বোচ্চ ৪টি ছবি)',
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const cleanImages = (images || []).filter(Boolean).slice(0, maxImages);
+  const remainingSlots = Math.max(0, maxImages - cleanImages.length);
+
+  const processFiles = async (fileList: FileList | File[]) => {
+    const filesArray = Array.from(fileList || []);
+    if (filesArray.length === 0) return;
+    setErrorMsg(null);
+
+    if (remainingSlots <= 0) {
+      setErrorMsg(`সর্বোচ্চ ${maxImages}টি ছবি যুক্ত করা যাবে। নতুন ছবি দিতে আগের কোনো ছবি মুছে ফেলুন।`);
+      return;
+    }
+
+    const validImageFiles = filesArray.filter((f) => f.type.startsWith('image/'));
+    if (validImageFiles.length === 0) {
+      setErrorMsg('অনুগ্রহ করে বৈধ ছবি (JPG, PNG, WEBP) সিলেক্ট করুন।');
+      return;
+    }
+
+    const filesToProcess = validImageFiles.slice(0, remainingSlots);
+    if (validImageFiles.length > remainingSlots) {
+      setErrorMsg(`সর্বোচ্চ ${maxImages}টি ছবি দেওয়া যায়। প্রথম ${remainingSlots}টি ছবি নেওয়া হয়েছে।`);
+    }
+
+    setIsUploading(true);
+    try {
+      const addedUrls: string[] = [];
+      for (const file of filesToProcess) {
+        const compressedDataUrl = await compressImageFile(file, 850, 0.8);
+        let finalUrl = compressedDataUrl;
+
+        if (isSupabaseConnected()) {
+          const uploaded = await uploadImageToSupabase(file);
+          if (uploaded.success && uploaded.url) {
+            finalUrl = uploaded.url;
+          }
+        }
+        addedUrls.push(finalUrl);
+      }
+
+      onChange([...cleanImages, ...addedUrls].slice(0, maxImages));
+    } catch {
+      setErrorMsg('ছবি প্রসেস করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      processFiles(e.target.files);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      processFiles(e.dataTransfer.files);
+    }
+  };
+
+  const handleRemoveImage = (index: number) => {
+    const next = cleanImages.filter((_, i) => i !== index);
+    onChange(next);
+    setErrorMsg(null);
+  };
+
+  const handleMakePrimary = (index: number) => {
+    if (index === 0 || index < 0 || index >= cleanImages.length) return;
+    const selected = cleanImages[index];
+    const rest = cleanImages.filter((_, i) => i !== index);
+    onChange([selected, ...rest]);
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between">
+        <label className="block text-xs font-bold text-slate-700">{label}</label>
+        <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-orange-50 text-[#FF6B1A] border border-orange-200 font-mono">
+          {cleanImages.length}/{maxImages} টি ছবি
+        </span>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={handleInputChange}
+        className="hidden"
+      />
+
+      {/* 4-Slot Image Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {cleanImages.map((imgUrl, idx) => (
+          <div
+            key={`${idx}-${imgUrl.slice(0, 24)}`}
+            className={`relative group rounded-2xl overflow-hidden border-2 aspect-square bg-slate-100 shadow-2xs ${
+              idx === 0 ? 'border-[#FF6B1A] ring-2 ring-[#FF6B1A]/20' : 'border-slate-200'
+            }`}
+          >
+            <img
+              src={imgUrl}
+              alt={`Food photo ${idx + 1}`}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+
+            {/* Badge: Primary vs Slot Number */}
+            <span
+              className={`absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[10px] font-extrabold shadow-xs ${
+                idx === 0
+                  ? 'bg-[#FF6B1A] text-white'
+                  : 'bg-slate-900/75 text-white backdrop-blur-xs'
+              }`}
+            >
+              {idx === 0 ? '★ মূল ছবি' : `ছবি #${idx + 1}`}
+            </span>
+
+            {/* Delete Button */}
+            <button
+              type="button"
+              onClick={() => handleRemoveImage(idx)}
+              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600/90 hover:bg-red-700 text-white flex items-center justify-center shadow-sm cursor-pointer transition-transform active:scale-95"
+              title="ছবিটি মুছে ফেলুন"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Set as Main Photo Button for secondary images */}
+            {idx > 0 && (
+              <button
+                type="button"
+                onClick={() => handleMakePrimary(idx)}
+                className="absolute bottom-1.5 inset-x-1.5 py-1 rounded-lg bg-slate-900/80 hover:bg-[#FF6B1A] text-white text-[10px] font-bold text-center backdrop-blur-xs transition-colors cursor-pointer"
+              >
+                মূল ছবি করুন
+              </button>
+            )}
+          </div>
+        ))}
+
+        {/* Add More Photo Slot(s) up to maxImages */}
+        {remainingSlots > 0 && (
+          <div
+            onClick={() => !isUploading && fileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`rounded-2xl border-2 border-dashed aspect-square p-3 text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-1.5 ${
+              isDragging
+                ? 'border-[#FF6B1A] bg-orange-50/80'
+                : 'border-slate-300 bg-slate-50/70 hover:border-[#FF6B1A] hover:bg-orange-50/40'
+            }`}
+          >
+            {isUploading ? (
+              <>
+                <Loader2 className="w-6 h-6 text-[#FF6B1A] animate-spin" />
+                <span className="text-[11px] font-bold text-slate-700">আপলোড হচ্ছে...</span>
+              </>
+            ) : (
+              <>
+                <div className="w-9 h-9 rounded-xl bg-orange-100/90 text-[#FF6B1A] flex items-center justify-center">
+                  <Camera className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-extrabold text-slate-800 leading-tight">
+                  + ছবি যোগ করুন
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  (আরও {remainingSlots}টি বাকি)
+                </span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Helper & Quick Upload Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <p className="text-[11px] text-slate-500">
+          গ্যালারি বা ক্যামেরা থেকে সরাসরি সর্বোচ্চ {maxImages}টি ছবি সিলেক্ট করুন (কোনো লিংকের প্রয়োজন নেই)।
+        </p>
+        {remainingSlots > 0 && cleanImages.length > 0 && (
+          <button
+            type="button"
+            onClick={() => !isUploading && fileInputRef.current?.click()}
+            disabled={isUploading}
+            className="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>আরও ছবি যুক্ত করুন ({cleanImages.length}/{maxImages})</span>
+          </button>
+        )}
+      </div>
+
+      {errorMsg && <p className="text-xs font-semibold text-red-600">{errorMsg}</p>}
+    </div>
+  );
+};

@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
+import { MultiDirectImageUpload } from '../../components/admin/DirectImageUpload';
 import { useLanguage } from '../../context/LanguageContext';
 import { requestDeviceLocation } from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
@@ -108,6 +109,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
   const [foodDescBn, setFoodDescBn] = useState('');
   const [foodCategoryId, setFoodCategoryId] = useState('cat-biryani');
   const [foodImageUrl, setFoodImageUrl] = useState('');
+  const [foodImages, setFoodImages] = useState<string[]>([]);
   const [foodPrepTime, setFoodPrepTime] = useState('20-25 mins');
   const [foodAvailable, setFoodAvailable] = useState(true);
 
@@ -157,9 +159,8 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
     setFoodDesc('');
     setFoodDescBn('');
     setFoodCategoryId(categories[0]?.id || 'cat-biryani');
-    setFoodImageUrl(
-      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80'
-    );
+    setFoodImageUrl('');
+    setFoodImages([]);
     setFoodPrepTime('20-25 mins');
     setFoodAvailable(true);
     setIsFoodModalOpen(true);
@@ -174,7 +175,14 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
     setFoodDesc(food.description || '');
     setFoodDescBn(food.description_bn || '');
     setFoodCategoryId(food.category_id);
-    setFoodImageUrl(food.image_url);
+    const imgs =
+      food.images && food.images.length > 0
+        ? food.images.filter(Boolean).slice(0, 4)
+        : food.image_url
+        ? [food.image_url]
+        : [];
+    setFoodImageUrl(imgs[0] || food.image_url || '');
+    setFoodImages(imgs);
     setFoodPrepTime(food.preparation_time || '20-25 mins');
     setFoodAvailable(food.is_available);
     setIsFoodModalOpen(true);
@@ -183,8 +191,15 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
   // Save food
   const handleSaveFood = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanImgs = foodImages.filter(Boolean).slice(0, 4);
+    const primaryImg =
+      cleanImgs[0] ||
+      foodImageUrl.trim() ||
+      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80';
+    const finalImgs = cleanImgs.length > 0 ? cleanImgs : [primaryImg];
+
     const newFood: Food = {
-      id: editingFood ? editingFood.id : `food-${Date.now()}`,
+      id: editingFood ? editingFood.id : `real-food-${Date.now()}`,
       restaurant_id: restaurant.id,
       category_id: foodCategoryId,
       name: foodName.trim() || foodNameBn.trim(),
@@ -192,9 +207,8 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
       description: foodDesc.trim(),
       description_bn: foodDescBn.trim() || foodDesc.trim(),
       price: Number(foodPrice) || 0,
-      image_url:
-        foodImageUrl.trim() ||
-        'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80',
+      image_url: primaryImg,
+      images: finalImgs,
       is_available: foodAvailable,
       is_popular: editingFood ? editingFood.is_popular : false,
       preparation_time: foodPrepTime.trim(),
@@ -215,9 +229,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
 
   // Delete food
   const handleDeleteFood = (foodId: string) => {
-    if (confirm(lang === 'bn' ? 'খাবারটি মুছে ফেলতে চান?' : 'Delete this item?')) {
-      Store.deleteFood(foodId);
-    }
+    Store.deleteFood(foodId);
   };
 
   // Update order status
@@ -1064,16 +1076,15 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ছবির লিংক (Image URL)
-                </label>
-                <input
-                  type="url"
-                  value={foodImageUrl}
-                  onChange={(e) => setFoodImageUrl(e.target.value)}
-                  placeholder="https://images.unsplash.com/..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/80">
+                <MultiDirectImageUpload
+                  images={foodImages}
+                  onChange={(imgs) => {
+                    setFoodImages(imgs);
+                    setFoodImageUrl(imgs[0] || '');
+                  }}
+                  maxImages={4}
+                  label="খাবারের ছবি আপলোড করুন (সরাসরি সর্বোচ্চ ৪টি ছবি)"
                 />
               </div>
 

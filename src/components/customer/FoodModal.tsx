@@ -1,5 +1,7 @@
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Heart,
   MapPin,
@@ -32,10 +34,22 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
   const [portionLabel, setPortionLabel] = useState('১ জন');
   const [specialNote, setSpecialNote] = useState('');
   const [justAdded, setJustAdded] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [failedIndices, setFailedIndices] = useState<Record<number, boolean>>({});
   const [copiedShare, setCopiedShare] = useState(false);
 
   if (!food) return null;
+
+  const galleryImages = (
+    Array.isArray(food.images) && food.images.length > 0
+      ? food.images.filter(Boolean)
+      : food.image_url
+      ? [food.image_url]
+      : []
+  ).slice(0, 4);
+
+  const safeIndex = activeImageIndex < galleryImages.length ? activeImageIndex : 0;
+  const activeImageUrl = galleryImages[safeIndex] || '';
 
   const currentCartQty = getItemQuantity(food.id);
   const restaurant = Store.getRestaurantById(food.restaurant_id);
@@ -124,15 +138,15 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
           </button>
         </div>
 
-        {/* Food Image */}
-        <div className="relative h-60 sm:h-68 w-full bg-slate-100 shrink-0">
-          {!imageFailed && food.image_url ? (
+        {/* Food Image Gallery (Up to 4 Images) */}
+        <div className="relative h-60 sm:h-68 w-full bg-slate-100 shrink-0 select-none">
+          {!failedIndices[safeIndex] && activeImageUrl ? (
             <img
-              src={food.image_url}
-              alt={displayName}
+              src={activeImageUrl}
+              alt={`${displayName} - ${safeIndex + 1}`}
               referrerPolicy="no-referrer"
-              onError={() => setImageFailed(true)}
-              className="w-full h-full object-cover"
+              onError={() => setFailedIndices((prev) => ({ ...prev, [safeIndex]: true }))}
+              className="w-full h-full object-cover transition-all duration-300"
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-amber-50 to-orange-100 text-[#FF6B1A]">
@@ -145,6 +159,55 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
             <span className="absolute top-4 left-4 text-xs font-semibold text-white bg-[#FF6B1A] px-2.5 py-1 rounded shadow-sm">
               {t('food.popular')}
             </span>
+          )}
+
+          {/* Prev/Next Navigation & Thumbnails when multiple images exist */}
+          {galleryImages.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveImageIndex(
+                    (safeIndex - 1 + galleryImages.length) % galleryImages.length
+                  )
+                }
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center shadow-md transition-colors cursor-pointer"
+                aria-label="Previous image"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveImageIndex((safeIndex + 1) % galleryImages.length)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/50 hover:bg-black/75 text-white flex items-center justify-center shadow-md transition-colors cursor-pointer"
+                aria-label="Next image"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              {/* Thumbnail strip at bottom of image */}
+              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/55 backdrop-blur-xs">
+                {galleryImages.map((imgUrl, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActiveImageIndex(idx)}
+                    className={`relative w-10 h-10 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                      idx === safeIndex
+                        ? 'border-[#FF6B1A] scale-105 shadow-sm'
+                        : 'border-white/50 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`${displayName} thumb ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
