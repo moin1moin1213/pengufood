@@ -24,12 +24,14 @@ import {
   ExternalLink,
   Copy,
   Check,
+  Radio,
 } from 'lucide-react';
 import { Store, subscribeToStore } from '../../services/store';
 import { Rider, Order, Restaurant } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { Logo } from '../../components/common/Logo';
 import { RiderEarningsPage } from './RiderEarningsPage';
+import { useRiderGeolocation } from '../../hooks/useRiderGeolocation';
 import {
   MapContainer,
   MapMarkerItem,
@@ -196,82 +198,82 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     return () => unsub();
   }, [currentRider?.id]);
 
-  // Live Geolocation Tracking when online or busy
+  // Determine if this rider has an active delivery in progress
+  const isDelivering = Boolean(
+    currentRider &&
+      orders.some(
+        (o) =>
+          o.assigned_rider_id === currentRider.id &&
+          o.status !== 'delivered' &&
+          o.status !== 'cancelled'
+      )
+  );
+
+  // Background geolocation hook: automatically syncs the rider's latitude & longitude with Supabase
+  // every 5 seconds while an active order is being delivered
+  const {
+    coords: bgGpsCoords,
+    isTracking: isBgGpsTracking,
+    isSyncing: isBgGpsSyncing,
+    lastSyncedAt: bgGpsLastSyncedAt,
+    syncCount: bgGpsSyncCount,
+    error: bgGpsError,
+    manualSync: triggerManualBgSync,
+  } = useRiderGeolocation({
+    riderId: currentRider?.id,
+    isDelivering,
+    intervalMs: 5000,
+    onSyncSuccess: (newCoords) => {
+      if (currentRider) {
+        setCurrentRider((prev) =>
+          prev
+            ? {
+                ...prev,
+                latitude: newCoords.latitude,
+                longitude: newCoords.longitude,
+                status: 'busy',
+              }
+            : null
+        );
+      }
+    },
+    onError: (err) => {
+      console.warn('[RiderPortal] Background GPS sync note:', err);
+    },
+  });
+
+  // Secondary standby sync when online but idle
   useEffect(() => {
-    if (!currentRider || currentRider.status === 'offline') return;
+    if (!currentRider?.id || isDelivering) return;
 
-    if ('geolocation' in navigator) {
-      const watchId = navigator.geolocation.watchPosition(
-        (position) => {
-          const lat = position.coords.latitude;
-          const lng = position.coords.longitude;
-          const updated: Rider = {
-            ...currentRider,
-            latitude: lat,
-            longitude: lng,
-          };
-          Store.saveRider(updated);
-          setCurrentRider(updated);
+    const riderId = currentRider.id;
+    const standbyTimer = window.setInterval(() => {
+      Store.syncNow();
+    }, 10000);
 
-          fetch('/api/rider/location', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              rider_id: currentRider.id,
-              latitude: lat,
-              longitude: lng,
-              status: currentRider.status,
-            }),
-          }).catch(() => {});
-        },
-        () => {},
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
-      );
-      return () => navigator.geolocation.clearWatch(watchId);
-    }
-  }, [currentRider?.status, currentRider?.id]);
+    return () => {
+      window.clearInterval(standbyTimer);
+    };
+  }, [currentRider?.id, isDelivering]);
 
-  const handleManualLocationSync = () => {
+  const handleManualLocationSync = async () => {
     if (!currentRider) return;
-    if (!('geolocation' in navigator)) {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) {
       setLocationNotice('আপনার ব্রাউজারে জিপিএস (Geolocation) সাপোর্ট করছে না।');
       return;
     }
+
     setIsUpdatingLocation(true);
     setLocationNotice('');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const updated: Rider = {
-          ...currentRider,
-          latitude: lat,
-          longitude: lng,
-          status: currentRider.status === 'offline' ? 'online' : currentRider.status,
-        };
-        Store.saveRider(updated);
-        setCurrentRider(updated);
 
-        fetch('/api/rider/location', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            rider_id: currentRider.id,
-            latitude: lat,
-            longitude: lng,
-            status: updated.status,
-          }),
-        }).catch(() => {});
-
-        setIsUpdatingLocation(false);
-        showToast('লাইভ জিপিএস লোকেশন সফলভাবে আপডেট হয়েছে!');
-      },
-      () => {
-        setIsUpdatingLocation(false);
-        setLocationNotice('জিপিএস লোকেশন পাওয়া যায়নি। ব্রাউজারের Location Permission চালু করুন।');
-      },
-      { enableHighAccuracy: true, timeout: 15000 }
-    );
+    try {
+      await triggerManualBgSync();
+      showToast('লাইভ জিপিএস লোকেশন সফলভাবে Supabase ডাটাবেসে সিঙ্ক হয়েছে!');
+    } catch {
+      setLocationNotice('জিপিএস লোকেশন পাওয়া যায়নি। ব্রাউজারের Location Permission চেক করুন।');
+    } finally {
+      setIsUpdatingLocation(false);
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -828,8 +830,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     (o) => o.assigned_rider_id === currentRider.id && o.status === 'delivered'
   );
 
-  const riderLat = currentRider.latitude || 22.2876;
-  const riderLng = currentRider.longitude || 89.961;
+  const riderLat = bgGpsCoords?.latitude || currentRider.latitude || 22.2876;
+  const riderLng = bgGpsCoords?.longitude || currentRider.longitude || 89.961;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -867,12 +869,12 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           {/* Manual GPS Sync Button */}
           <button
             onClick={handleManualLocationSync}
-            disabled={isUpdatingLocation}
+            disabled={isUpdatingLocation || isBgGpsSyncing}
             className="px-3 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Update GPS Coordinates"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#FF6B1A] ${isUpdatingLocation ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">GPS সিঙ্ক</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-[#FF6B1A] ${isUpdatingLocation || isBgGpsSyncing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">{isBgGpsSyncing ? 'সিঙ্ক হচ্ছে...' : 'GPS সিঙ্ক'}</span>
           </button>
 
           {/* Status Selector */}
@@ -950,6 +952,57 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-5">
+        {/* Background Geolocation Active Delivery Sync Card */}
+        {isDelivering && (
+          <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 border border-emerald-500/40 text-white rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="relative shrink-0">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400 border border-emerald-500/40">
+                  <Radio className={`w-5 h-5 ${isBgGpsSyncing ? 'animate-spin text-amber-400' : 'animate-pulse text-emerald-400'}`} />
+                </div>
+                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-emerald-400 rounded-full animate-ping" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs sm:text-sm font-extrabold text-emerald-300">
+                    অটো ব্যাকগ্রাউন্ড GPS ট্র্যাকিং সক্রিয়
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Supabase 5s Auto-Sync
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  অ্যাক্টিভ ডেলিভারি চলাকালীন প্রতি ৫ সেকেন্ডে আপনার বর্তমান জিপিএস লোকেশন Supabase ডাটাবেসে সিঙ্ক হচ্ছে।
+                  {bgGpsCoords && (
+                    <span className="font-mono ml-1 text-emerald-300 font-semibold">
+                      ({bgGpsCoords.latitude.toFixed(5)}, {bgGpsCoords.longitude.toFixed(5)})
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-3 ml-auto">
+              {bgGpsLastSyncedAt && (
+                <div className="text-[11px] text-slate-400 text-right hidden sm:block">
+                  <span className="block text-slate-500 text-[10px]">সর্বশেষ Supabase সিঙ্ক</span>
+                  <span className="font-mono text-emerald-300 font-semibold">
+                    {bgGpsLastSyncedAt.toLocaleTimeString('bn-BD')}
+                  </span>
+                  <span className="ml-1 text-[10px] text-slate-500">({bgGpsSyncCount} বার)</span>
+                </div>
+              )}
+              <button
+                onClick={handleManualLocationSync}
+                disabled={isUpdatingLocation || isBgGpsSyncing}
+                className="px-3.5 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isBgGpsSyncing || isUpdatingLocation ? 'animate-spin' : ''}`} />
+                <span>{isBgGpsSyncing ? 'সিঙ্ক হচ্ছে...' : 'এখনই সিঙ্ক'}</span>
+              </button>
+            </div>
+          </div>
+        )}
         {/* Metrics Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">

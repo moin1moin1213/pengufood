@@ -50,8 +50,9 @@ export const AdminRiderMapPage: React.FC = () => {
     return () => unsub();
   }, []);
 
-  // Automatically plot client-side GPS coordinates when available
+  // Automatically watch client-side GPS coordinates and auto-sync all riders/orders in real time
   useEffect(() => {
+    let watchId: number | null = null;
     if (typeof window !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -62,9 +63,32 @@ export const AdminRiderMapPage: React.FC = () => {
           });
         },
         () => {},
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
+      );
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          setClientGps({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          });
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
       );
     }
+
+    const syncTimer = window.setInterval(() => {
+      Store.syncNow();
+    }, 3000);
+
+    return () => {
+      if (watchId !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+      window.clearInterval(syncTimer);
+    };
   }, []);
 
   const onlineRiders = riders.filter((r) => r.status === 'online' || r.status === 'busy');

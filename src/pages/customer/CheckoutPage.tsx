@@ -199,9 +199,42 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     }
   };
 
-  // Auto-request live GPS location when checkout opens
+  // Auto-request and continuously watch live GPS location when checkout is open
   useEffect(() => {
+    let manualOverride = false;
+    try {
+      const cachedRaw = localStorage.getItem('pengufood_live_customer_gps');
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached?.latitude && cached?.longitude) {
+          applySelectedCoordinates(Number(cached.latitude), Number(cached.longitude), false);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     handleAutoDetectGPS();
+
+    let watchId: number | null = null;
+    if (typeof window !== 'undefined' && 'geolocation' in navigator) {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (!manualOverride) {
+            applySelectedCoordinates(pos.coords.latitude, pos.coords.longitude, false);
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 8000, timeout: 15000 }
+      );
+    }
+
+    return () => {
+      manualOverride = true;
+      if (watchId !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

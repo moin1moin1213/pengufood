@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
+@import "../../node_modules/leaflet/dist/leaflet.css";
 @source "./";
 @source "../../src";
 

@@ -92,14 +92,25 @@ function mergeEntityArrays(
     if (!prev) {
       map.set(key, item);
     } else {
-      // Compare updated_at if present so newer status always wins
+      // Compare updated_at if present so newer status/GPS always wins, while never wiping non-null GPS fields
       const prevTime = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
       const nextTime = item.updated_at ? new Date(item.updated_at).getTime() : 0;
-      if (nextTime >= prevTime) {
-        map.set(key, { ...prev, ...item });
-      } else {
-        map.set(key, { ...item, ...prev });
-      }
+      const base = nextTime >= prevTime ? { ...prev, ...item } : { ...item, ...prev };
+      const newer = nextTime >= prevTime ? item : prev;
+      const older = nextTime >= prevTime ? prev : item;
+
+      if (base.customer_lat == null && older.customer_lat != null) base.customer_lat = older.customer_lat;
+      if (base.customer_lng == null && older.customer_lng != null) base.customer_lng = older.customer_lng;
+      if (base.restaurant_lat == null && older.restaurant_lat != null) base.restaurant_lat = older.restaurant_lat;
+      if (base.restaurant_lng == null && older.restaurant_lng != null) base.restaurant_lng = older.restaurant_lng;
+      if (base.distance_km == null && older.distance_km != null) base.distance_km = older.distance_km;
+      if (!base.live_location_url && older.live_location_url) base.live_location_url = older.live_location_url;
+      if (newer.latitude != null) base.latitude = newer.latitude;
+      else if (older.latitude != null) base.latitude = older.latitude;
+      if (newer.longitude != null) base.longitude = newer.longitude;
+      else if (older.longitude != null) base.longitude = older.longitude;
+
+      map.set(key, base);
     }
   }
 

@@ -102,8 +102,10 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
 
     const existingTime = existing?.updated_at ? new Date(existing.updated_at).getTime() : 0;
     const remoteTime = ro.updated_at ? new Date(ro.updated_at).getTime() : 0;
-    const resolvedStatus =
-      existing && existingTime > remoteTime ? existing.status : (ro.status || existing?.status || 'pending');
+    const preferLocal = Boolean(existing && existingTime > remoteTime);
+    const resolvedStatus = preferLocal
+      ? existing!.status
+      : ro.status || existing?.status || 'pending';
 
     const merged: Order = {
       ...(existing || {}),
@@ -111,10 +113,36 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
       id: existing?.id || ro.id,
       order_code: ro.order_code || existing?.order_code,
       status: resolvedStatus,
-      payment_status: ro.payment_status || existing?.payment_status || 'pending',
-      assigned_rider_id: ro.assigned_rider_id || existing?.assigned_rider_id,
-      assigned_rider_name: ro.assigned_rider_name || existing?.assigned_rider_name,
-      assigned_rider_phone: ro.assigned_rider_phone || existing?.assigned_rider_phone,
+      payment_status: preferLocal
+        ? existing!.payment_status || ro.payment_status || 'pending'
+        : ro.payment_status || existing?.payment_status || 'pending',
+      assigned_rider_id: preferLocal
+        ? existing!.assigned_rider_id || ro.assigned_rider_id
+        : ro.assigned_rider_id || existing?.assigned_rider_id,
+      assigned_rider_name: preferLocal
+        ? existing!.assigned_rider_name || ro.assigned_rider_name
+        : ro.assigned_rider_name || existing?.assigned_rider_name,
+      assigned_rider_phone: preferLocal
+        ? existing!.assigned_rider_phone || ro.assigned_rider_phone
+        : ro.assigned_rider_phone || existing?.assigned_rider_phone,
+      customer_lat: preferLocal
+        ? existing!.customer_lat ?? ro.customer_lat
+        : ro.customer_lat ?? existing?.customer_lat,
+      customer_lng: preferLocal
+        ? existing!.customer_lng ?? ro.customer_lng
+        : ro.customer_lng ?? existing?.customer_lng,
+      restaurant_lat: preferLocal
+        ? existing!.restaurant_lat ?? ro.restaurant_lat
+        : ro.restaurant_lat ?? existing?.restaurant_lat,
+      restaurant_lng: preferLocal
+        ? existing!.restaurant_lng ?? ro.restaurant_lng
+        : ro.restaurant_lng ?? existing?.restaurant_lng,
+      distance_km: preferLocal
+        ? existing!.distance_km ?? ro.distance_km
+        : ro.distance_km ?? existing?.distance_km,
+      live_location_url: preferLocal
+        ? existing!.live_location_url || ro.live_location_url
+        : ro.live_location_url || existing?.live_location_url,
       commission_amount: ro.commission_amount ?? existing?.commission_amount,
       rider_payment: ro.rider_payment ?? existing?.rider_payment,
       discount_amount: ro.discount_amount ?? existing?.discount_amount,
@@ -122,10 +150,9 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
       vehicle_preference: ro.vehicle_preference || existing?.vehicle_preference,
       items: remoteItems,
       created_at: ro.created_at || existing?.created_at || new Date().toISOString(),
-      updated_at:
-        existingTime > remoteTime
-          ? existing!.updated_at
-          : ro.updated_at || existing?.updated_at || new Date().toISOString(),
+      updated_at: preferLocal
+        ? existing!.updated_at
+        : ro.updated_at || existing?.updated_at || new Date().toISOString(),
     };
     byKey.set(key, merged);
   }
@@ -133,6 +160,39 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
   return Array.from(byKey.values()).sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
+}
+
+function mergeEntitiesByTimestamp<T extends { id: string; updated_at?: string }>(
+  localArr: T[] | undefined,
+  remoteArr: T[] | undefined
+): T[] {
+  const localList = Array.isArray(localArr) ? localArr : [];
+  const remoteList = Array.isArray(remoteArr) ? remoteArr : [];
+  if (remoteList.length === 0) return localList;
+  if (localList.length === 0) return remoteList;
+
+  const byId = new Map<string, T>();
+  for (const item of localList) {
+    if (item && item.id) byId.set(item.id, item);
+  }
+
+  for (const rItem of remoteList) {
+    if (!rItem || !rItem.id) continue;
+    const existing = byId.get(rItem.id);
+    if (!existing) {
+      byId.set(rItem.id, rItem);
+    } else {
+      const localTime = existing.updated_at ? new Date(existing.updated_at).getTime() : 0;
+      const remoteTime = rItem.updated_at ? new Date(rItem.updated_at).getTime() : 0;
+      if (localTime > remoteTime) {
+        byId.set(rItem.id, { ...rItem, ...existing });
+      } else {
+        byId.set(rItem.id, { ...existing, ...rItem });
+      }
+    }
+  }
+
+  return Array.from(byId.values());
 }
 
 // Safe cross-tab real-time event channel
@@ -248,6 +308,15 @@ export function initSupabaseRealtime(): void {
           data.site_settings = { ...data.site_settings, ...remoteSettings };
           saveLocalData(data);
           notifyStoreChange('SITE_SETTINGS_UPDATED_REALTIME');
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'riders' }, async () => {
+        const { data: remoteRiders } = await client.from('riders').select('*');
+        if (remoteRiders && remoteRiders.length > 0) {
+          const data = getLocalData();
+          data.riders = mergeEntitiesByTimestamp(data.riders, remoteRiders);
+          saveLocalData(data);
+          notifyStoreChange('RIDERS_UPDATED');
         }
       })
       .subscribe();
@@ -1006,11 +1075,14 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
         ? mergeOrdersList(local.orders || [], remoteState.orders)
         : local.orders,
       riders: Array.isArray(remoteState.riders) && remoteState.riders.length > 0
-        ? remoteState.riders
+        ? mergeEntitiesByTimestamp(local.riders, remoteState.riders)
         : local.riders,
       restaurants: Array.isArray(remoteState.restaurants) && remoteState.restaurants.length > 0
-        ? remoteState.restaurants
+        ? mergeEntitiesByTimestamp(local.restaurants, remoteState.restaurants)
         : local.restaurants,
+      profiles: Array.isArray(remoteState.profiles) && remoteState.profiles.length > 0
+        ? mergeEntitiesByTimestamp(local.profiles, remoteState.profiles)
+        : local.profiles,
       foods: Array.isArray(remoteState.foods) && remoteState.foods.length > 0
         ? remoteState.foods
         : local.foods,
@@ -1171,12 +1243,21 @@ export const Store = {
     isInitialized = true;
     verifyNoExposedSupabaseKeys();
 
-    // 1. Connect to Central Backend Hub (/api/hub/state) and start live 2.5s sync
+    // 1. Connect to Central Backend Hub (/api/hub/state) and start live 2.0s auto-sync
     await pullFromBackendHub(true);
     if (typeof window !== 'undefined') {
       window.setInterval(() => {
         pullFromBackendHub(false);
-      }, 2500);
+      }, 2000);
+
+      const handleImmediateSync = () => {
+        if (document.visibilityState === 'visible') {
+          pullFromBackendHub(false);
+        }
+      };
+      window.addEventListener('focus', handleImmediateSync);
+      window.addEventListener('online', handleImmediateSync);
+      document.addEventListener('visibilitychange', handleImmediateSync);
     }
 
     // 2. Also sync with Supabase PostgreSQL tables when configured
@@ -1189,6 +1270,10 @@ export const Store = {
         console.warn('Supabase initial fetch failed:', err);
       }
     }
+  },
+
+  async syncNow(): Promise<void> {
+    await pullFromBackendHub(false);
   },
 
   // Direct Async Fetch Methods from Supabase Database
@@ -1621,6 +1706,7 @@ export const Store = {
           ? restaurant.longitude
           : 89.961,
       tags: cleanTags,
+      updated_at: new Date().toISOString(),
     };
 
     unmarkRestaurantIdDeleted(normalizedRestaurant.id);
@@ -2594,6 +2680,7 @@ export const Store = {
       location_id: resolvedLocationId,
       city_id: rider.city_id || resolvedLocationId,
       password: rider.password || '123456',
+      updated_at: new Date().toISOString(),
     };
     const data = getLocalData();
     if (!Array.isArray(data.riders)) data.riders = [];
@@ -2613,6 +2700,181 @@ export const Store = {
     }).catch(() => {});
 
     return normalizedRider;
+  },
+  updateRiderLocation(
+    riderId: string,
+    latitude: number,
+    longitude: number,
+    ensureOnline = true
+  ): Rider | undefined {
+    if (!riderId || Number.isNaN(latitude) || Number.isNaN(longitude)) return undefined;
+    const data = getLocalData();
+    if (!Array.isArray(data.riders)) return undefined;
+    const rider = data.riders.find((r) => r.id === riderId);
+    if (!rider) return undefined;
+
+    const exactLat = Number(latitude.toFixed(6));
+    const exactLng = Number(longitude.toFixed(6));
+    const latDiff = Math.abs((rider.latitude || 0) - exactLat);
+    const lngDiff = Math.abs((rider.longitude || 0) - exactLng);
+    const statusNeedsOnline = ensureOnline && rider.status === 'offline';
+
+    if (latDiff < 0.00001 && lngDiff < 0.00001 && !statusNeedsOnline) {
+      return rider;
+    }
+
+    rider.latitude = exactLat;
+    rider.longitude = exactLng;
+    if (statusNeedsOnline) {
+      rider.status = 'online';
+    }
+    rider.updated_at = new Date().toISOString();
+
+    saveLocalData(data);
+    notifyStoreChange('RIDER_UPDATED', rider);
+
+    fetch('/api/rider/location', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rider_id: rider.id,
+        latitude: exactLat,
+        longitude: exactLng,
+        status: rider.status,
+      }),
+    }).catch(() => {});
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('riders')
+          .update({
+            latitude: exactLat,
+            longitude: exactLng,
+            status: rider.status,
+          })
+          .eq('id', rider.id)
+          .then();
+      }
+    }
+
+    return rider;
+  },
+  updateOrderCustomerLocation(
+    orderIdOrCode: string,
+    latitude: number,
+    longitude: number
+  ): Order | undefined {
+    if (!orderIdOrCode || Number.isNaN(latitude) || Number.isNaN(longitude)) return undefined;
+    const data = getLocalData();
+    const order = (data.orders || []).find(
+      (o) => o.id === orderIdOrCode || o.order_code === orderIdOrCode
+    );
+    if (!order) return undefined;
+
+    const exactLat = Number(latitude.toFixed(6));
+    const exactLng = Number(longitude.toFixed(6));
+    const latDiff = Math.abs((order.customer_lat || 0) - exactLat);
+    const lngDiff = Math.abs((order.customer_lng || 0) - exactLng);
+
+    if (latDiff < 0.00002 && lngDiff < 0.00002 && order.distance_km) {
+      return order;
+    }
+
+    const rest = (data.restaurants || []).find(
+      (r) =>
+        r.id === order.items?.[0]?.restaurant_id ||
+        r.name === order.restaurant_name ||
+        r.name_bn === order.restaurant_name
+    );
+    const restLat = order.restaurant_lat || rest?.latitude || 22.2876;
+    const restLng = order.restaurant_lng || rest?.longitude || 89.961;
+
+    // Calculate road distance in KM (Haversine * 1.28 road factor)
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLat = toRad(exactLat - restLat);
+    const dLng = toRad(exactLng - restLng);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(restLat)) *
+        Math.cos(toRad(exactLat)) *
+        Math.sin(dLng / 2) *
+        Math.sin(dLng / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const calcKm = Math.max(0.2, Number((6371 * c * 1.28).toFixed(2)));
+
+    order.customer_lat = exactLat;
+    order.customer_lng = exactLng;
+    order.restaurant_lat = restLat;
+    order.restaurant_lng = restLng;
+    order.distance_km = calcKm;
+    order.updated_at = new Date().toISOString();
+
+    saveLocalData(data);
+    notifyStoreChange('ORDERS_UPDATED_REALTIME', order);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('orders')
+          .update({
+            customer_lat: exactLat,
+            customer_lng: exactLng,
+            restaurant_lat: restLat,
+            restaurant_lng: restLng,
+            distance_km: calcKm,
+            updated_at: order.updated_at,
+          })
+          .or(`id.eq.${order.id},order_code.eq.${order.order_code}`)
+          .then();
+      }
+    }
+
+    return order;
+  },
+  updateRestaurantLocation(
+    restaurantId: string,
+    latitude: number,
+    longitude: number
+  ): Restaurant | undefined {
+    if (!restaurantId || Number.isNaN(latitude) || Number.isNaN(longitude)) return undefined;
+    const data = getLocalData();
+    const rest = (data.restaurants || []).find((r) => r.id === restaurantId);
+    if (!rest) return undefined;
+
+    const exactLat = Number(latitude.toFixed(6));
+    const exactLng = Number(longitude.toFixed(6));
+    const latDiff = Math.abs((rest.latitude || 0) - exactLat);
+    const lngDiff = Math.abs((rest.longitude || 0) - exactLng);
+
+    if (latDiff < 0.00002 && lngDiff < 0.00002) {
+      return rest;
+    }
+
+    rest.latitude = exactLat;
+    rest.longitude = exactLng;
+    rest.updated_at = new Date().toISOString();
+
+    saveLocalData(data);
+    notifyStoreChange('RESTAURANT_UPDATED', rest);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('restaurants')
+          .update({
+            latitude: exactLat,
+            longitude: exactLng,
+          })
+          .eq('id', rest.id)
+          .then();
+      }
+    }
+
+    return rest;
   },
   async changeRiderPassword(
     riderId: string,

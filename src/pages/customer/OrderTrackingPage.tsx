@@ -111,25 +111,56 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   const [order, setOrder] = useState<Order | undefined>(() => Store.getOrderById(orderIdOrCode));
 
   useEffect(() => {
-    setOrder(Store.getOrderById(orderIdOrCode));
-
-    const unsubscribe = subscribeToStore((event) => {
-      if (
-        event.type === 'ORDER_STATUS_CHANGED' ||
-        event.type === 'ORDER_CREATED' ||
-        event.type === 'ORDERS_UPDATED_REALTIME' ||
-        event.type === 'RIDERS_UPDATED' ||
-        event.type === 'SUPABASE_FETCHED' ||
-        event.type === 'STORE_RESET'
-      ) {
-        const fresh = Store.getOrderById(orderIdOrCode);
-        if (fresh) {
-          setOrder({ ...fresh });
-        }
+    const refreshOrder = () => {
+      const fresh = Store.getOrderById(orderIdOrCode);
+      if (fresh) {
+        setOrder({ ...fresh });
       }
+    };
+
+    refreshOrder();
+    const unsubscribe = subscribeToStore(() => {
+      refreshOrder();
     });
 
-    return () => unsubscribe();
+    // Live auto-sync & customer GPS auto-update while tracking order
+    let watchId: number | null = null;
+    const syncCustomerGpsToOrder = (lat: number, lng: number) => {
+      const current = Store.getOrderById(orderIdOrCode);
+      if (current && current.status !== 'delivered' && current.status !== 'cancelled') {
+        const updated = Store.updateOrderCustomerLocation(current.id, lat, lng);
+        if (updated) {
+          setOrder({ ...updated });
+        }
+      }
+    };
+
+    if (typeof window !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => syncCustomerGpsToOrder(pos.coords.latitude, pos.coords.longitude),
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 8000, timeout: 15000 }
+      );
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => syncCustomerGpsToOrder(pos.coords.latitude, pos.coords.longitude),
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+      );
+    }
+
+    const syncInterval = window.setInterval(() => {
+      Store.syncNow();
+      refreshOrder();
+    }, 3000);
+
+    return () => {
+      unsubscribe();
+      if (watchId !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+      window.clearInterval(syncInterval);
+    };
   }, [orderIdOrCode]);
 
   if (!order) {

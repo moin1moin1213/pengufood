@@ -1,0 +1,26 @@
+{
+  "id": "/admin",
+  "name": "PenguFood Admin",
+  "short_name": "Admin",
+  "description": "PenguFood Admin – সেন্ট্রাল অ্যাডমিন কন্ট্রোল প্যানেল।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#202124",
+  "theme_color": "#202124",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

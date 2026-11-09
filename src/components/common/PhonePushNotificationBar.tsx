@@ -67,7 +67,125 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     };
-  }, []);
+  }, [role]);
+
+  // Universal Auto-GPS Tracking & Real-time Cross-Portal Auto-Sync
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const applyLiveGpsCoordinates = (lat: number, lng: number) => {
+      if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+
+      // Save latest device GPS globally for instant checkout / map access
+      try {
+        localStorage.setItem(
+          'pengufood_live_customer_gps',
+          JSON.stringify({
+            latitude: Number(lat.toFixed(6)),
+            longitude: Number(lng.toFixed(6)),
+            updated_at: new Date().toISOString(),
+          })
+        );
+      } catch {
+        // ignore
+      }
+
+      if (role === 'rider') {
+        try {
+          const riderRaw = localStorage.getItem('pengufood_rider_session');
+          if (riderRaw) {
+            const parsed = JSON.parse(riderRaw);
+            if (parsed?.id) {
+              Store.updateRiderLocation(String(parsed.id), lat, lng, true);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      } else if (role === 'customer') {
+        try {
+          let customerPhone = '';
+          const authRaw = localStorage.getItem('pengufood_auth_user');
+          if (authRaw) {
+            const parsed = JSON.parse(authRaw);
+            if (parsed?.phone) customerPhone = String(parsed.phone).trim();
+          }
+
+          const activeOrders = Store.getOrders().filter(
+            (o) =>
+              o.status !== 'delivered' &&
+              o.status !== 'cancelled' &&
+              (!customerPhone ||
+                o.customer_phone?.includes(customerPhone) ||
+                customerPhone.includes(o.customer_phone || ''))
+          );
+
+          // Update customer's live GPS & KM distance on their most recent active order(s)
+          for (const activeOrder of activeOrders.slice(0, 2)) {
+            Store.updateOrderCustomerLocation(activeOrder.id, lat, lng);
+          }
+        } catch {
+          // ignore
+        }
+      } else if (role === 'partner') {
+        try {
+          const restRaw = localStorage.getItem('pengufood_restaurant_session_v1');
+          if (restRaw) {
+            const parsed = JSON.parse(restRaw);
+            const restId = parsed?.restaurantId || parsed?.id;
+            if (restId) {
+              const currentRest = Store.getRestaurantById(String(restId));
+              // Auto-sync restaurant GPS if unset or still on default fallback coordinates
+              if (
+                currentRest &&
+                (!currentRest.latitude ||
+                  !currentRest.longitude ||
+                  (Math.abs(currentRest.latitude - 22.2876) < 0.0001 &&
+                    Math.abs(currentRest.longitude - 89.961) < 0.0001))
+              ) {
+                Store.updateRestaurantLocation(String(restId), lat, lng);
+              }
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    let watchId: number | null = null;
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => applyLiveGpsCoordinates(pos.coords.latitude, pos.coords.longitude),
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      );
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => applyLiveGpsCoordinates(pos.coords.latitude, pos.coords.longitude),
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 8000, timeout: 20000 }
+      );
+    }
+
+    const syncInterval = window.setInterval(() => {
+      Store.syncNow();
+      if ('geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => applyLiveGpsCoordinates(pos.coords.latitude, pos.coords.longitude),
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 8000, timeout: 10000 }
+        );
+      }
+    }, 8000);
+
+    return () => {
+      if (watchId !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+      window.clearInterval(syncInterval);
+    };
+  }, [role]);
 
   // Listen to Store changes and trigger real phone notifications
   useEffect(() => {

@@ -20,8 +20,11 @@ export interface Profile {
   avatar_url?: string;
   address?: string;
   delivery_area?: string;
+  latitude?: number;
+  longitude?: number;
   favorite_food_ids?: string[];
   created_at: string;
+  updated_at?: string;
 }
 
 export type RestaurantCardLayout = 'overlay' | 'split' | 'circle' | 'compact' | 'offer';
@@ -114,6 +117,7 @@ export interface Restaurant {
   settled_amount?: number;
   card_design?: RestaurantCardDesign;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface Category {
@@ -228,6 +232,7 @@ export interface Rider {
   cod_collected: number;
   cod_settled: number;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface RiderPayoutRecord {

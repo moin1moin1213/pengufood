@@ -1,9 +1,14 @@
+import fs from 'fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig } from 'vite';
 
-const nm = (pkg: string) => path.resolve(import.meta.dirname, 'node_modules', pkg);
+const nm = (pkg: string) => {
+  const local = path.resolve(import.meta.dirname, 'node_modules', pkg);
+  if (fs.existsSync(local)) return local;
+  return path.resolve(import.meta.dirname, '../node_modules', pkg);
+};
 
 export default defineConfig(() => {
   return {
