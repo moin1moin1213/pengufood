@@ -236,7 +236,8 @@ export const AdminDeliveryPage: React.FC = () => {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                      <span>📍 {city.name_bn}</span>
+                      <MapPin className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
+                      <span>{city.name_bn}</span>
                       <span className="text-xs font-normal text-slate-500">({city.name})</span>
                     </h3>
                     {(city.district_bn || city.district) && (
@@ -373,7 +374,7 @@ export const AdminDeliveryPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-100">
                   <span className="text-[10px] font-bold text-slate-500 block">
-                    🏍️ বাইকার চার্জ (Bike)
+                    বাইকার চার্জ (Bike)
                   </span>
                   <span className="text-xl font-extrabold text-[#FF6B1A] font-mono">
                     {formatPrice(tier.bike_fee ?? tier.delivery_fee)}
@@ -382,7 +383,7 @@ export const AdminDeliveryPage: React.FC = () => {
 
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100">
                   <span className="text-[10px] font-bold text-slate-500 block">
-                    🚲 সাইকেল চার্জ (Cycle)
+                    সাইকেল চার্জ (Cycle)
                   </span>
                   <span className="text-xl font-extrabold text-emerald-700 font-mono">
                     {formatPrice(tier.cycle_fee ?? Math.max(20, tier.delivery_fee - 10))}
@@ -448,7 +449,7 @@ export const AdminDeliveryPage: React.FC = () => {
                     : 'border-slate-200 bg-white text-slate-600'
                 }`}
               >
-                🏍️ বাইক
+                বাইক
               </button>
               <button
                 type="button"
@@ -459,7 +460,7 @@ export const AdminDeliveryPage: React.FC = () => {
                     : 'border-slate-200 bg-white text-slate-600'
                 }`}
               >
-                🚲 সাইকেল
+                সাইকেল
               </button>
             </div>
           </div>
@@ -594,7 +595,7 @@ export const AdminDeliveryPage: React.FC = () => {
                 >
                   {cities.map((c) => (
                     <option key={c.id} value={c.id}>
-                      📍 {c.name_bn} ({c.name})
+                      {c.name_bn} ({c.name})
                     </option>
                   ))}
                 </select>
@@ -752,7 +753,7 @@ export const AdminDeliveryPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    🏍️ বাইকার চার্জ (৳) *
+                    বাইকার চার্জ (৳) *
                   </label>
                   <input
                     type="number"
@@ -768,7 +769,7 @@ export const AdminDeliveryPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    🚲 সাইকেল চার্জ (৳) *
+                    সাইকেল চার্জ (৳) *
                   </label>
                   <input
                     type="number"

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Store as StoreIcon,
   Volume2,
   VolumeX,
   X,
@@ -680,8 +681,9 @@ export const AdminOrdersPage: React.FC = () => {
                         <div className="font-mono text-slate-500 text-[11px]">
                           {order.customer_phone}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate max-w-44">
-                          📍 {order.delivery_area}
+                        <div className="text-[10px] text-slate-400 truncate max-w-44 flex items-center gap-1">
+                          <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{order.delivery_area}</span>
                         </div>
                         {(() => {
                           const coords = extractOrderCoordinates(order);
@@ -737,8 +739,9 @@ export const AdminOrdersPage: React.FC = () => {
                         })()}
                       </td>
                       <td className="py-3.5 px-4 max-w-48">
-                        <div className="font-bold text-[#FF6B1A] text-[11px] truncate">
-                          🏪 {restName}
+                        <div className="font-bold text-[#FF6B1A] text-[11px] truncate flex items-center gap-1">
+                          <StoreIcon className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{restName}</span>
                         </div>
                         <div className="text-slate-700 truncate">
                           {order.items && order.items.length > 0
@@ -764,7 +767,7 @@ export const AdminOrdersPage: React.FC = () => {
                             <option value="">-- রাইডার দিন --</option>
                             {ridersList.map((r) => (
                               <option key={r.id} value={r.id}>
-                                {r.name_bn} ({r.vehicle_type === 'bike' ? '🏍️' : '🚲'})
+                                {r.name_bn} ({r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
                               </option>
                             ))}
                           </select>
@@ -944,8 +947,9 @@ export const AdminOrdersPage: React.FC = () => {
             {/* Customer Distance in KM */}
             {selectedOrder.distance_km && (
               <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
-                <span className="font-bold flex items-center gap-1">
-                  <span>📍 রেস্তোরাঁ থেকে গ্রাহকের দূরত্ব:</span>
+                <span className="font-bold flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>রেস্তোরাঁ থেকে গ্রাহকের দূরত্ব:</span>
                 </span>
                 <span className="font-black text-sm font-mono text-emerald-700">
                   {selectedOrder.distance_km} কিমি (KM)
@@ -968,9 +972,9 @@ export const AdminOrdersPage: React.FC = () => {
               return (
                 <div className="p-3.5 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-blue-950 flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
                       <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                      <span>📍 কাস্টমারের Google Maps কোঅর্ডিনেট (Lat, Lng):</span>
+                      <span>কাস্টমারের Google Maps কোঅর্ডিনেট (Lat, Lng):</span>
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
                       Google Maps Search Ready

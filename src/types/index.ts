@@ -319,6 +319,7 @@ export interface SiteSettings {
   auto_whatsapp_admin_status?: boolean;
   whatsapp_webhook_url?: string;
   whatsapp_api_token?: string;
+  default_restaurant_commission_rate?: number;
 }
 
 export interface CartItem {

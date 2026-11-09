@@ -7,6 +7,7 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Store as StoreIcon,
   Tag,
   Ticket,
   Trash2,
@@ -133,8 +134,9 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                         {displayName}
                       </h4>
                       {restName && (
-                        <p className="text-[11px] font-semibold text-[#FF6B1A] truncate max-w-44">
-                          🏪 {restName}
+                        <p className="text-[11px] font-semibold text-[#FF6B1A] truncate max-w-44 flex items-center gap-1">
+                          <StoreIcon className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{restName}</span>
                         </p>
                       )}
                       {portion_size && (
@@ -216,7 +218,7 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                 >
                   {activeCities.map((c) => (
                     <option key={c.id} value={c.id}>
-                      📍 {lang === 'bn' ? c.name_bn : c.name}
+                      {lang === 'bn' ? c.name_bn : c.name}
                     </option>
                   ))}
                 </select>

@@ -87,8 +87,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
             setSelectedCity(matchCity);
             setGpsMessage(
               lang === 'bn'
-                ? `📍 আপনার লোকেশন সনাক্ত হয়েছে: ${matchCity.name_bn}`
-                : `📍 Location detected: ${matchCity.name}`
+                ? `আপনার লোকেশন সনাক্ত হয়েছে: ${matchCity.name_bn}`
+                : `Location detected: ${matchCity.name}`
             );
           }
         }
@@ -195,8 +195,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         list.push({
           id: `notif-order-${order.id}-delivered`,
           type: 'order_delivered',
-          titleBn: `ডেলিভারি সাকসেস হয়েছে! 🎉 (${order.order_code})`,
-          titleEn: `Delivery Successful! 🎉 (${order.order_code})`,
+          titleBn: `ডেলিভারি সম্পন্ন হয়েছে (${order.order_code})`,
+          titleEn: `Delivery Completed (${order.order_code})`,
           descBn: `আপনার ${formatPrice(order.total_amount)}-এর অর্ডারটি সফলভাবে পৌঁছে দেওয়া হয়েছে। ধন্যবাদ!`,
           descEn: `Your order of ${formatPrice(order.total_amount)} has been delivered. Enjoy your meal!`,
           timeLabel: timeStr,
@@ -208,8 +208,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         list.push({
           id: `notif-order-${order.id}-confirmed`,
           type: 'order_confirmed',
-          titleBn: `অর্ডার কনফার্ম হয়েছে ✅ (${order.order_code})`,
-          titleEn: `Order Confirmed ✅ (${order.order_code})`,
+          titleBn: `অর্ডার কনফার্ম হয়েছে (${order.order_code})`,
+          titleEn: `Order Confirmed (${order.order_code})`,
           descBn: `আপনার অর্ডারটি কনফার্ম করা হয়েছে এবং রেস্তোরাঁয় পাঠানো হয়েছে।`,
           descEn: `Your order is confirmed and sent to the restaurant.`,
           timeLabel: timeStr,
@@ -223,12 +223,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
           type: 'order_active',
           titleBn:
             order.status === 'preparing'
-              ? `খাবার প্রস্তুত হচ্ছে 🍳 (${order.order_code})`
-              : `খাবার পিকআপের জন্য প্রস্তুত 📦 (${order.order_code})`,
+              ? `খাবার প্রস্তুত হচ্ছে (${order.order_code})`
+              : `খাবার পিকআপের জন্য প্রস্তুত (${order.order_code})`,
           titleEn:
             order.status === 'preparing'
-              ? `Preparing Your Food 🍳 (${order.order_code})`
-              : `Order Ready for Pickup 📦 (${order.order_code})`,
+              ? `Preparing Your Food (${order.order_code})`
+              : `Order Ready for Pickup (${order.order_code})`,
           descBn: `রেস্তোরাঁ আপনার খাবার যত্নসহকারে প্রস্তুত করছে।`,
           descEn: `The restaurant is preparing your order fresh.`,
           timeLabel: timeStr,
@@ -240,8 +240,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         list.push({
           id: `notif-order-${order.id}-out`,
           type: 'order_active',
-          titleBn: `রাইডার পথে আছে 🛵 (${order.order_code})`,
-          titleEn: `Rider is on the way 🛵 (${order.order_code})`,
+          titleBn: `রাইডার খাবার নিয়ে আসছেন (${order.order_code})`,
+          titleEn: `Rider is on the way (${order.order_code})`,
           descBn: `${order.assigned_rider_name || 'রাইডার'} আপনার ঠিকানায় খাবার নিয়ে আসছেন।`,
           descEn: `${order.assigned_rider_name || 'Rider'} is heading to your delivery address.`,
           timeLabel: timeStr,
@@ -288,8 +288,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
       list.push({
         id: `notif-camp-${c.id}`,
         type: 'offer',
-        titleBn: `🔥 ${c.title_bn}`,
-        titleEn: `🔥 ${c.title}`,
+        titleBn: c.title_bn,
+        titleEn: c.title,
         descBn: c.subtitle_bn,
         descEn: c.subtitle,
         timeLabel: lang === 'bn' ? 'ক্যাম্পেইন' : 'Campaign',
@@ -624,8 +624,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                             {displayName}
                           </h4>
                           {restName && (
-                            <p className="text-[11px] font-semibold text-[#FF6B1A] truncate">
-                              🏪 {restName}
+                            <p className="text-[11px] font-semibold text-[#FF6B1A] truncate flex items-center gap-1">
+                              <StoreIcon className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{restName}</span>
                             </p>
                           )}
                           <p className="text-xs font-extrabold text-slate-800 font-mono mt-0.5">
@@ -799,8 +800,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                         ? 'শনাক্ত হচ্ছে...'
                         : 'Locating...'
                       : lang === 'bn'
-                      ? '📍 GPS লোকেশন ট্র্যাক করুন'
-                      : '📍 Auto Track Location'}
+                      ? 'স্বয়ংক্রিয় লোকেশন সনাক্ত করুন'
+                      : 'Auto Detect Location'}
                   </span>
                 </button>
               </div>

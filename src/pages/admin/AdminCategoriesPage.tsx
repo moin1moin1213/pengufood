@@ -16,7 +16,7 @@ export const AdminCategoriesPage: React.FC = () => {
   // Form Fields
   const [name, setName] = useState('');
   const [nameBn, setNameBn] = useState('');
-  const [icon, setIcon] = useState('🍲');
+  const [icon, setIcon] = useState('utensils');
   const [imageUrl, setImageUrl] = useState('');
   const [sortOrder, setSortOrder] = useState(1);
   const [isActive, setIsActive] = useState(true);
@@ -40,14 +40,14 @@ export const AdminCategoriesPage: React.FC = () => {
     if (percent > 0) {
       showToast(
         lang === 'bn'
-          ? `✅ "${cat.name_bn}" ক্যাটাগরির ${count} টি খাবারে ${percent}% ডিসকাউন্ট চালু করা হয়েছে!`
-          : `✅ Applied ${percent}% discount to ${count} foods in "${cat.name}"!`
+          ? `"${cat.name_bn}" ক্যাটাগরির ${count} টি খাবারে ${percent}% ডিসকাউন্ট চালু করা হয়েছে!`
+          : `Applied ${percent}% discount to ${count} foods in "${cat.name}"!`
       );
     } else {
       showToast(
         lang === 'bn'
-          ? `✂️ "${cat.name_bn}" ক্যাটাগরির সকল খাবারের ডিসকাউন্ট কেটে দেওয়া (বন্ধ করা) হয়েছে!`
-          : `✂️ Removed discount from all foods in "${cat.name}"!`
+          ? `"${cat.name_bn}" ক্যাটাগরির সকল খাবারের ডিসকাউন্ট কেটে দেওয়া (বন্ধ করা) হয়েছে!`
+          : `Removed discount from all foods in "${cat.name}"!`
       );
     }
   };
@@ -56,7 +56,7 @@ export const AdminCategoriesPage: React.FC = () => {
     setEditingCategory(null);
     setName('');
     setNameBn('');
-    setIcon('🍲');
+    setIcon('utensils');
     setImageUrl('');
     setSortOrder(categories.length + 1);
     setIsActive(true);
@@ -80,7 +80,7 @@ export const AdminCategoriesPage: React.FC = () => {
       id: editingCategory ? editingCategory.id : `cat-${Date.now()}`,
       name: name.trim() || 'New Category',
       name_bn: nameBn.trim() || name.trim() || 'ক্যাটাগরি',
-      icon: icon.trim() || '🍴',
+      icon: icon.trim() || 'utensils',
       image_url: imageUrl.trim() || '/assets/aistudio/20261025_154748_5f8d8822.png',
       sort_order: Number(sortOrder) || 1,
       is_active: isActive,
@@ -219,7 +219,7 @@ export const AdminCategoriesPage: React.FC = () => {
                       onClick={() => handleApplyCategoryDiscount(cat, 0)}
                       className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer transition-colors"
                     >
-                      ✂️ ডিসকাউন্ট কাটুন (Off)
+                      ডিসকাউন্ট বন্ধ (Off)
                     </button>
                   )}
                 </div>
@@ -323,15 +323,15 @@ export const AdminCategoriesPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Emoji Icon
+                    আইকন কোড (Icon Tag)
                   </label>
                   <input
                     type="text"
                     required
                     value={icon}
                     onChange={(e) => setIcon(e.target.value)}
-                    placeholder="🍲"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-lg text-center focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    placeholder="utensils"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono text-center focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   />
                 </div>
 

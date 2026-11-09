@@ -429,12 +429,12 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <p className="text-xs font-bold text-emerald-900">
                 {lang === 'bn'
-                  ? '✅ আপনার রেস্তোরাঁ পেঙ্গুফুড নেটওয়ার্কে সক্রিয় ও অনুমোদিত! গ্রাহকরা আপনার খাবার অর্ডার করতে পারছেন।'
-                  : '✅ Your restaurant is approved and live on PenguFood! Customers can order now.'}
+                  ? 'আপনার রেস্তোরাঁ পেঙ্গুফুড নেটওয়ার্কে সক্রিয় ও অনুমোদিত! গ্রাহকরা আপনার খাবার অর্ডার করতে পারছেন।'
+                  : 'Your restaurant is approved and live on PenguFood! Customers can order now.'}
               </p>
             </div>
             <span className="text-[11px] text-emerald-700 font-semibold hidden md:inline">
-              📍 GPS: {restaurant.latitude?.toFixed(4)}, {restaurant.longitude?.toFixed(4)}
+              GPS: {restaurant.latitude?.toFixed(4)}, {restaurant.longitude?.toFixed(4)}
             </span>
           </div>
         )}
@@ -639,7 +639,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                           </a>
                         </div>
                         <p className="text-[11px] text-slate-600">
-                          📍 {order.delivery_address} ({order.delivery_area})
+                          {order.delivery_address} ({order.delivery_area})
                         </p>
 
                         {/* Customer Distance in KM */}
@@ -978,7 +978,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                   >
                     <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
-                    <span>{isLocating ? 'ট্র্যাক হচ্ছে...' : '📍 বর্তমান জিপিএস সনাক্ত করুন'}</span>
+                    <span>{isLocating ? 'ট্র্যাক হচ্ছে...' : 'বর্তমান জিপিএস সনাক্ত করুন'}</span>
                   </button>
                 </div>
 

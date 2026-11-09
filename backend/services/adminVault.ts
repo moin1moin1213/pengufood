@@ -9,7 +9,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WORKSPACE_ROOT = path.resolve(__dirname, '../..');
 
-const ADMIN_HASH_FILE = path.resolve(WORKSPACE_ROOT, '.admin-auth-vault.json');
+const ADMIN_HASH_FILE = path.resolve(WORKSPACE_ROOT, 'src/db/.admin-auth-vault.json');
 const DEFAULT_INITIAL_SALT = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 
 const SESSION_SECRET =

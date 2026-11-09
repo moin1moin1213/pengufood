@@ -376,8 +376,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
       setLoginPassword('');
       setLoginSuccessBanner(
         lang === 'bn'
-          ? '🎉 আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
-          : '🎉 Password reset successful! Please log in with your new password.'
+          ? 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে। নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
+          : 'Password reset successful! Please log in with your new password.'
       );
     } finally {
       setIsForgotLoading(false);
@@ -721,8 +721,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                 </span>
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900">
                   {lang === 'bn'
-                    ? '🎉 আবেদনটি সফলভাবে জমা হয়েছে!'
-                    : '🎉 Application Submitted Successfully!'}
+                    ? 'আবেদনটি সফলভাবে জমা হয়েছে!'
+                    : 'Application Submitted Successfully!'}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-2 max-w-md mx-auto leading-relaxed">
                   {lang === 'bn'
@@ -1604,8 +1604,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                           ? 'ট্র্যাক হচ্ছে...'
                           : 'Locating...'
                         : lang === 'bn'
-                        ? '📍 আমার জিপিএস নিন'
-                        : '📍 Auto Detect GPS'}
+                        ? 'আমার জিপিএস নিন'
+                        : 'Auto Detect GPS'}
                     </span>
                   </button>
                 </div>

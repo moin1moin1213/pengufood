@@ -9,6 +9,7 @@ import {
   Clock,
   DollarSign,
   Download,
+  Edit2,
   FileText,
   Percent,
   Settings2,
@@ -73,6 +74,10 @@ export const AdminFinancePage: React.FC = () => {
   const [editingCommissionRider, setEditingCommissionRider] = useState<Rider | null>(null);
   const [riderBaseFeeInput, setRiderBaseFeeInput] = useState('30');
   const [riderCommPctInput, setRiderCommPctInput] = useState('85');
+
+  // Restaurant Commission Settings Modal State
+  const [editingCommissionRest, setEditingCommissionRest] = useState<Restaurant | null>(null);
+  const [restCommissionInput, setRestCommissionInput] = useState('12');
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -439,7 +444,7 @@ export const AdminFinancePage: React.FC = () => {
 
     setPayingRestaurant(null);
     showToast(
-      `✅ "${rest.name_bn || rest.name}" রেস্তোরাঁকে ${formatPrice(amt)} পে-আউট সফলভাবে সম্পন্ন ও হিসাবভুক্ত হয়েছে!`
+      `"${rest.name_bn || rest.name}" রেস্তোরাঁকে ${formatPrice(amt)} পে-আউট সফলভাবে সম্পন্ন ও হিসাবভুক্ত হয়েছে!`
     );
   };
 
@@ -479,7 +484,7 @@ export const AdminFinancePage: React.FC = () => {
 
     setPayingRider(null);
     showToast(
-      `✅ রাইডার "${rider.name_bn || rider.name}"-কে ${formatPrice(amt)} পে-আউট (তারিখ: ${riderPayoutDate}) সফলভাবে রেকর্ড করা হয়েছে!`
+      `রাইডার "${rider.name_bn || rider.name}"-কে ${formatPrice(amt)} পে-আউট (তারিখ: ${riderPayoutDate}) সফলভাবে রেকর্ড করা হয়েছে!`
     );
   };
 
@@ -497,9 +502,26 @@ export const AdminFinancePage: React.FC = () => {
     const pct = Math.min(100, Math.max(10, Math.round(Number(riderCommPctInput) || 85)));
     Store.updateRiderCommissionSettings(editingCommissionRider.id, fee, pct);
     showToast(
-      `✅ "${editingCommissionRider.name_bn || editingCommissionRider.name}" এর ডেলিভারি কমিশন (ন্যূনতম ৳${fee} / ${pct}%) আপডেট হয়েছে!`
+      `"${editingCommissionRider.name_bn || editingCommissionRider.name}" এর ডেলিভারি কমিশন (ন্যূনতম ৳${fee} / ${pct}%) আপডেট হয়েছে!`
     );
     setEditingCommissionRider(null);
+  };
+
+  // Open Restaurant Commission Settings Modal
+  const handleOpenEditRestaurantCommission = (rest: Restaurant) => {
+    setEditingCommissionRest(rest);
+    setRestCommissionInput(String(rest.commission_rate ?? 12));
+  };
+
+  const handleSaveRestaurantCommission = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCommissionRest) return;
+    const rate = Math.max(0, Math.min(100, Math.round(Number(restCommissionInput) || 0)));
+    Store.setRestaurantCommission(editingCommissionRest.id, rate);
+    showToast(
+      `"${editingCommissionRest.name_bn || editingCommissionRest.name}" এর কমিশন রেট ${rate}% নির্ধারণ করা হয়েছে!`
+    );
+    setEditingCommissionRest(null);
   };
 
   // Settle Pending Request from Restaurant
@@ -508,14 +530,14 @@ export const AdminFinancePage: React.FC = () => {
     Store.settleRestaurantPayout(req.id, trx);
     const rest = restaurants.find((r) => r.id === req.restaurant_id);
     showToast(
-      `✅ "${rest?.name_bn || rest?.name}" এর ${formatPrice(req.amount)} পে-আউট রিকোয়েস্ট পরিশোধিত হিসেবে রেকর্ড হয়েছে!`
+      `"${rest?.name_bn || rest?.name}" এর ${formatPrice(req.amount)} পে-আউট রিকোয়েস্ট পরিশোধিত হিসেবে রেকর্ড হয়েছে!`
     );
   };
 
   // Reject Pending Request from Restaurant
   const handleRejectRequest = (req: RestaurantPayoutRecord) => {
     Store.rejectRestaurantPayout(req.id, 'অ্যাডমিন কর্তৃক বাতিলকৃত');
-    showToast('⚠️ পে-আউট অনুরোধটি বাতিল করা হয়েছে।');
+    showToast('পে-আউট অনুরোধটি বাতিল করা হয়েছে।');
   };
 
   // CSV Export Handler (Orders + Payout Ledger)
@@ -687,7 +709,7 @@ export const AdminFinancePage: React.FC = () => {
       ],
       footerNote: 'পেঙ্গুফুড অ্যাডমিন ফাইন্যান্স প্যানেল থেকে স্বয়ংক্রিয়ভাবে প্রস্তুতকৃত রাইডার পে-আউট পিডিএফ স্টেটমেন্ট।',
     });
-    showToast('📄 রাইডার পে-আউট ও কমিশন রিপোর্ট পিডিএফ (PDF) ডাউনলোড হয়েছে!');
+    showToast('রাইডার পে-আউট ও কমিশন রিপোর্ট পিডিএফ (PDF) ডাউনলোড হয়েছে!');
   };
 
   // PDF Export: Full Finance, Restaurant Payouts, Rider Payouts & Ledger Report
@@ -807,7 +829,7 @@ export const AdminFinancePage: React.FC = () => {
       ],
       footerNote: 'পেঙ্গুফুড অ্যাডমিন ফাইন্যান্স প্যানেল থেকে স্বয়ংক্রিয়ভাবে প্রস্তুতকৃত পূর্ণাঙ্গ পে-আউট পিডিএফ স্টেটমেন্ট।',
     });
-    showToast('📄 পূর্ণাঙ্গ ফাইন্যান্স ও পে-আউট লেজার পিডিএফ (PDF) ডাউনলোড হয়েছে!');
+    showToast('পূর্ণাঙ্গ ফাইন্যান্স ও পে-আউট লেজার পিডিএফ (PDF) ডাউনলোড হয়েছে!');
   };
 
   // PDF Export: Single Rider Statement
@@ -872,7 +894,7 @@ export const AdminFinancePage: React.FC = () => {
         },
       ],
     });
-    showToast(`📄 রাইডার "${row.rider.name_bn || row.rider.name}"-এর পে-আউট PDF ডাউনলোড হয়েছে!`);
+    showToast(`রাইডার "${row.rider.name_bn || row.rider.name}"-এর পে-আউট PDF ডাউনলোড হয়েছে!`);
   };
 
   // PDF Export: Single Restaurant Statement
@@ -924,7 +946,7 @@ export const AdminFinancePage: React.FC = () => {
         },
       ],
     });
-    showToast(`📄 "${row.restaurant.name_bn || row.restaurant.name}"-এর পে-আউট PDF ডাউনলোড হয়েছে!`);
+    showToast(`"${row.restaurant.name_bn || row.restaurant.name}"-এর পে-আউট PDF ডাউনলোড হয়েছে!`);
   };
 
   return (
@@ -943,35 +965,36 @@ export const AdminFinancePage: React.FC = () => {
       )}
 
       {/* Header & Period Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {lang === 'bn'
-              ? 'ফাইন্যান্স, রেস্তোরাঁ ও রাইডার পে-আউট হিসাব'
-              : 'Finance, Restaurant & Rider Payouts'}
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            {lang === 'bn' ? 'ফাইন্যান্স ও পে-আউট হিসাব' : 'Finance & Payouts'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            রেস্তোরাঁ পে-আউট, রাইডার ডেলিভারি কমিশন, মোট আয় ও পেমেন্ট তারিখের পূর্ণাঙ্গ হিসাব
+          <p className="text-xs text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'রেস্তোরাঁ ও রাইডারদের কমিশন, লেনদেন এবং পে-আউট রেজিস্টার'
+              : 'Manage restaurant and rider payouts, commissions, and transaction logs'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-2xs">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {/* Period selector */}
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
             {(
               [
-                { id: 'today', label: 'আজকের (Daily)' },
-                { id: 'week', label: 'সাপ্তাহিক (Weekly)' },
-                { id: 'month', label: 'মাসিক (Monthly)' },
-                { id: 'all', label: 'সব (All)' },
+                { id: 'today', label: lang === 'bn' ? 'আজ' : 'Today' },
+                { id: 'week', label: lang === 'bn' ? 'এই সপ্তাহ' : 'Week' },
+                { id: 'month', label: lang === 'bn' ? 'এই মাস' : 'Month' },
+                { id: 'all', label: lang === 'bn' ? 'সব' : 'All' },
               ] as { id: ReportPeriod; label: string }[]
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setPeriod(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   period === tab.id
-                    ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                    ? 'bg-white text-slate-900 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -987,42 +1010,38 @@ export const AdminFinancePage: React.FC = () => {
                 ? handleDownloadRiderPayoutsPdf
                 : handleDownloadFullPayoutsPdf
             }
-            className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all"
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>
-              {activeTab === 'rider_payouts'
-                ? '📄 রাইডার পে-আউট PDF'
-                : '📄 পে-আউট রিপোর্ট PDF'}
-            </span>
+            <span>PDF রিপোর্ট</span>
           </button>
 
           <button
             type="button"
             onClick={activeTab === 'rider_payouts' ? handleDownloadRiderPayoutsCsv : handleDownloadCsv}
-            className="px-3.5 py-2 rounded-xl bg-[#202124] hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all"
           >
-            <Download className="w-3.5 h-3.5 text-[#FF6B1A]" />
-            <span>{activeTab === 'rider_payouts' ? 'রাইডার CSV' : 'লেজার CSV'}</span>
+            <Download className="w-3.5 h-3.5 text-slate-400" />
+            <span>CSV লেজার</span>
           </button>
         </div>
       </div>
 
-      {/* Section Navigation Tabs (Overview & Restaurants | Rider Payouts | All Ledger) */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      {/* Modern Segmented Navigation Tabs */}
+      <div className="bg-slate-100 p-1 rounded-2xl flex items-center gap-1 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+          className={`flex-1 min-w-[140px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'overview'
-              ? 'bg-[#202124] text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <StoreIcon className="w-4 h-4 text-[#FF6B1A]" />
-          <span>সার্বিক ফাইন্যান্স ও রেস্তোরাঁ পে-আউট</span>
+          <StoreIcon className="w-3.5 h-3.5 text-[#FF6B1A]" />
+          <span>রেস্তোরাঁ পে-আউট</span>
           {pendingRestaurantRequests.length > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px]">
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono leading-none">
               {pendingRestaurantRequests.length}
             </span>
           )}
@@ -1031,23 +1050,17 @@ export const AdminFinancePage: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('rider_payouts')}
-          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+          className={`flex-1 min-w-[140px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'rider_payouts'
-              ? 'bg-[#FF6B1A] text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Bike className="w-4 h-4" />
-          <span>রাইডার পে-আউট ও কমিশন (Rider Payouts)</span>
+          <Bike className="w-3.5 h-3.5 text-blue-600" />
+          <span>রাইডার কমিশন</span>
           {totalDueToRiders > 0 && (
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                activeTab === 'rider_payouts'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-amber-100 text-amber-800'
-              }`}
-            >
-              বকেয়া {formatPrice(totalDueToRiders)}
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-mono leading-none">
+              বকেয়া
             </span>
           )}
         </button>
@@ -1055,14 +1068,14 @@ export const AdminFinancePage: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('ledger')}
-          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer ${
+          className={`flex-1 min-w-[140px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'ledger'
-              ? 'bg-[#202124] text-white shadow-sm'
-              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              ? 'bg-white text-slate-900 shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <FileText className="w-4 h-4 text-emerald-500" />
-          <span>সব পে-আউট ও লেনদেন লেজার ({unifiedLedger.length})</span>
+          <FileText className="w-3.5 h-3.5 text-emerald-600" />
+          <span>লেনদেন লেজার ({unifiedLedger.length})</span>
         </button>
       </div>
 
@@ -1072,33 +1085,33 @@ export const AdminFinancePage: React.FC = () => {
       {activeTab === 'rider_payouts' && (
         <div className="space-y-6">
           {/* Rider Payouts KPI Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>মোট রাইডার ও ডেলিভারি</span>
-                <Bike className="w-4 h-4 text-[#FF6B1A]" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">মোট রাইডার</span>
+                <Bike className="w-4 h-4 text-[#FF6B1A] shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 font-mono">
-                {riders.length} জন রাইডার
+              <div className="text-xl sm:text-2xl font-bold text-slate-900 font-mono">
+                {riders.length} জন
               </div>
-              <p className="text-[11px] text-slate-500">
-                মোট সম্পন্ন ডেলিভারি:{' '}
+              <p className="text-[11px] text-slate-500 truncate">
+                মোট ডেলিভারি:{' '}
                 <strong className="text-slate-800">
                   {riderCommissionReports.reduce((s, r) => s + r.totalDeliveriesCount, 0)} টি
                 </strong>
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>রাইডারদের মোট অর্জিত কমিশন (Total Earnings)</span>
-                <Percent className="w-4 h-4 text-blue-600" />
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">মোট অর্জিত কমিশন</span>
+                <Percent className="w-4 h-4 text-blue-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-blue-700 font-mono">
+              <div className="text-xl sm:text-2xl font-bold text-blue-700 font-mono">
                 {formatPrice(totalCalculatedRiderEarningsAll)}
               </div>
-              <p className="text-[11px] text-slate-500">
-                নির্বাচিত সময়ে অর্জিত:{' '}
+              <p className="text-[11px] text-slate-500 truncate">
+                নির্বাচিত সময়ে:{' '}
                 <strong className="font-mono text-slate-700">
                   {formatPrice(
                     riderCommissionReports.reduce((s, r) => s + r.periodCommissionEarned, 0)
@@ -1107,32 +1120,32 @@ export const AdminFinancePage: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>মোট পরিশোধিত পে-আউট (Total Paid)</span>
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">পরিশোধিত পে-আউট</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-emerald-700 font-mono">
+              <div className="text-xl sm:text-2xl font-bold text-emerald-700 font-mono">
                 {formatPrice(totalPaidToRiders)}
               </div>
-              <p className="text-[11px] text-slate-500">
-                মোট পেমেন্ট সংখ্যা:{' '}
+              <p className="text-[11px] text-slate-500 truncate">
+                মোট পেমেন্ট:{' '}
                 <strong className="text-slate-700">
                   {riderPayouts.filter((p) => p.payout_type === 'rider_payment').length} বার
                 </strong>
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>রাইডারদের বকেয়া প্রাপ্য (Unpaid Due)</span>
-                <Wallet className="w-4 h-4 text-amber-600" />
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">বকেয়া প্রাপ্য</span>
+                <Wallet className="w-4 h-4 text-amber-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-amber-700 font-mono">
+              <div className="text-xl sm:text-2xl font-bold text-amber-700 font-mono">
                 {formatPrice(totalDueToRiders)}
               </div>
-              <p className="text-[11px] text-slate-500">
-                হাতে থাকা COD ক্যাশ:{' '}
+              <p className="text-[11px] text-slate-500 truncate">
+                হাতে থাকা COD:{' '}
                 <strong className="font-mono text-blue-700">
                   {formatPrice(riders.reduce((s, r) => s + (r.cod_collected || 0), 0))}
                 </strong>
@@ -1193,7 +1206,7 @@ export const AdminFinancePage: React.FC = () => {
                               </div>
                               <span className="block text-[11px] font-mono font-normal text-slate-400 mt-0.5">
                                 {row.rider.phone} •{' '}
-                                {row.rider.vehicle_type === 'bike' ? '🏍️ বাইক' : '🚲 সাইকেল'}
+                                {row.rider.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'}
                               </span>
                             </td>
 
@@ -1290,7 +1303,7 @@ export const AdminFinancePage: React.FC = () => {
                                     onClick={() => {
                                       Store.settleRiderCod(row.rider.id);
                                       showToast(
-                                        `✅ রাইডার "${row.rider.name_bn || row.rider.name}" থেকে ${formatPrice(row.rider.cod_collected)} COD ক্যাশ বুঝে নেওয়া হয়েছে!`
+                                        `রাইডার "${row.rider.name_bn || row.rider.name}" থেকে ${formatPrice(row.rider.cod_collected)} COD ক্যাশ বুঝে নেওয়া হয়েছে!`
                                       );
                                     }}
                                     className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
@@ -1338,7 +1351,7 @@ export const AdminFinancePage: React.FC = () => {
                                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                                       <div>
                                         <h4 className="text-xs font-extrabold text-slate-900">
-                                          📦 অর্ডার ভিত্তিক ডেলিভারি কমিশন হিসাব ({row.orderBreakdown.length} টি ডেলিভারি)
+                                          অর্ডার ভিত্তিক ডেলিভারি কমিশন হিসাব ({row.orderBreakdown.length} টি ডেলিভারি)
                                         </h4>
                                         <p className="text-[11px] text-slate-500">
                                           কমিশন ফর্মুলা: কাস্টমার ডেলিভারি ফি-এর {row.commPct}% অথবা ন্যূনতম {formatPrice(row.baseFee)}
@@ -1394,7 +1407,7 @@ export const AdminFinancePage: React.FC = () => {
                                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                                       <div>
                                         <h4 className="text-xs font-extrabold text-slate-900">
-                                          🗓️ পরিশোধিত পে-আউট ও পেমেন্ট তারিখের তালিকা ({row.paymentRecords.length} বার)
+                                          পরিশোধিত পে-আউট ও পেমেন্ট তারিখের তালিকা ({row.paymentRecords.length} বার)
                                         </h4>
                                         <p className="text-[11px] text-slate-500">
                                           রাইডারকে কবে, কত টাকা এবং কোন মাধ্যমে পরিশোধ করা হয়েছে তার রেকর্ড
@@ -1415,7 +1428,7 @@ export const AdminFinancePage: React.FC = () => {
                                             <div>
                                               <div className="flex items-center gap-2">
                                                 <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-bold">
-                                                  📅 পেমেন্ট তারিখ:{' '}
+                                                  পেমেন্ট তারিখ:{' '}
                                                   {new Date(
                                                     rec.payment_date || rec.created_at
                                                   ).toLocaleDateString('bn-BD', {
@@ -1575,64 +1588,59 @@ export const AdminFinancePage: React.FC = () => {
       {activeTab === 'overview' && (
         <div className="space-y-6">
           {/* Top Financial KPI Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>মোট কাস্টমার অর্ডার (COD)</span>
-                <DollarSign className="w-4 h-4 text-blue-600" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">কাস্টমার অর্ডার (COD)</span>
+                <DollarSign className="w-4 h-4 text-blue-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 font-mono">
+              <div className="text-xl sm:text-2xl font-bold text-slate-900 font-mono">
                 {formatPrice(totalCustomerCodPayable)}
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 truncate">
                 খাবার: {formatPrice(totalFoodSubtotal)} • ডেলিভারি: {formatPrice(totalDeliveryCharge)}
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>রেস্তোরাঁ পে-আউট হিসাব</span>
-                <StoreIcon className="w-4 h-4 text-[#FF6B1A]" />
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">রেস্তোরাঁ পে-আউট</span>
+                <StoreIcon className="w-4 h-4 text-[#FF6B1A] shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-emerald-700 font-mono">
-                পরিশোধিত: {formatPrice(totalSettledRestaurantPayouts)}
+              <div className="text-xl sm:text-2xl font-bold text-emerald-700 font-mono">
+                {formatPrice(totalSettledRestaurantPayouts)}
               </div>
-              <p className="text-[11px] text-slate-500">
-                বকেয়া পাওনা:{' '}
-                <strong className="text-amber-700 font-mono">
-                  {formatPrice(totalDueRestaurantPayouts)}
-                </strong>{' '}
-                • কমিশন আয়: {formatPrice(totalCommission)}
+              <p className="text-[11px] text-slate-500 truncate">
+                বকেয়া: <strong className="text-amber-700 font-mono">{formatPrice(totalDueRestaurantPayouts)}</strong>
               </p>
             </div>
 
             <div
               onClick={() => setActiveTab('rider_payouts')}
-              className="bg-white p-5 rounded-2xl border border-slate-200/90 hover:border-[#FF6B1A] transition-colors shadow-2xs space-y-1 cursor-pointer"
+              className="bg-white p-4 rounded-2xl border border-slate-200/90 hover:border-[#FF6B1A] transition-colors shadow-2xs space-y-1 cursor-pointer"
             >
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>রাইডার পে-আউট হিসাব (ট্যাব দেখুন →)</span>
-                <Bike className="w-4 h-4 text-emerald-600" />
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">রাইডার পে-আউট</span>
+                <Bike className="w-4 h-4 text-emerald-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-emerald-700 font-mono">
-                পরিশোধিত: {formatPrice(totalPaidToRiders)}
+              <div className="text-xl sm:text-2xl font-bold text-emerald-700 font-mono">
+                {formatPrice(totalPaidToRiders)}
               </div>
-              <p className="text-[11px] text-slate-500">
-                মোট আয়: {formatPrice(totalCalculatedRiderEarningsAll)} • বকেয়া:{' '}
-                <strong className="text-amber-700 font-mono">{formatPrice(totalDueToRiders)}</strong>
+              <p className="text-[11px] text-slate-500 truncate">
+                বকেয়া: <strong className="text-amber-700 font-mono">{formatPrice(totalDueToRiders)}</strong>
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>পেঙ্গুফুড নিট আয় (Net Revenue)</span>
-                <TrendingUp className="w-4 h-4 text-purple-600" />
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span className="truncate">প্ল্যাটফর্ম নিট আয়</span>
+                <TrendingUp className="w-4 h-4 text-purple-600 shrink-0" />
               </div>
-              <div className="text-2xl font-extrabold text-purple-700 font-mono">
+              <div className="text-xl sm:text-2xl font-bold text-purple-700 font-mono">
                 {formatPrice(netPlatformIncome)}
               </div>
-              <p className="text-[11px] text-slate-500">
-                কমিশন + ডেলিভারি মার্জিন ({formatPrice(deliveryMargin)})
+              <p className="text-[11px] text-slate-500 truncate">
+                কমিশন ও মার্জিন
               </p>
             </div>
           </div>
@@ -1703,7 +1711,7 @@ export const AdminFinancePage: React.FC = () => {
                           onClick={() => handleSettleRequest(req)}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
                         >
-                          ✅ পে-আউট কনফার্ম
+                          পে-আউট কনফার্ম
                         </button>
                         <button
                           type="button"
@@ -1815,8 +1823,17 @@ export const AdminFinancePage: React.FC = () => {
                         <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
                           {formatPrice(row.grossFoodSales)}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-[#FF6B1A] font-bold">
-                          {formatPrice(row.commission)} ({row.rate}%)
+                        <td className="py-3.5 px-4 text-right font-mono">
+                          <div className="text-[#FF6B1A] font-bold text-xs">{formatPrice(row.commission)}</div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditRestaurantCommission(row.restaurant)}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-[#FF6B1A] hover:underline cursor-pointer"
+                            title="কমিশন রেট পরিবর্তন করুন"
+                          >
+                            <span>রেট: {row.rate}%</span>
+                            <Edit2 className="w-2.5 h-2.5 text-slate-400" />
+                          </button>
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">
                           {formatPrice(row.netPayable)}
@@ -1926,7 +1943,7 @@ export const AdminFinancePage: React.FC = () => {
                       <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600">
                         {item.paymentDateLabel && (
                           <span className="font-bold text-slate-900 block">
-                            📅 {new Date(item.paymentDateLabel).toLocaleDateString('bn-BD')}
+                            {new Date(item.paymentDateLabel).toLocaleDateString('bn-BD')}
                           </span>
                         )}
                         <span className="text-[10px] text-slate-400">
@@ -1945,15 +1962,15 @@ export const AdminFinancePage: React.FC = () => {
                       <td className="py-3.5 px-4">
                         {item.category === 'restaurant_payout' ? (
                           <span className="px-2 py-0.5 rounded-md bg-orange-50 text-[#FF6B1A] border border-orange-200 font-bold text-[11px]">
-                            🏪 রেস্তোরাঁ পে-আউট
+                            রেস্তোরাঁ পে-আউট
                           </span>
                         ) : item.category === 'rider_payment' ? (
                           <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200 font-bold text-[11px]">
-                            🛵 রাইডার পে-আউট
+                            রাইডার পে-আউট
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px]">
-                            💰 রাইডার COD জমা
+                            রাইডার COD জমা
                           </span>
                         )}
                       </td>
@@ -2299,6 +2316,88 @@ export const AdminFinancePage: React.FC = () => {
                   className="px-5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold cursor-pointer"
                 >
                   কমিশন আপডেট করুন
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Individual Restaurant Commission Settings */}
+      {editingCommissionRest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  রেস্তোরাঁ কমিশন রেট পরিবর্তন
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {editingCommissionRest.name_bn || editingCommissionRest.name} ({editingCommissionRest.account_phone || editingCommissionRest.address_bn})
+                </p>
+              </div>
+              <button
+                onClick={() => setEditingCommissionRest(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveRestaurantCommission} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  প্ল্যাটফর্ম কমিশন হার (%) *
+                </label>
+                <div className="flex items-center gap-1.5 mb-2.5 flex-wrap">
+                  {[5, 8, 10, 12, 15, 20, 25].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setRestCommissionInput(String(pct))}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer font-mono ${
+                        Number(restCommissionInput) === pct
+                          ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-orange-50'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative">
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={100}
+                    value={restCommissionInput}
+                    onChange={(e) => setRestCommissionInput(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-base font-mono font-bold focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                    %
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400 mt-1.5 block">
+                  প্রতিটি খাবারের অর্ডারের মোট বিক্রি থেকে পেঙ্গুফুড প্ল্যাটফর্ম এই হারে কমিশন পাবে।
+                </span>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCommissionRest(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  কমিশন সেভ করুন
                 </button>
               </div>
             </form>

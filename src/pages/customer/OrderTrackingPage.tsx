@@ -538,8 +538,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                       {item.portion_size ? ` (${item.portion_size})` : ''}
                     </span>
                     {item.restaurant_name && (
-                      <span className="text-[11px] text-[#FF6B1A] font-semibold block">
-                        🏪 {item.restaurant_name}
+                      <span className="text-[11px] text-[#FF6B1A] font-semibold flex items-center gap-1">
+                        <StoreIcon className="w-3 h-3 shrink-0" />
+                        <span>{item.restaurant_name}</span>
                       </span>
                     )}
                     {item.special_note && (

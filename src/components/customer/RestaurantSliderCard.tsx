@@ -23,7 +23,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#C2410C',
     textColor: '#FFFFFF',
     badgeColor: '#1E293B',
-    defaultBadge: '🔥 সেরা',
+    defaultBadge: 'সেরা',
   },
   {
     id: 'dark_luxe',
@@ -33,7 +33,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#0F172A',
     textColor: '#FFFFFF',
     badgeColor: '#FF6B1A',
-    defaultBadge: '⭐ জনপ্রিয়',
+    defaultBadge: 'জনপ্রিয়',
   },
   {
     id: 'emerald_fresh',
@@ -43,7 +43,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#065F46',
     textColor: '#FFFFFF',
     badgeColor: '#F59E0B',
-    defaultBadge: '🌿 তাজা',
+    defaultBadge: 'তাজা',
   },
   {
     id: 'crimson_spice',
@@ -53,7 +53,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#9F1239',
     textColor: '#FFFFFF',
     badgeColor: '#FBBF24',
-    defaultBadge: '🌶️ স্পেশাল',
+    defaultBadge: 'স্পেশাল',
   },
   {
     id: 'royal_purple',
@@ -63,7 +63,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#4C1D95',
     textColor: '#FFFFFF',
     badgeColor: '#EC4899',
-    defaultBadge: '👑 প্রিমিয়াম',
+    defaultBadge: 'প্রিমিয়াম',
   },
   {
     id: 'gold_feast',
@@ -73,7 +73,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#92400E',
     textColor: '#FFFFFF',
     badgeColor: '#111827',
-    defaultBadge: '🍛 কাচ্চি',
+    defaultBadge: 'কাচ্চি',
   },
   {
     id: 'ocean_blue',
@@ -83,7 +83,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#075985',
     textColor: '#FFFFFF',
     badgeColor: '#10B981',
-    defaultBadge: '⚡ দ্রুত',
+    defaultBadge: 'দ্রুত ডেলিভারি',
   },
   {
     id: 'clean_white',
@@ -93,7 +93,7 @@ export const CARD_THEME_PRESETS: ThemePresetConfig[] = [
     bgGradientEnd: '#FFF7ED',
     textColor: '#1E293B',
     badgeColor: '#FF6B1A',
-    defaultBadge: '✨ নতুন',
+    defaultBadge: 'নতুন',
   },
 ];
 

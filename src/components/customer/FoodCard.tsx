@@ -1,4 +1,14 @@
-import { Check, Clock, Heart, Minus, Plus, Share2, Store as StoreIcon, Utensils } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  Clock,
+  Heart,
+  Minus,
+  Plus,
+  Share2,
+  Store as StoreIcon,
+  Utensils,
+} from 'lucide-react';
 import React, { useState } from 'react';
 import { useCart } from '../../context/CartContext';
 import { useFavorites } from '../../context/FavoritesContext';
@@ -133,8 +143,9 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
         )}
 
         {Array.isArray(food.images) && food.images.filter(Boolean).length > 1 && !copiedShare && (
-          <span className="absolute bottom-2 right-2 text-[10px] font-bold text-white bg-black/60 backdrop-blur-xs px-1.5 py-0.5 rounded-md">
-            📷 {food.images.filter(Boolean).slice(0, 4).length}
+          <span className="absolute bottom-2 right-2 text-[10px] font-semibold text-white bg-black/65 backdrop-blur-xs px-2 py-0.5 rounded-md flex items-center gap-1">
+            <Camera className="w-3 h-3" />
+            <span>{food.images.filter(Boolean).slice(0, 4).length}</span>
           </span>
         )}
       </div>

@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store as StoreIcon,
+  Utensils,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FoodCard } from '../../components/customer/FoodCard';
@@ -162,10 +163,10 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                 <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
                   {searchedPrice !== null
                     ? lang === 'bn'
-                      ? `💰 বাজেট সার্চ: ${formatPrice(searchedPrice)} (${formatPrice(
+                      ? `বাজেট সার্চ: ${formatPrice(searchedPrice)} (${formatPrice(
                           Math.max(0, searchedPrice - 50)
                         )} – ${formatPrice(searchedPrice + 50)} রেঞ্জের খাবার)`
-                      : `💰 Budget Search: ${formatPrice(searchedPrice)} (${formatPrice(
+                      : `Budget Search: ${formatPrice(searchedPrice)} (${formatPrice(
                           Math.max(0, searchedPrice - 50)
                         )} – ${formatPrice(searchedPrice + 50)} range)`
                     : `${lang === 'bn' ? 'অনুসন্ধানের ফলাফল' : 'Search Results'} (${
@@ -285,13 +286,24 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                   onClick={() => {
                     setSelectedCategory(isSelected ? null : cat.id);
                   }}
-                  className={`p-3 sm:p-4 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`group p-2.5 sm:p-3 rounded-2xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
                     isSelected
-                      ? 'border-[#FF6B1A] bg-orange-50/90 ring-2 ring-[#FF6B1A]/20 shadow-xs'
-                      : 'border-slate-200/90 bg-white hover:border-[#FF6B1A]/60 hover:shadow-xs'
+                      ? 'border-[#FF6B1A] bg-orange-50/70 ring-1 ring-[#FF6B1A] shadow-xs'
+                      : 'border-slate-200/80 bg-white hover:border-slate-300 hover:shadow-xs'
                   }`}
                 >
-                  <span className="text-2xl sm:text-3xl select-none">{cat.icon}</span>
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden bg-slate-100 border border-slate-200/80 flex items-center justify-center shrink-0">
+                    {cat.image_url ? (
+                      <img
+                        src={cat.image_url}
+                        alt={catName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                      />
+                    ) : (
+                      <Utensils className="w-5 h-5 text-slate-500" />
+                    )}
+                  </div>
                   <span
                     className={`text-xs font-bold line-clamp-1 ${
                       isSelected ? 'text-[#FF6B1A]' : 'text-slate-800'
@@ -309,16 +321,16 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
             })}
           </div>
 
-          {/* Selected Category Items Display (Shows immediately when a category like Burger is clicked) */}
+          {/* Selected Category Items Display */}
           {selectedCategory && (
             <div className="bg-white p-4 sm:p-6 rounded-2xl border-2 border-orange-200/90 shadow-sm space-y-4 animate-in fade-in duration-150">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xl">
-                    {categories.find((c) => c.id === selectedCategory)?.icon || '🍽️'}
-                  </span>
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center text-[#FF6B1A]">
+                    <Utensils className="w-4 h-4" />
+                  </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
                       {lang === 'bn'
                         ? categories.find((c) => c.id === selectedCategory)?.name_bn
                         : categories.find((c) => c.id === selectedCategory)?.name}{' '}
@@ -326,8 +338,8 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                     </h3>
                     <p className="text-[11px] text-slate-500">
                       {lang === 'bn'
-                        ? 'পছন্দের যেকোনো আইটেমে ❤️ ক্লিক করে ফেভারিট করে রাখতে পারেন'
-                        : 'Tap ❤️ on any item to save it to your favorites'}
+                        ? 'পছন্দের যেকোনো খাবার এক ক্লিকে অর্ডার বা সেভ করতে পারেন'
+                        : 'Order or save your favorite dishes in one click'}
                     </p>
                   </div>
                 </div>
@@ -571,8 +583,9 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                     className="hover:text-[#FF6B1A] cursor-pointer transition-colors font-bold text-[#FF6B1A] inline-flex items-center gap-1.5"
                     title="partner.pengufood.com"
                   >
+                    <StoreIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      🏪 {lang === 'bn' ? 'রেস্তোরাঁ পার্টনার পোর্টাল' : 'Restaurant Partner Portal'}
+                      {lang === 'bn' ? 'রেস্তোরাঁ পার্টনার পোর্টাল' : 'Restaurant Partner Portal'}
                     </span>
                   </a>
                 </li>

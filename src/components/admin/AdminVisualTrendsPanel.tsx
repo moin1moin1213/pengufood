@@ -121,7 +121,6 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
       const validOrders = orders.filter((o) => o.status !== 'cancelled');
 
       // Map real orders
-      let realMatchedCount = 0;
       validOrders.forEach((order) => {
         const orderDate = new Date(order.created_at);
         if (isNaN(orderDate.getTime())) return;
@@ -136,7 +135,6 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
           dayItem.ordersCount += 1;
           dayItem.revenue += order.total_amount;
           dayItem.deliveryFees += order.delivery_charge || 0;
-          realMatchedCount++;
         }
 
         const h = orderDate.getHours();
@@ -146,45 +144,6 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
         }
       });
 
-      // If store is newly set up or has fewer than 15 historical orders across the 30-day window,
-      // augment with realistic local food delivery benchmark modeling based on Mathbaria market patterns
-      // (peak lunch 12-2 PM, dinner 7-9 PM, typical 18-35 orders daily, average order ~৳380)
-      const needsBenchmark = realMatchedCount < 15;
-      if (needsBenchmark) {
-        // Deterministic pseudo-random seed based on day index
-        daysList.forEach((day, idx) => {
-          // Weekend/weekday multiplier
-          const isWeekend = idx % 7 === 5 || idx % 7 === 6; // Friday / Saturday in BD
-          const baseOrders = isWeekend ? 26 + (idx % 9) : 18 + (idx % 7);
-          const baseRev = Math.round(baseOrders * (340 + ((idx * 17) % 80)));
-
-          // Add to bucket if real orders are low
-          day.ordersCount += baseOrders;
-          day.revenue += baseRev;
-          day.deliveryFees += baseOrders * 35;
-        });
-
-        // Distribute benchmark orders across hours realistically
-        // Peak hours in BD: 12-14 (Lunch), 18-21 (Dinner)
-        const hourlyDistributionWeights = [
-          0.005, 0.002, 0.001, 0.001, 0.002, 0.005, // 00 - 05 Late night
-          0.015, 0.03, 0.045, 0.06, 0.075, // 06 - 10 Morning
-          0.11, 0.13, 0.09, // 11 - 13 Lunch Peak (high)
-          0.05, 0.06, 0.08, // 14 - 16 Afternoon
-          0.12, 0.15, 0.12, // 17 - 19 Dinner Peak (very high)
-          0.08, 0.05, 0.03, 0.015, // 20 - 23 Night
-        ];
-
-        const totalSyntheticOrders = daysList.reduce((s, d) => s + d.ordersCount, 0);
-        const totalSyntheticRev = daysList.reduce((s, d) => s + d.revenue, 0);
-
-        for (let h = 0; h < 24; h++) {
-          const weight = hourlyDistributionWeights[h] || 0.02;
-          hoursMap[h].ordersCount += Math.round(totalSyntheticOrders * weight);
-          hoursMap[h].revenue += Math.round(totalSyntheticRev * weight);
-        }
-      }
-
       // Calculate averages and format hourly items
       daysList.forEach((d) => {
         d.avgOrderValue = d.ordersCount > 0 ? Math.round(d.revenue / d.ordersCount) : 0;
@@ -192,7 +151,7 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
 
       const hourlyList: HourlyTrendItem[] = [];
       let maxHourOrders = 0;
-      let peakHourNum = 20; // default 8pm
+      let peakHourNum = -1;
 
       for (let h = 0; h < 24; h++) {
         const item = hoursMap[h];
@@ -205,7 +164,9 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
       for (let h = 0; h < 24; h++) {
         const isLunchPeak = h >= 12 && h <= 14;
         const isDinnerPeak = h >= 18 && h <= 21;
-        const isPeak = h === peakHourNum || (hoursMap[h].ordersCount >= maxHourOrders * 0.85);
+        const isPeak =
+          maxHourOrders > 0 &&
+          (h === peakHourNum || hoursMap[h].ordersCount >= maxHourOrders * 0.85);
 
         // Format 12-hour label
         const period = h >= 12 ? 'PM' : 'AM';
@@ -236,11 +197,23 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
       let dinnerOrders = 0;
       for (let h = 11; h <= 15; h++) lunchOrders += hoursMap[h].ordersCount;
       for (let h = 18; h <= 22; h++) dinnerOrders += hoursMap[h].ordersCount;
-      const mealTotal = lunchOrders + dinnerOrders || 1;
-      const lunchPct = Math.round((lunchOrders / mealTotal) * 100);
-      const dinnerPct = 100 - lunchPct;
+      const mealTotal = lunchOrders + dinnerOrders;
+      const lunchPct = mealTotal > 0 ? Math.round((lunchOrders / mealTotal) * 100) : 0;
+      const dinnerPct = mealTotal > 0 ? 100 - lunchPct : 0;
 
-      const peakItem = hourlyList.find((h) => h.hour === peakHourNum) || hourlyList[20];
+      const peakItem: HourlyTrendItem =
+        peakHourNum >= 0
+          ? hourlyList.find((h) => h.hour === peakHourNum) || hourlyList[0]
+          : {
+              hour: 0,
+              timeLabel: '--',
+              timeRange: '--',
+              ordersCount: 0,
+              revenue: 0,
+              isPeak: false,
+              isLunchPeak: false,
+              isDinnerPeak: false,
+            };
 
       return {
         dailyData: daysList,
@@ -489,10 +462,14 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
             </span>
           </div>
           <div className="text-base sm:text-lg font-black font-mono text-slate-900 truncate">
-            {peakHourInfo.timeRange}
+            {peakHourInfo.ordersCount > 0 ? peakHourInfo.timeRange : '--'}
           </div>
           <div className="text-[11px] text-slate-500 font-medium truncate">
-            ব্যস্ততম সময়: <strong className="text-rose-700">{peakHourInfo.ordersCount} টি অর্ডার</strong>
+            {peakHourInfo.ordersCount > 0 ? (
+              <>ব্যস্ততম সময়: <strong className="text-rose-700">{peakHourInfo.ordersCount} টি অর্ডার</strong></>
+            ) : (
+              'পর্যাপ্ত অর্ডার তথ্য নেই'
+            )}
           </div>
         </div>
 
@@ -589,7 +566,7 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
               </div>
               <div className="text-xs space-y-0.5">
                 <span className="font-bold text-slate-900 block">
-                  🛵 পিক আওয়ার রাইডার শিফট ও ডিসপ্যাচ ম্যানেজমেন্ট:
+                  পিক আওয়ার রাইডার শিফট ও ডিসপ্যাচ ম্যানেজমেন্ট:
                 </span>
                 <p className="text-slate-600 leading-relaxed">
                   সন্ধ্যা ৭:০০ থেকে রাত ৯:৩০ পর্যন্ত অর্ডারের ভলিউম সর্বোচ্চ (গড়ে {peakHourInfo.ordersCount} টি অর্ডার/ঘণ্টা)। এই সময়ে বেশি রাইডার সক্রিয় রাখতে বিশেষ রাইডার ইনসেন্টিভ বা নোটিফিকেশন পাঠান।
@@ -603,7 +580,7 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
               </div>
               <div className="text-xs space-y-0.5">
                 <span className="font-bold text-slate-900 block">
-                  🍳 কিচেন প্রস্তুতি ও রেস্তোরাঁ নোটিশ:
+                  কিচেন প্রস্তুতি ও রেস্তোরাঁ নোটিশ:
                 </span>
                 <p className="text-slate-600 leading-relaxed">
                   দুপুর ১২:০০ থেকে দুপুর ২:৩০-এ লাঞ্চ আইটেম এবং বিকেলে স্ন্যাক্সের অর্ডার বেশি থাকে। রেস্তোরাঁগুলোকে পিক আওয়ারের আগেই প্রয়োজনীয় খাবার প্রস্তুত রাখতে বার্তা দিন যাতে ডেলিভারি সময় কমে আসে।

@@ -155,7 +155,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
         setHeadline(food.name_bn);
         setHeadlineEn(food.name);
         setSubtitle(`${food.price} টাকায় এখনই অর্ডার করুন মঠবাড়িয়ায়!`);
-        setBadgeText('🔥 স্পেশাল খাবার • ৳' + food.price);
+        setBadgeText('স্পেশাল খাবার • ৳' + food.price);
       }
     }
   }, [selectedFoodId]);
@@ -289,7 +289,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
 
     ctx.fillStyle = '#FF6B1A';
     ctx.font = 'bold 18px system-ui, sans-serif';
-    ctx.fillText('⚡ 25–45 Mins Delivery', badgeX + 20, featY + 32);
+    ctx.fillText('25–45 Mins Delivery', badgeX + 20, featY + 32);
 
     // Feature 2
     ctx.beginPath();

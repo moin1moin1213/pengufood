@@ -477,7 +477,7 @@ export const AdminRidersPage: React.FC = () => {
                         {/* Vehicle & City */}
                         <td className="py-2.5 px-3">
                           <div className="font-semibold text-slate-800">
-                            {rider.vehicle_type === 'bike' ? '🏍️ বাইক' : '🚲 সাইকেল'}
+                            {rider.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'}
                             <span className="text-[11px] font-mono text-slate-500 ml-1">
                               (৳{rider.per_delivery_fee || 35}/ডেলিভারি)
                             </span>
@@ -673,7 +673,7 @@ export const AdminRidersPage: React.FC = () => {
                         </button>
                       </div>
                       <p className="text-[11px] font-mono text-slate-500 truncate">
-                        {rider.phone} · {rider.vehicle_type === 'bike' ? '🏍️ বাইক' : '🚲 সাইকেল'}
+                        {rider.phone} · {rider.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'}
                       </p>
                     </div>
                   </div>
@@ -809,7 +809,7 @@ export const AdminRidersPage: React.FC = () => {
                 >
                   {cities.map((c) => (
                     <option key={c.id} value={c.id}>
-                      📍 {c.name_bn} ({c.name}) — [{c.id}]
+                      {c.name_bn} ({c.name}) — [{c.id}]
                     </option>
                   ))}
                 </select>
@@ -884,8 +884,8 @@ export const AdminRidersPage: React.FC = () => {
                     onChange={(e) => setVehicleType(e.target.value as 'bike' | 'cycle')}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
                   >
-                    <option value="bike">🏍️ বাইক (Bike)</option>
-                    <option value="cycle">🚲 সাইকেল (Cycle)</option>
+                    <option value="bike">বাইক (Bike)</option>
+                    <option value="cycle">সাইকেল (Cycle)</option>
                   </select>
                 </div>
 
@@ -910,9 +910,9 @@ export const AdminRidersPage: React.FC = () => {
                     onChange={(e) => setStatus(e.target.value as 'online' | 'offline' | 'busy')}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
                   >
-                    <option value="online">🟢 Online</option>
-                    <option value="offline">⚪ Offline</option>
-                    <option value="busy">🟠 Busy</option>
+                    <option value="online">অনলাইন (Online)</option>
+                    <option value="offline">অফলাইন (Offline)</option>
+                    <option value="busy">ব্যস্ত (Busy)</option>
                   </select>
                 </div>
               </div>

@@ -492,18 +492,18 @@ export const AdminPromotionsPage: React.FC = () => {
                       <Link2 className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
                       {camp.link_type === 'food' && linkedFood ? (
                         <span className="font-bold text-slate-800 truncate">
-                          🍔 খাবার লিংক: {linkedFood.name_bn} ({formatPrice(linkedFood.price)})
+                          খাবার লিংক: {linkedFood.name_bn} ({formatPrice(linkedFood.price)})
                         </span>
                       ) : camp.link_type === 'restaurant' && linkedRest ? (
                         <span className="font-bold text-slate-800 truncate">
-                          🏪 রেস্তোরাঁ লিংক: {linkedRest.name_bn}
+                          রেস্তোরাঁ লিংক: {linkedRest.name_bn}
                         </span>
                       ) : camp.link_type === 'custom' ? (
                         <span className="font-mono text-slate-700 truncate">
-                          🔗 লিংক: {camp.target_url}
+                          লিংক: {camp.target_url}
                         </span>
                       ) : (
-                        <span className="text-slate-600">🍽️ সকল খাবার মেন্যু পেজ</span>
+                        <span className="text-slate-600">সকল খাবার মেন্যু পেজ</span>
                       )}
                     </div>
 
@@ -558,7 +558,7 @@ export const AdminPromotionsPage: React.FC = () => {
                 কাস্টমারদের ইন-অ্যাপ নোটিফিকেশন পাঠান (Push In-App Notification)
               </h2>
               <p className="text-xs text-slate-500">
-                এখান থেকে পাঠানো মেসেজ সাথে সাথে কাস্টমার অ্যাপের হেডারের নোটিফিকেশন বেল (🔔) আইকনে দেখা যাবে
+                এখান থেকে পাঠানো মেসেজ সাথে সাথে কাস্টমার অ্যাপের হেডারের নোটিফিকেশন বেল আইকনে দেখা যাবে
               </p>
             </div>
           </div>
@@ -582,7 +582,7 @@ export const AdminPromotionsPage: React.FC = () => {
                 required
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
-                placeholder="যেমন: 🎉 আজ কাচ্চি বিরিয়ানিতে ৩০% বিশেষ ছাড়!"
+                placeholder="যেমন: আজ কাচ্চি বিরিয়ানিতে ৩০% বিশেষ ছাড়!"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
               />
             </div>
@@ -601,10 +601,10 @@ export const AdminPromotionsPage: React.FC = () => {
                   }
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
                 >
-                  <option value="offer">🎁 স্পেশাল অফার</option>
-                  <option value="announcement">📢 ঘোষণা / আপডেট</option>
-                  <option value="order_update">📦 অর্ডার বার্তা</option>
-                  <option value="alert">⚡ জরুরি অ্যালার্ট</option>
+                  <option value="offer">স্পেশাল অফার</option>
+                  <option value="announcement">ঘোষণা / আপডেট</option>
+                  <option value="order_update">অর্ডার বার্তা</option>
+                  <option value="alert">জরুরি অ্যালার্ট</option>
                 </select>
               </div>
 
@@ -682,7 +682,7 @@ export const AdminPromotionsPage: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-slate-900 truncate">{item.title_bn}</span>
                       <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#FF6B1A] text-[10px] font-bold">
-                        {item.target_phone ? `📞 ${item.target_phone}` : 'সকল কাস্টমার'}
+                        {item.target_phone ? item.target_phone : 'সকল কাস্টমার'}
                       </span>
                     </div>
                     <p className="text-slate-600 text-[11px] mt-0.5 line-clamp-2">
@@ -752,7 +752,7 @@ export const AdminPromotionsPage: React.FC = () => {
                       {promo.discount_type === 'percentage'
                         ? `${promo.discount_value}% ছাড়`
                         : promo.discount_type === 'free_delivery'
-                        ? '🚚 ফ্রি ডেলিভারি'
+                        ? 'ফ্রি ডেলিভারি'
                         : `${formatPrice(promo.discount_value)} ছাড়`}
                     </span>
                   </div>
@@ -855,7 +855,7 @@ export const AdminPromotionsPage: React.FC = () => {
                   >
                     <option value="percentage">% শতাংশ ছাড়</option>
                     <option value="fixed">৳ নির্দিষ্ট টাকা ছাড়</option>
-                    <option value="free_delivery">🚚 ফ্রি ডেলিভারি</option>
+                    <option value="free_delivery">ফ্রি ডেলিভারি</option>
                   </select>
                 </div>
 
@@ -945,12 +945,12 @@ export const AdminPromotionsPage: React.FC = () => {
                 </span>
                 <span className="text-slate-500 font-semibold">
                   {campLinkType === 'food'
-                    ? '🍔 খাবারে লিংকড'
+                    ? 'খাবারে লিংকড'
                     : campLinkType === 'restaurant'
-                    ? '🏪 রেস্তোরাঁয় লিংকড'
+                    ? 'রেস্তোরাঁয় লিংকড'
                     : campLinkType === 'custom'
-                    ? '🔗 কাস্টম লিংক'
-                    : '🍽️ মেন্যু পেজ'}
+                    ? 'কাস্টম লিংক'
+                    : 'মেন্যু পেজ'}
                 </span>
               </div>
               <HeroBannerSlider
@@ -1012,7 +1012,7 @@ export const AdminPromotionsPage: React.FC = () => {
               {/* Target Link Selection: Food Item, Restaurant, Menu, or Custom URL */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/90 space-y-3">
                 <label className="block text-xs font-extrabold text-slate-800">
-                  🔗 ব্যানারে বা বাটনে ক্লিক করলে কোথায় নিয়ে যাবে? (Target Link)
+                  ব্যানারে বা বাটনে ক্লিক করলে কোথায় নিয়ে যাবে? (Target Link)
                 </label>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-bold">
@@ -1095,7 +1095,7 @@ export const AdminPromotionsPage: React.FC = () => {
                           const r = Store.getRestaurantById(f.restaurant_id);
                           return (
                             <option key={f.id} value={f.id}>
-                              🍔 {f.name_bn} — {formatPrice(f.price)}
+                              {f.name_bn} — {formatPrice(f.price)}
                               {r ? ` (${r.name_bn})` : ''}
                             </option>
                           );
@@ -1122,7 +1122,7 @@ export const AdminPromotionsPage: React.FC = () => {
                       >
                         {restaurants.map((r) => (
                           <option key={r.id} value={r.id}>
-                            🏪 {r.name_bn} ({r.name})
+                            {r.name_bn} ({r.name})
                           </option>
                         ))}
                       </select>
@@ -1160,7 +1160,7 @@ export const AdminPromotionsPage: React.FC = () => {
                       onChange={(e) => setCampShowButton(e.target.checked)}
                       className="w-4 h-4 text-[#FF6B1A] rounded"
                     />
-                    <span>🔘 ব্যানারে ক্লিকেবল বাটন দেখান (Clickable Action Button)</span>
+                    <span>ব্যানারে ক্লিকেবল বাটন দেখান (Clickable Action Button)</span>
                   </label>
                 </div>
 

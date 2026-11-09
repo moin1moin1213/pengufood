@@ -126,6 +126,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
 
   // Profile, Logo/Cover & Card Design Edit State
   const [profileSuccessMsg, setProfileSuccessMsg] = useState('');
+  const [profileErrorMsg, setProfileErrorMsg] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileForm, setProfileForm] = useState({
     name: '',
@@ -664,11 +665,11 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     if (!updated) return;
     if (pct > 0) {
       setActionSuccessMsg(
-        `🎉 "${food.name_bn || food.name}" খাবারে ${pct}% ডিসকাউন্ট চালু হয়েছে (নতুন মূল্য: ${formatPrice(updated.price)})!`
+        `"${food.name_bn || food.name}" খাবারে ${pct}% ডিসকাউন্ট চালু হয়েছে (নতুন মূল্য: ${formatPrice(updated.price)})!`
       );
     } else {
       setActionSuccessMsg(
-        `✂️ "${food.name_bn || food.name}" খাবারের ডিসকাউন্ট বন্ধ করা হয়েছে (মূল্য: ${formatPrice(updated.price)})!`
+        `"${food.name_bn || food.name}" খাবারের ডিসকাউন্ট বন্ধ করা হয়েছে (মূল্য: ${formatPrice(updated.price)})!`
       );
     }
     setTimeout(() => setActionSuccessMsg(''), 3500);
@@ -680,10 +681,10 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     const count = Store.setRestaurantDiscount(restaurant.id, pct);
     if (pct > 0) {
       setActionSuccessMsg(
-        `🎉 আপনার রেস্তোরাঁর সব খাবারে (${count} টি) ${pct}% ডিসকাউন্ট চালু করা হয়েছে!`
+        `আপনার রেস্তোরাঁর সব খাবারে (${count} টি) ${pct}% ডিসকাউন্ট চালু করা হয়েছে!`
       );
     } else {
-      setActionSuccessMsg(`✂️ আপনার রেস্তোরাঁর সকল খাবারের ডিসকাউন্ট বন্ধ (Off) করা হয়েছে!`);
+      setActionSuccessMsg(`আপনার রেস্তোরাঁর সকল খাবারের ডিসকাউন্ট বন্ধ করা হয়েছে!`);
     }
     setTimeout(() => setActionSuccessMsg(''), 4000);
   };
@@ -753,8 +754,8 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     setIsFoodModalOpen(false);
     setActionSuccessMsg(
       editingFood
-        ? `✅ "${newFood.name_bn}" আপডেট করা হয়েছে (${finalImagesList.length}টি ছবি)!`
-        : `🎉 নতুন খাবার "${newFood.name_bn}" সফলভাবে যুক্ত হয়েছে (${finalImagesList.length}টি ছবি)!`
+        ? `"${newFood.name_bn}" আপডেট করা হয়েছে (${finalImagesList.length}টি ছবি)!`
+        : `নতুন খাবার "${newFood.name_bn}" সফলভাবে যুক্ত হয়েছে (${finalImagesList.length}টি ছবি)!`
     );
     setTimeout(() => setActionSuccessMsg(''), 4000);
   };
@@ -762,7 +763,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   // Delete food item
   const handleDeleteFood = (id: string, nameBn: string) => {
     Store.deleteFood(id);
-    setActionSuccessMsg(`🗑️ "${nameBn}" খাবারটি মুছে ফেলা হয়েছে।`);
+    setActionSuccessMsg(`"${nameBn}" খাবারটি মুছে ফেলা হয়েছে।`);
     setTimeout(() => setActionSuccessMsg(''), 3000);
   };
 
@@ -823,9 +824,9 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
 
       setIsPayoutModalOpen(false);
       setActionSuccessMsg(
-        `🎉 ${formatPrice(
+        `${formatPrice(
           amountNum
-        )} উত্তোলনের অনুরোধ সফলভাবে জমা দেওয়া হয়েছে! অ্যাডমিন যাচাই করে আপনার অ্যাকাউন্টে টাকা পাঠিয়ে দিবেন।`
+        )} উত্তোলনের অনুরোধ সফলভাবে জমা দেওয়া হয়েছে। অ্যাডমিন যাচাই করে আপনার অ্যাকাউন্টে টাকা পাঠিয়ে দিবেন।`
       );
       setTimeout(() => setActionSuccessMsg(''), 5000);
     } finally {
@@ -909,10 +910,11 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
           latitude: res.coords!.latitude.toFixed(6),
           longitude: res.coords!.longitude.toFixed(6),
         }));
-        setProfileSuccessMsg('📍 লাইভ জিপিএস কোঅর্ডিনেট সনাক্ত হয়েছে!');
+        setProfileSuccessMsg('লাইভ জিপিএস কোঅর্ডিনেট সনাক্ত হয়েছে!');
         setTimeout(() => setProfileSuccessMsg(''), 3000);
       } else {
-        alert(res.error || 'জিপিএস সনাক্ত করা যায়নি।');
+        setProfileErrorMsg(res.error || 'জিপিএস সনাক্ত করা যায়নি।');
+        setTimeout(() => setProfileErrorMsg(''), 4000);
       }
     } catch {
       // ignore
@@ -1652,13 +1654,13 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
 
                         {order.status === 'out_for_delivery' && (
                           <span className="w-full text-center py-2 text-xs font-bold text-slate-500 bg-slate-100 rounded-xl">
-                            🛵 রাইডার ডেলিভারির পথে রয়েছে
+                            রাইডার ডেলিভারির পথে রয়েছে
                           </span>
                         )}
 
                         {order.status === 'delivered' && (
                           <span className="w-full text-center py-2 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl">
-                            ✅ ডেলিভারি সম্পন্ন হয়েছে
+                            ডেলিভারি সম্পন্ন হয়েছে
                           </span>
                         )}
                       </div>
@@ -2582,6 +2584,12 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
               </div>
             )}
 
+            {profileErrorMsg && (
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold animate-in fade-in flex items-center gap-2">
+                <span>{profileErrorMsg}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveProfile} className="space-y-6">
               {/* 1. RESTAURANT LOGO & COVER PHOTO UPLOAD */}
               <div className="p-5 rounded-2xl bg-orange-50/50 border border-orange-200/80 space-y-4">
@@ -2657,7 +2665,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                         [
                           { id: 'split', label: 'Split Card', sub: 'উপরে ছবি, নিচে রঙ' },
                           { id: 'overlay', label: 'Full Poster', sub: 'ছবির উপর নাম' },
-                          { id: 'offer', label: '🔥 Offer Card', sub: '১০০% ফুল ব্যানার' },
+                          { id: 'offer', label: 'Offer Card', sub: '১০০% ফুল ব্যানার' },
                           { id: 'circle', label: 'Circle Frame', sub: 'গোল ফ্রেমে ছবি' },
                           { id: 'compact', label: 'Glass Box', sub: 'ইনসেট ফ্রেম কার্ড' },
                         ] as { id: RestaurantCardLayout; label: string; sub: string }[]
@@ -2848,7 +2856,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                         onChange={(e) =>
                           setCardDesign((prev) => ({ ...prev, badgeText: e.target.value }))
                         }
-                        placeholder="যেমন: 🔥 সেরা কাচ্চি, ১০% ছাড়"
+                        placeholder="যেমন: সেরা কাচ্চি, ১০% ছাড়"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:border-[#FF6B1A]"
                       />
                     </div>
@@ -3009,7 +3017,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                       className="px-3 py-1.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
                     >
                       <Navigation className="w-3 h-3" />
-                      <span>📍 লোকেশন নিন</span>
+                      <span>লোকেশন নিন</span>
                     </button>
                   </div>
 
@@ -3388,7 +3396,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
               {Number(foodForm.discount_percent) > 0 && Number(foodForm.price) > 0 && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between">
                   <span>
-                    🎉 {foodForm.discount_percent}% ছাড়ের পর বিক্রয় মূল্য হবে:{' '}
+                    {foodForm.discount_percent}% ছাড়ের পর বিক্রয় মূল্য হবে:{' '}
                     <strong className="font-mono">
                       {formatPrice(
                         Math.max(

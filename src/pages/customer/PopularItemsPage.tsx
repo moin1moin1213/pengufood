@@ -90,10 +90,10 @@ export const PopularItemsPage: React.FC<PopularItemsPageProps> = ({
         {searchedPrice !== null && (
           <div className="px-3.5 py-2.5 rounded-xl bg-orange-50 border border-orange-200/80 text-xs font-bold text-slate-800">
             {lang === 'bn'
-              ? `💰 বাজেট সার্চ: ${formatPrice(searchedPrice)} (${formatPrice(
+              ? `বাজেট সার্চ: ${formatPrice(searchedPrice)} (${formatPrice(
                   Math.max(0, searchedPrice - 50)
                 )} – ${formatPrice(searchedPrice + 50)} রেঞ্জের জনপ্রিয় খাবার)`
-              : `💰 Budget Search: ${formatPrice(searchedPrice)} (${formatPrice(
+              : `Budget Search: ${formatPrice(searchedPrice)} (${formatPrice(
                   Math.max(0, searchedPrice - 50)
                 )} – ${formatPrice(searchedPrice + 50)} range)`}
           </div>

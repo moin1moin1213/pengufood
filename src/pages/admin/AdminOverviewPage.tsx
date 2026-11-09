@@ -328,8 +328,9 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
                             .join(', ')}
                         </div>
                         {order.items[0]?.restaurant_name && (
-                          <div className="text-[11px] text-[#FF6B1A] font-medium">
-                            🏪 {order.items[0].restaurant_name}
+                          <div className="text-[11px] text-[#FF6B1A] font-medium flex items-center gap-1">
+                            <StoreIcon className="w-3 h-3 shrink-0" />
+                            <span>{order.items[0].restaurant_name}</span>
                           </div>
                         )}
                       </td>
@@ -350,7 +351,7 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
                           <option value="">-- রাইডার দিন --</option>
                           {riders.map((r) => (
                             <option key={r.id} value={r.id}>
-                              {r.name_bn} ({r.vehicle_type === 'bike' ? '🏍️' : '🚲'})
+                              {r.name_bn} ({r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
                             </option>
                           ))}
                         </select>

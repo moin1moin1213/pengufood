@@ -11,6 +11,7 @@ import {
   Navigation,
   Phone,
   ShieldCheck,
+  Store as StoreIcon,
   Ticket,
   User,
 } from 'lucide-react';
@@ -217,8 +218,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         setGpsError(true);
         setErrorMsg(
           lang === 'bn'
-            ? '⚠️ অর্ডার করার জন্য আপনার ফোনের Location (GPS) অন করা বাধ্যতামূলক! অনুগ্রহ করে ফোনের লোকেশন অন করে "📍 লোকেশন অন করুন" বাটনে ক্লিক করে Allow দিন।'
-            : '⚠️ Turning on GPS Location is mandatory to place an order! Please enable Location and allow browser access.'
+            ? 'অর্ডার করার জন্য আপনার ফোনের লোকেশন (GPS) অন করা আবশ্যক। অনুগ্রহ করে ফোনের লোকেশন অন করে "লোকেশন অন করুন" বাটনে ক্লিক করে Allow দিন।'
+            : 'Turning on GPS Location is required to place an order. Please enable device Location and allow access.'
         );
         return;
       }
@@ -465,25 +466,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   </div>
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-black text-slate-900">
+                      <span className="text-xs font-bold text-slate-900">
                         {lang === 'bn'
-                          ? '📍 আপনার লাইভ লোকেশন (GPS)'
-                          : '📍 Your Live GPS Location'}
+                          ? 'লাইভ জিপিএস লোকেশন'
+                          : 'Live GPS Location'}
                       </span>
                       <span
-                        className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                           customerCoords
                             ? 'bg-emerald-600 text-white'
-                            : 'bg-red-600 text-white animate-pulse'
+                            : 'bg-red-600 text-white'
                         }`}
                       >
                         {customerCoords
                           ? lang === 'bn'
-                            ? '✓ অন করা আছে'
-                            : '✓ Verified'
+                            ? 'যাচাইকৃত'
+                            : 'Verified'
                           : lang === 'bn'
-                          ? '* বাধ্যতামূলক (Mandatory)'
-                          : '* Mandatory'}
+                          ? 'বাধ্যতামূলক'
+                          : 'Required'}
                       </span>
                     </div>
                     <span className="text-[11px] text-slate-600 block mt-0.5">
@@ -500,10 +501,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   type="button"
                   onClick={handleAutoDetectGPS}
                   disabled={isLocating}
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 self-start sm:self-auto transition-all ${
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 self-start sm:self-auto transition-all ${
                     customerCoords
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                      : 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white ring-2 ring-[#FF6B1A]/30'
+                      : 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white'
                   }`}
                 >
                   <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
@@ -514,11 +515,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                         : 'Locating...'
                       : customerCoords
                       ? lang === 'bn'
-                        ? '🔄 লোকেশন আপডেট করুন'
-                        : '🔄 Refresh GPS'
+                        ? 'লোকেশন আপডেট করুন'
+                        : 'Update Location'
                       : lang === 'bn'
-                      ? '📍 লোকেশন অন করুন (Allow GPS)'
-                      : '📍 Turn On GPS Location'}
+                      ? 'লোকেশন অন করুন'
+                      : 'Turn On Location'}
                   </span>
                 </button>
               </div>
@@ -585,8 +586,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               ) : (
                 <div className="p-3 bg-white/90 rounded-xl border border-orange-200 text-[11px] text-slate-700 leading-relaxed">
                   {lang === 'bn'
-                    ? '🔔 ডেলিভারি রাইডার যেনো সরাসরি আপনার সঠিক ঠিকানায় পৌঁছাতে পারে, তাই অর্ডার কনফার্ম করার আগে ফোনের Location (GPS) অন করে উপরে "📍 লোকেশন অন করুন" বাটনে ক্লিক করে Allow দিন।'
-                    : '🔔 Please turn on your device Location (GPS) and click "Turn On GPS Location" above so our rider can track and deliver to your exact spot.'}
+                    ? 'ডেলিভারি রাইডার যেন সরাসরি আপনার সঠিক ঠিকানায় পৌঁছাতে পারে, তাই অর্ডার কনফার্ম করার আগে ফোনের লোকেশন অন করে উপরে "লোকেশন অন করুন" বাটনে ক্লিক করুন।'
+                    : 'Please turn on your device Location and click "Turn On Location" above so our rider can track and deliver to your exact address.'}
                 </div>
               )}
 
@@ -683,8 +684,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                         </span>
                       )}
                       {restName && (
-                        <span className="text-[10px] text-[#FF6B1A] font-semibold block truncate">
-                          🏪 {restName}
+                        <span className="text-[10px] text-[#FF6B1A] font-semibold flex items-center gap-1 truncate">
+                          <StoreIcon className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{restName}</span>
                         </span>
                       )}
                       {special_note && (
@@ -715,7 +717,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   </span>
                   {distanceKm !== null && (
                     <span className="block text-[10px] text-emerald-700 font-bold">
-                      📍 রেস্তোরাঁ থেকে দূরত্ব: {distanceKm} কিমি
+                      রেস্তোরাঁ থেকে দূরত্ব: {distanceKm} কিমি
                     </span>
                   )}
                 </div>

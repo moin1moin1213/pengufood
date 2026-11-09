@@ -330,25 +330,24 @@ export const MenuPage: React.FC<MenuPageProps> = ({
             </button>
           </div>
 
-          {/* Row 2: Clean Category Pills Strip (Kept exactly as it is) */}
+          {/* Row 2: Clean Category Pills Strip (Human-crafted clean typography) */}
           {categories.length > 0 && (
             <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 pt-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
                 onClick={() => setSelectedCategoryId('all')}
-                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
                   selectedCategoryId === 'all'
-                    ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-slate-300'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
-                <span>🍽️</span>
                 <span>{lang === 'bn' ? 'সব খাবার' : 'All Items'}</span>
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                     selectedCategoryId === 'all'
-                      ? 'bg-white/25 text-white'
-                      : 'bg-slate-200/80 text-slate-600'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-500'
                   }`}
                 >
                   {allFoods.length}
@@ -364,19 +363,18 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedCategoryId(isSelected ? 'all' : c.id)}
-                    className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
-                        : 'bg-slate-50 text-slate-700 border-slate-200/80 hover:border-slate-300'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    <span>{c.icon || '🍽️'}</span>
                     <span>{catName}</span>
                     <span
                       className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                         isSelected
-                          ? 'bg-white/25 text-white'
-                          : 'bg-slate-200/80 text-slate-600'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-100 text-slate-500'
                       }`}
                     >
                       {count}
@@ -390,19 +388,21 @@ export const MenuPage: React.FC<MenuPageProps> = ({
           {/* Active Secondary Filter Chips Bar */}
           {activeSecondaryFilterCount > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100 text-xs">
-              <span className="text-[11px] font-bold text-slate-400">
+              <span className="text-[11px] font-medium text-slate-400">
                 {lang === 'bn' ? 'ফিল্টার:' : 'Active:'}
               </span>
 
               {selectedRestaurantId !== 'all' && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#FF6B1A] text-[11px] font-bold">
-                  🏪{' '}
-                  {restaurantMap.get(selectedRestaurantId)?.name_bn ||
-                    restaurantMap.get(selectedRestaurantId)?.name}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 text-[11px] font-semibold">
+                  <StoreIcon className="w-3 h-3 text-[#FF6B1A]" />
+                  <span>
+                    {restaurantMap.get(selectedRestaurantId)?.name_bn ||
+                      restaurantMap.get(selectedRestaurantId)?.name}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setSelectedRestaurantId('all')}
-                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    className="hover:text-red-600 cursor-pointer ml-0.5"
                     aria-label="Remove restaurant filter"
                   >
                     <X className="w-3 h-3" />
@@ -411,12 +411,13 @@ export const MenuPage: React.FC<MenuPageProps> = ({
               )}
 
               {searchedPrice !== null && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[#FF6B1A] text-[11px] font-bold">
-                  💰 {formatPrice(searchedPrice)}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 text-[11px] font-semibold">
+                  <Wallet className="w-3 h-3 text-[#FF6B1A]" />
+                  <span>{formatPrice(searchedPrice)}</span>
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    className="hover:text-red-600 cursor-pointer ml-0.5"
                     aria-label="Remove budget filter"
                   >
                     <X className="w-3 h-3" />
@@ -425,12 +426,13 @@ export const MenuPage: React.FC<MenuPageProps> = ({
               )}
 
               {showPopularOnly && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold">
-                  🔥 {lang === 'bn' ? 'জনপ্রিয়' : 'Popular'}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+                  <Flame className="w-3 h-3 text-amber-600 fill-amber-600" />
+                  <span>{lang === 'bn' ? 'জনপ্রিয়' : 'Popular'}</span>
                   <button
                     type="button"
                     onClick={() => setShowPopularOnly(false)}
-                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    className="hover:text-red-600 cursor-pointer ml-0.5"
                     aria-label="Remove popular filter"
                   >
                     <X className="w-3 h-3" />
@@ -439,12 +441,13 @@ export const MenuPage: React.FC<MenuPageProps> = ({
               )}
 
               {showFavoritesOnly && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
-                  ❤️ {lang === 'bn' ? 'পছন্দের খাবার' : 'Favorites'}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold">
+                  <Heart className="w-3 h-3 text-rose-600 fill-rose-600" />
+                  <span>{lang === 'bn' ? 'পছন্দের খাবার' : 'Favorites'}</span>
                   <button
                     type="button"
                     onClick={() => setShowFavoritesOnly(false)}
-                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    className="hover:text-red-600 cursor-pointer ml-0.5"
                     aria-label="Remove favorites filter"
                   >
                     <X className="w-3 h-3" />
@@ -453,19 +456,20 @@ export const MenuPage: React.FC<MenuPageProps> = ({
               )}
 
               {sortBy !== 'popular' && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold">
-                  ⇅{' '}
-                  {sortBy === 'price-asc'
-                    ? lang === 'bn'
-                      ? 'কম দাম আগে'
-                      : 'Price: Low'
-                    : lang === 'bn'
-                    ? 'বেশি দাম আগে'
-                    : 'Price: High'}
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold">
+                  <span>
+                    {sortBy === 'price-asc'
+                      ? lang === 'bn'
+                        ? 'কম দাম আগে'
+                        : 'Price: Low'
+                      : lang === 'bn'
+                      ? 'বেশি দাম আগে'
+                      : 'Price: High'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setSortBy('popular')}
-                    className="hover:opacity-75 cursor-pointer ml-0.5"
+                    className="hover:text-red-600 cursor-pointer ml-0.5"
                     aria-label="Reset sort"
                   >
                     <X className="w-3 h-3" />
@@ -476,7 +480,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
               <button
                 type="button"
                 onClick={handleResetSecondaryFilters}
-                className="text-[11px] text-slate-500 hover:text-[#FF6B1A] underline ml-1 font-semibold cursor-pointer"
+                className="text-[11px] text-slate-500 hover:text-red-600 underline ml-1 font-medium cursor-pointer"
               >
                 {lang === 'bn' ? 'সব মুছুন' : 'Clear all'}
               </button>
@@ -536,10 +540,10 @@ export const MenuPage: React.FC<MenuPageProps> = ({
               {groupedSections.map(({ category, items }) => (
                 <section key={category.id} className="space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
-                    <h2 className="text-base sm:text-lg font-extrabold text-[#202124] flex items-center gap-2">
-                      <span>{category.icon || '🍽️'}</span>
+                    <h2 className="text-base sm:text-lg font-bold text-[#202124] flex items-center gap-2">
+                      <Utensils className="w-4 h-4 text-[#FF6B1A]" />
                       <span>{lang === 'bn' ? category.name_bn : category.name}</span>
-                      <span className="text-xs font-bold text-slate-400">
+                      <span className="text-xs font-semibold text-slate-400">
                         ({items.length})
                       </span>
                     </h2>

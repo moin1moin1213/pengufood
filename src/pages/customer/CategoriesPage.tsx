@@ -163,9 +163,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <span className="text-3xl sm:text-4xl select-none">
-                          {cat.icon || '🍽️'}
-                        </span>
+                        <Utensils className="w-8 h-8 text-[#FF6B1A]/80" />
                       )}
                     </div>
 
@@ -204,13 +202,12 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => handleSelectCategory(cat.id)}
-                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#FF6B1A]'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                     }`}
                   >
-                    <span>{cat.icon || '🍽️'}</span>
                     <span>{lang === 'bn' ? cat.name_bn : cat.name}</span>
                   </button>
                 );
