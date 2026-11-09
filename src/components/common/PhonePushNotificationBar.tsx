@@ -1,4 +1,4 @@
-import { Bell, BellRing, CheckCircle2, Download, X } from 'lucide-react';
+import { Bell, BellRing, Download, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Store, subscribeToStore } from '../../services/store';
 import {
@@ -33,7 +33,6 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
     return false;
   });
 
-  const [justEnabled, setJustEnabled] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
 
@@ -382,42 +381,10 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
   }, [role]);
 
   const handleEnableNotifications = async () => {
-    const granted = await requestBrowserNotificationPermission(role);
+    await requestBrowserNotificationPermission(role);
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setPermission(Notification.permission);
     }
-    if (granted) {
-      setJustEnabled(true);
-      setTimeout(() => {
-        setJustEnabled(false);
-      }, 6000);
-    }
-  };
-
-  const handleSendTestNotification = async () => {
-    const roleTitles: Record<typeof role, { title: string; body: string }> = {
-      customer: {
-        title: '🛵 PenguFood লাইভ অর্ডার আপডেট!',
-        body: 'আপনার ফোনে পুশ নোটিফিকেশন সচল আছে। অর্ডারের প্রতিটি আপডেট এখানে দেখতে পাবেন!',
-      },
-      admin: {
-        title: '🚨 অ্যাডমিন অর্ডার অ্যালার্ট সচল!',
-        body: 'কাস্টমার নতুন অর্ডার করলেই দূরত্ব (KM) ও লোকেশনসহ আপনার ফোনে নোটিফিকেশন আসবে।',
-      },
-      rider: {
-        title: '🛵 রাইডার ডেলিভারি অ্যালার্ট সচল!',
-        body: 'নতুন অর্ডার বা ডেলিভারি অ্যাসাইন হলেই আপনার ফোনে ভাইব্রেশন ও নোটিফিকেশন আসবে।',
-      },
-      partner: {
-        title: '🍽️ রেস্তোরাঁ অর্ডার অ্যালার্ট সচল!',
-        body: 'নতুন অর্ডার আসামাত্রই আপনার ফোনে সাথে সাথে নোটিফিকেশন বেজে উঠবে।',
-      },
-    };
-    const msg = roleTitles[role];
-    await showBrowserNotification(msg.title, {
-      body: msg.body,
-      tag: `pengufood-test-${Date.now()}`,
-    });
   };
 
   const handleInstallApp = async () => {
@@ -438,57 +405,23 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
     return null;
   }
 
-  // Show confirmation bar briefly right after user enables notifications
-  if (permission === 'granted' && justEnabled) {
-    return (
-      <div className="bg-emerald-600 text-white px-4 py-2.5 shadow-md relative z-50">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-          <div className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>ফোনে পুশ নোটিফিকেশন সফলভাবে চালু হয়েছে!</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSendTestNotification}
-              className="px-3 py-1 rounded-full bg-white text-emerald-700 font-bold text-xs hover:bg-emerald-50 transition-colors cursor-pointer"
-            >
-              🔔 টেস্ট নোটিফিকেশন দেখুন
-            </button>
-            <button
-              type="button"
-              onClick={() => setJustEnabled(false)}
-              className="p-1 text-white/80 hover:text-white cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // If permission already granted and no install prompt needed or dismissed, stay invisible while listening in background
+  // If permission already granted or user dismissed, stay hidden while listening silently in background
   if (permission === 'granted' || dismissed) {
     return null;
   }
 
   return (
-    <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2.5 shadow-md border-b border-emerald-500/20 relative z-50">
-      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center shrink-0">
-            <BellRing className="w-4 h-4 text-emerald-400 animate-bounce" />
+    <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2 shadow-sm border-b border-emerald-500/20 relative z-50">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center shrink-0">
+            <BellRing className="w-3.5 h-3.5 text-emerald-400" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-bold text-white leading-tight">
-              ফোনে লাইভ অর্ডার নোটিফিকেশন চালু করুন
-            </p>
-            <p className="text-[11px] text-slate-300 truncate">
+            <p className="text-xs sm:text-sm font-semibold text-white leading-tight truncate">
               {permission === 'denied'
-                ? 'ব্রাউজার সেটিংস থেকে সাইট পারমিশনে Notification "Allow" করুন'
-                : 'অর্ডার ও ডেলিভারির প্রতিটি আপডেট ফোনের নোটিফিকেশন বারে পেতে চালু করুন'}
+                ? 'ব্রাউজার সেটিংস থেকে Notification "Allow" করুন'
+                : 'লাইভ অর্ডার ও ডেলিভারি আপডেট পেতে চান?'}
             </p>
           </div>
         </div>
@@ -498,10 +431,10 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
             <button
               type="button"
               onClick={handleEnableNotifications}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow-sm transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-sm transition-all cursor-pointer active:scale-95"
             >
-              <Bell className="w-3.5 h-3.5 fill-slate-950" />
-              <span>নোটিফিকেশন চালু করুন</span>
+              <Bell className="w-3 h-3 fill-slate-950" />
+              <span>Allow</span>
             </button>
           )}
 
@@ -509,10 +442,10 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
             <button
               type="button"
               onClick={handleInstallApp}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/15 transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-medium text-xs border border-white/15 transition-all cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">অ্যাপ ইনস্টল</span>
+              <span className="hidden sm:inline">ইনস্টল</span>
             </button>
           )}
 
@@ -529,3 +462,4 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
     </div>
   );
 };
+

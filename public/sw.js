@@ -2,7 +2,7 @@
 
 const ICON_URL = '/icon-192.png';
 const BADGE_URL = '/badge-96.png';
-const CACHE_NAME = 'pengufood-pwa-v4';
+const CACHE_NAME = 'pengufood-pwa-v5';
 
 function resolveNotificationUrl(urlPath) {
   if (!urlPath) return undefined;
@@ -18,9 +18,20 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['/', '/manifest.json', ICON_URL, BADGE_URL]).catch(() => {
-        // Ignore non-critical pre-cache errors
-      });
+      return cache
+        .addAll([
+          '/',
+          '/manifest.json',
+          ICON_URL,
+          BADGE_URL,
+          '/icon-512.png',
+          '/icon-maskable-192.png',
+          '/icon-maskable-512.png',
+          '/apple-touch-icon.png',
+        ])
+        .catch(() => {
+          // Ignore non-critical pre-cache errors
+        });
     })
   );
 });

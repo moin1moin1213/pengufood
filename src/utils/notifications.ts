@@ -169,15 +169,7 @@ export async function requestBrowserNotificationPermission(
 ): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
 
-  const wasAlreadyGranted = Notification.permission === 'granted';
   const { granted } = await subscribeToPushNotifications(role);
-
-  if (granted && !wasAlreadyGranted) {
-    await showBrowserNotification('🔔 ফোনে নোটিফিকেশন চালু হয়েছে!', {
-      body: 'এখন থেকে নতুন অর্ডার এবং ডেলিভারির লাইভ আপডেট সরাসরি আপনার ফোনে নোটিফিকেশন হিসেবে আসবে।',
-      tag: 'pengufood-permission-granted',
-    });
-  }
   return granted;
 }
 
