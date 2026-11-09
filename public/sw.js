@@ -1,13 +1,24 @@
 /* PenguFood Service Worker for Mobile Phone Push Notifications & Offline Support */
 
-const ICON_URL = '/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png';
-const CACHE_NAME = 'pengufood-pwa-v2';
+const ICON_URL = '/icon-192.png';
+const BADGE_URL = '/badge-96.png';
+const CACHE_NAME = 'pengufood-pwa-v4';
+
+function resolveNotificationUrl(urlPath) {
+  if (!urlPath) return undefined;
+  if (urlPath.startsWith('http://') || urlPath.startsWith('https://')) return urlPath;
+  try {
+    return new URL(urlPath, self.location.origin).href;
+  } catch {
+    return urlPath;
+  }
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['/', '/manifest.json', ICON_URL]).catch(() => {
+      return cache.addAll(['/', '/manifest.json', ICON_URL, BADGE_URL]).catch(() => {
         // Ignore non-critical pre-cache errors
       });
     })
@@ -50,10 +61,13 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const iconUrl = resolveNotificationUrl(payload.icon || ICON_URL);
+  const badgeUrl = resolveNotificationUrl(payload.badge || BADGE_URL);
+
   const options = {
     body: payload.body,
-    icon: payload.icon || ICON_URL,
-    badge: payload.badge || ICON_URL,
+    icon: iconUrl,
+    badge: badgeUrl,
     vibrate: [250, 120, 250, 120, 400],
     tag: payload.tag || 'pengufood-push',
     renotify: true,
@@ -78,13 +92,16 @@ self.addEventListener('message', (event) => {
 
   if (event.data.type === 'SHOW_PHONE_NOTIFICATION') {
     const { title, options = {} } = event.data;
+    const iconUrl = resolveNotificationUrl(options.icon || ICON_URL);
+    const badgeUrl = resolveNotificationUrl(options.badge || BADGE_URL);
+
     const mergedOptions = {
-      icon: ICON_URL,
-      badge: ICON_URL,
       vibrate: [250, 120, 250, 120, 400],
       renotify: true,
       requireInteraction: false,
       ...options,
+      icon: iconUrl,
+      badge: badgeUrl,
     };
 
     event.waitUntil(

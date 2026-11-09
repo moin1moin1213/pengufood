@@ -1,5 +1,17 @@
-const BRAND_ICON = '/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png';
+const BRAND_ICON = '/icon-192.png';
+const BADGE_ICON = '/badge-96.png';
 const PUSH_SUBSCRIPTION_STORAGE_KEY = 'pengufood_push_subscription_v1';
+
+function toAbsoluteNotificationUrl(path: string): string {
+  if (typeof window === 'undefined') return path;
+  if (!path) return '';
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  try {
+    return new URL(path, window.location.origin).href;
+  } catch {
+    return path;
+  }
+}
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 const recentNotificationTags = new Map<string, number>();
@@ -192,9 +204,10 @@ export async function showBrowserNotification(
 
   playPhoneNotificationAlert();
 
+  const resolvedIcon = toAbsoluteNotificationUrl(options?.icon || BRAND_ICON);
+  const resolvedBadge = toAbsoluteNotificationUrl(options?.badge || BADGE_ICON);
+
   const mergedOptions: any = {
-    icon: BRAND_ICON,
-    badge: BRAND_ICON,
     vibrate: [250, 120, 250, 120, 400],
     renotify: true,
     requireInteraction: false,
@@ -202,6 +215,8 @@ export async function showBrowserNotification(
       url: options?.url || window.location.pathname || '/',
     },
     ...options,
+    icon: resolvedIcon,
+    badge: resolvedBadge,
   };
 
   try {
