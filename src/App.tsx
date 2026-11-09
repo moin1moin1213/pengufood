@@ -105,6 +105,12 @@ function AppContent() {
   const isRestaurantSubdomain =
     typeof window !== 'undefined' &&
     /^(restaurant|resturent|partner|merchant)\./i.test(window.location.hostname);
+  const isRiderSubdomain =
+    typeof window !== 'undefined' &&
+    /^(rider|delivery)\./i.test(window.location.hostname);
+  const isAdminSubdomain =
+    typeof window !== 'undefined' &&
+    /^(admin|control)\./i.test(window.location.hostname);
 
   // Dynamic Client-Side SEO & OpenGraph Manager (Pulls live Restaurant, Category & Food images/details from Store)
   useEffect(() => {
@@ -145,15 +151,15 @@ function AppContent() {
     }
     const canonicalUrl = `${origin}${canonicalPath}`;
 
-    let seoTitle = 'PenguFood (পেঙ্গুফুড) – Online Food Delivery | Family time, Food time';
+    let seoTitle = 'PenguFood – Online Food Delivery | Family time, Food time';
     let seoDesc =
-      'PenguFood (পেঙ্গুফুড) – নম্বর ১ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম। আপনার প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে।';
+      'PenguFood – নম্বর ১ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম। আপনার প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে।';
     let seoKeywords =
-      'PenguFood, pengufood, পেঙ্গুফুড, Pengu Food, online food delivery Bangladesh, Biryani, Kacchi, Burger, Fast Food';
+      'PenguFood, pengufood, Pengu Food, online food delivery Bangladesh, Biryani, Kacchi, Burger, Fast Food';
     let seoImage = resolveStoreOgImage(
       allRestaurants[0]?.banner_url || allRestaurants[0]?.image_url || allFoods[0]?.image_url
     );
-    let seoImageAlt = 'PenguFood (পেঙ্গুফুড) – Family time, Food time';
+    let seoImageAlt = 'PenguFood – Family time, Food time';
     let ogType = 'website';
     let routeJsonLd: Record<string, unknown> | null = null;
 
@@ -182,17 +188,25 @@ function AppContent() {
       ? queryParams.get('category') || ''
       : '';
 
-    if (isRestaurantSubdomain || isFixedRestaurantPortalPath) {
+    if (isAdminSubdomain || pathname.startsWith('/admin')) {
+      seoTitle = 'PenguFood Admin – Central Operations Website';
+      seoDesc = 'PenguFood Central Admin Website – Multi-City Management, Orders, Restaurants, Riders & Finance.';
+      seoImage = defaultBrandImage;
+    } else if (isRiderSubdomain || pathname.startsWith('/rider')) {
+      seoTitle = 'PenguFood Rider – Delivery Partner Website';
+      seoDesc = 'PenguFood Rider Delivery Website – Live Order Dispatch, GPS Navigation, Earnings & Account Control.';
+      seoImage = defaultBrandImage;
+    } else if (isRestaurantSubdomain || isFixedRestaurantPortalPath) {
       if (
         pathname.startsWith('/restaurant/dashboard') ||
         pathname.startsWith('/restaurant/portal')
       ) {
-        seoTitle = 'Restaurant Dashboard – PenguFood Merchant Portal | পেঙ্গুফুড';
+        seoTitle = 'Restaurant Dashboard – PenguFood Partner Website';
       } else {
-        seoTitle = 'PenguFood Merchant – রেস্তোরাঁ পার্টনার পোর্টাল | পেঙ্গুফুড';
+        seoTitle = 'PenguFood Partner – রেস্তোরাঁ পার্টনার ওয়েবসাইট';
       }
       seoDesc =
-        'PenguFood (পেঙ্গুফুড) রেস্তোরাঁ পার্টনার পোর্টাল – আপনার রেস্তোরাঁ নিবন্ধন করুন, লোগো ও কভার যুক্ত করুন এবং অনলাইনে খাবার বিক্রি ও অর্ডার পরিচালনা করুন।';
+        'PenguFood রেস্তোরাঁ পার্টনার ওয়েবসাইট – আপনার রেস্তোরাঁ নিবন্ধন করুন, লোগো ও কভার যুক্ত করুন এবং অনলাইনে খাবার বিক্রি ও অর্ডার পরিচালনা করুন।';
       seoImage = defaultBrandImage;
     } else if (restaurantIdFromRoute) {
       const rest = Store.getRestaurantById(restaurantIdFromRoute);
@@ -447,8 +461,8 @@ function AppContent() {
     }
   }, [pathname, searchStr, isRestaurantSubdomain, seoTick]);
 
-  const isAdminRoute = pathname.startsWith('/admin');
-  const isAdminLogin = pathname === '/admin/login';
+  const isAdminRoute = isAdminSubdomain || pathname.startsWith('/admin');
+  const isAdminLogin = pathname === '/admin/login' || (isAdminSubdomain && pathname === '/login');
   const isRestaurantPortalRoute =
     isRestaurantSubdomain ||
     pathname === '/restaurant-portal' ||
@@ -458,6 +472,11 @@ function AppContent() {
     pathname === '/restaurant/portal' ||
     pathname === '/restaurant/partner' ||
     pathname === '/partner';
+  const isRiderPortalRoute =
+    isRiderSubdomain ||
+    pathname === '/rider' ||
+    pathname.startsWith('/rider/') ||
+    pathname === '/rider-portal';
 
   // Admin route security guard
   useEffect(() => {
@@ -466,9 +485,13 @@ function AppContent() {
     }
   }, [isAdminRoute, isAdminLogin, isAdmin]);
 
-  // Determine Customer Route Content
+  // Determine Customer / Partner / Rider Route Content
   const renderCustomerRoute = () => {
-    // Subdomain support: restaurant.pengufood.com or resturent.pengufood.com opens Restaurant Portal at root '/'
+    if (isRiderSubdomain) {
+      return <RiderPortalPage navigate={navigate} />;
+    }
+
+    // Subdomain support: partner.pengufood.com or restaurant.pengufood.com opens Partner Website at root '/'
     if (isRestaurantSubdomain) {
       if (pathname === '/register' || pathname === '/restaurant/register') {
         return <RestaurantAuthPage navigate={navigate} />;
@@ -668,7 +691,7 @@ function AppContent() {
       <SplashScreen />
       {isAdminRoute ? (
         renderAdminRoute()
-      ) : isRestaurantPortalRoute ? (
+      ) : isRestaurantPortalRoute || isRiderPortalRoute ? (
         <div className="min-h-screen bg-slate-50 flex flex-col flex-1">
           {renderCustomerRoute()}
         </div>

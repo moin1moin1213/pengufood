@@ -218,6 +218,19 @@ export const AdminRidersPage: React.FC = () => {
             ))}
           </select>
 
+          <a
+            href="/rider"
+            onClick={(e) => {
+              e.preventDefault();
+              window.history.pushState({}, '', '/rider');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Bike className="w-4 h-4" />
+            <span>{lang === 'bn' ? 'রাইডার প্যানেল খুলুন' : 'Open Rider Portal'}</span>
+          </a>
+
           <button
             onClick={handleOpenAdd}
             className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"

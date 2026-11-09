@@ -610,25 +610,6 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
   return (
     <div className="min-h-screen bg-gradient-to-br from-amber-50/50 via-white to-orange-50/60 py-10 px-4 sm:px-6">
       <div className="max-w-xl mx-auto">
-        {/* Back link */}
-        <button
-          type="button"
-          onClick={() => {
-            if (
-              typeof window !== 'undefined' &&
-              window.location.hostname.toLowerCase().startsWith('partner.')
-            ) {
-              window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
-              return;
-            }
-            navigate('/');
-          }}
-          className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-[#FF6B1A] mb-6 transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{lang === 'bn' ? 'গ্রাহক সাইটে ফিরে যান' : 'Back to Customer Store'}</span>
-        </button>
-
         {/* Active Session Notification */}
         {existingSession && (
           <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in duration-150">

@@ -1,7 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Bike, Phone, Lock, LogOut, CheckCircle2, Clock, MapPin, Navigation, DollarSign, Wallet, ShieldCheck, RefreshCw, Radio } from 'lucide-react';
+import {
+  Bike,
+  Phone,
+  Lock,
+  LogOut,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Navigation,
+  Wallet,
+  ShieldCheck,
+  RefreshCw,
+  User,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Package,
+  Store as StoreIcon,
+  MessageCircle,
+  AlertCircle,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
+import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow } from '@vis.gl/react-google-maps';
 import { Store, subscribeToStore } from '../../services/store';
-import { Rider, Order } from '../../types';
+import { Rider, Order, Restaurant } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { Logo } from '../../components/common/Logo';
 import { RiderEarningsPage } from './RiderEarningsPage';
@@ -14,7 +37,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   const { lang, formatPrice } = useLanguage();
   const [riders, setRiders] = useState<Rider[]>(() => Store.getRiders());
   const [orders, setOrders] = useState<Order[]>(() => Store.getOrders());
-  
+  const [restaurants, setRestaurants] = useState<Restaurant[]>(() => Store.getRestaurants());
+
   const [currentRider, setCurrentRider] = useState<Rider | null>(() => {
     const savedId = localStorage.getItem('pengufood_rider_session');
     if (savedId) {
@@ -23,11 +47,91 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     return null;
   });
 
+  // Login State
   const [phoneInput, setPhoneInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const [activeTab, setActiveTab] = useState<'orders' | 'earnings' | 'earnings-report'>('orders');
+  const [loginSuccessMsg, setLoginSuccessMsg] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // Forgot Password OTP State
+  const [authView, setAuthView] = useState<'login' | 'forgot'>('login');
+  const [resetPhone, setResetPhone] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetOtpToken, setResetOtpToken] = useState('');
+  const [resetVerifiedToken, setResetVerifiedToken] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetStep, setResetStep] = useState<'phone' | 'otp' | 'new_password'>('phone');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
+
+  // Portal Navigation Tabs
+  const [activeTab, setActiveTab] = useState<'orders' | 'map' | 'earnings-report' | 'profile'>('orders');
   const [isUpdatingLocation, setIsUpdatingLocation] = useState(false);
+  const [locationNotice, setLocationNotice] = useState('');
+  const [actionToast, setActionToast] = useState('');
+
+  // Google Maps State
+  const [mapsApiKey, setMapsApiKey] = useState<string>(
+    () => (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || ''
+  );
+  const [selectedMapMarker, setSelectedMapMarker] = useState<string | null>(null);
+
+  // Change Password Form State
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Profile Update Form State
+  const [profileNameBn, setProfileNameBn] = useState('');
+  const [profileNameEn, setProfileNameEn] = useState('');
+  const [profileZone, setProfileZone] = useState('');
+  const [profileVehicleType, setProfileVehicleType] = useState<'bike' | 'cycle'>('bike');
+  const [profileVehicleNumber, setProfileVehicleNumber] = useState('');
+  const [profileNid, setProfileNid] = useState('');
+  const [profileImageUrl, setProfileImageUrl] = useState('');
+  const [profileFeedback, setProfileFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!mapsApiKey) {
+      fetch('/api/maps/config')
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.apiKey) setMapsApiKey(d.apiKey);
+        })
+        .catch(() => {});
+    }
+  }, [mapsApiKey]);
+
+  useEffect(() => {
+    if (currentRider) {
+      setProfileNameBn(currentRider.name_bn || currentRider.name || '');
+      setProfileNameEn(currentRider.name || '');
+      setProfileZone(currentRider.zone || 'মঠবাড়িয়া পৌরসভা');
+      setProfileVehicleType(currentRider.vehicle_type || 'bike');
+      setProfileVehicleNumber(currentRider.vehicle_number || '');
+      setProfileNid(currentRider.nid_number || '');
+      setProfileImageUrl(currentRider.image_url || '');
+    }
+  }, [currentRider?.id]);
+
+  const showToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => {
+      setActionToast((prev) => (prev === msg ? '' : prev));
+    }, 3500);
+  };
 
   // Helper to play notification sound & browser push notification
   const playNewOrderAlert = (orderCode: string) => {
@@ -53,7 +157,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
     if ('Notification' in window) {
       if (Notification.permission === 'granted') {
-        new Notification('🚨 নতুন ডেলিভারি অর্ডার!', {
+        new Notification('নতুন ডেলিভারি অর্ডার!', {
           body: `অর্ডার #${orderCode} আপনার জন্য অ্যাসাইন করা হয়েছে।`,
           icon: '/favicon.ico',
         });
@@ -68,7 +172,10 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   useEffect(() => {
     if (!currentRider) return;
     const assigned = orders.filter(
-      (o) => o.assigned_rider_id === currentRider.id && o.status !== 'delivered' && o.status !== 'cancelled'
+      (o) =>
+        o.assigned_rider_id === currentRider.id &&
+        o.status !== 'delivered' &&
+        o.status !== 'cancelled'
     );
     if (assigned.length > prevAssignedCountRef.current && prevAssignedCountRef.current >= 0) {
       const latest = assigned[assigned.length - 1];
@@ -81,6 +188,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     const refresh = () => {
       setRiders(Store.getRiders());
       setOrders(Store.getOrders());
+      setRestaurants(Store.getRestaurants());
       if (currentRider) {
         const fresh = Store.getRiders().find((r) => r.id === currentRider.id);
         if (fresh) setCurrentRider(fresh);
@@ -91,9 +199,9 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     return () => unsub();
   }, [currentRider?.id]);
 
-  // Live Geolocation Tracking when online
+  // Live Geolocation Tracking when online or busy
   useEffect(() => {
-    if (!currentRider || currentRider.status !== 'online') return;
+    if (!currentRider || currentRider.status === 'offline') return;
 
     if ('geolocation' in navigator) {
       const watchId = navigator.geolocation.watchPosition(
@@ -104,12 +212,10 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             ...currentRider,
             latitude: lat,
             longitude: lng,
-            status: 'online',
           };
           Store.saveRider(updated);
           setCurrentRider(updated);
 
-          // Persist coordinates to rider_locations table in Supabase
           fetch('/api/rider/location', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -117,7 +223,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
               rider_id: currentRider.id,
               latitude: lat,
               longitude: lng,
-              status: 'online',
+              status: currentRider.status,
             }),
           }).catch(() => {});
         },
@@ -128,9 +234,53 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     }
   }, [currentRider?.status, currentRider?.id]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleManualLocationSync = () => {
+    if (!currentRider) return;
+    if (!('geolocation' in navigator)) {
+      setLocationNotice('আপনার ব্রাউজারে জিপিএস (Geolocation) সাপোর্ট করছে না।');
+      return;
+    }
+    setIsUpdatingLocation(true);
+    setLocationNotice('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const updated: Rider = {
+          ...currentRider,
+          latitude: lat,
+          longitude: lng,
+          status: currentRider.status === 'offline' ? 'online' : currentRider.status,
+        };
+        Store.saveRider(updated);
+        setCurrentRider(updated);
+
+        fetch('/api/rider/location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rider_id: currentRider.id,
+            latitude: lat,
+            longitude: lng,
+            status: updated.status,
+          }),
+        }).catch(() => {});
+
+        setIsUpdatingLocation(false);
+        showToast('লাইভ জিপিএস লোকেশন সফলভাবে আপডেট হয়েছে!');
+      },
+      () => {
+        setIsUpdatingLocation(false);
+        setLocationNotice('জিপিএস লোকেশন পাওয়া যায়নি। ব্রাউজারের Location Permission চালু করুন।');
+      },
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
+    setLoginSuccessMsg('');
     const cleanPhone = phoneInput.trim().replace(/[-\s]/g, '').slice(-11);
     const pass = passwordInput.trim();
 
@@ -139,19 +289,177 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       return;
     }
 
-    const found = riders.find((r) => r.phone.replace(/[-\s]/g, '').slice(-11) === cleanPhone);
-    if (!found) {
-      setLoginError(lang === 'bn' ? 'এই নম্বরে কোনো রাইডার অ্যাকাউন্ট পাওয়া যায়নি।' : 'No rider account found with this number.');
+    setIsLoggingIn(true);
+    try {
+      // 1. Check local store first so locally updated passwords or admin-created riders match
+      const localFound = Store.getRiders().find(
+        (r) => r.phone.replace(/[-\s]/g, '').slice(-11) === cleanPhone
+      );
+
+      // 2. Also query backend Supabase riders endpoint
+      const res = await fetch('/api/rider/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone, password: pass }),
+      });
+      const data = await res.json();
+
+      if (res.status === 401 && !localFound) {
+        setLoginError(data.message || 'ভুল পাসওয়ার্ড!');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      if (data?.success && data?.rider) {
+        // If localFound has a newer password set locally, respect either matching
+        if (localFound && localFound.password && pass) {
+          if (localFound.password !== pass && data.rider.password && data.rider.password !== pass) {
+            setLoginError(lang === 'bn' ? 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।' : 'Incorrect password!');
+            setIsLoggingIn(false);
+            return;
+          }
+        }
+        const mergedRider: Rider = {
+          ...(localFound || {}),
+          ...data.rider,
+          password: pass || localFound?.password || data.rider.password || '123456',
+        };
+        Store.saveRider(mergedRider);
+        setCurrentRider(mergedRider);
+        localStorage.setItem('pengufood_rider_session', mergedRider.id);
+        setIsLoggingIn(false);
+        return;
+      }
+
+      // Fallback to local rider check
+      if (!localFound) {
+        setLoginError(
+          lang === 'bn'
+            ? 'এই নম্বরে কোনো রাইডার অ্যাকাউন্ট পাওয়া যায়নি। অ্যাডমিনের সাথে যোগাযোগ করুন।'
+            : 'No rider account found with this number.'
+        );
+        setIsLoggingIn(false);
+        return;
+      }
+
+      const expectedPass = localFound.password || '123456';
+      if (pass !== expectedPass) {
+        setLoginError(lang === 'bn' ? 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন।' : 'Incorrect password!');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      setCurrentRider(localFound);
+      localStorage.setItem('pengufood_rider_session', localFound.id);
+    } catch {
+      const localFound = Store.getRiders().find(
+        (r) => r.phone.replace(/[-\s]/g, '').slice(-11) === cleanPhone
+      );
+      if (!localFound) {
+        setLoginError('এই নম্বরে কোনো রাইডার অ্যাকাউন্ট পাওয়া যায়নি।');
+      } else if ((localFound.password || '123456') !== pass) {
+        setLoginError('ভুল পাসওয়ার্ড!');
+      } else {
+        setCurrentRider(localFound);
+        localStorage.setItem('pengufood_rider_session', localFound.id);
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleSendResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError('');
+    const cleanPhone = resetPhone.trim().replace(/[-\s]/g, '').slice(-11);
+    if (!cleanPhone || cleanPhone.length !== 11) {
+      setResetError('সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন।');
       return;
     }
 
-    if (found.password && pass && found.password !== pass) {
-      setLoginError(lang === 'bn' ? 'ভুল পাসওয়ার্ড!' : 'Incorrect password!');
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/rider/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setResetError(data.message || 'ওটিপি পাঠানো সম্ভব হয়নি।');
+      } else {
+        setResetOtpToken(data.otpToken);
+        setResetStep('otp');
+      }
+    } catch {
+      setResetError('নেটওয়ার্ক ত্রুটি! আবার চেষ্টা করুন।');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleVerifyResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError('');
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/rider/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: resetPhone,
+          otp: resetOtp,
+          otpToken: resetOtpToken,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setResetError(data.message || 'ভুল ওটিপি কোড!');
+      } else {
+        setResetVerifiedToken(data.verifiedToken);
+        setResetStep('new_password');
+      }
+    } catch {
+      setResetError('ওটিপি যাচাই করা যায়নি।');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleCompleteResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError('');
+    if (resetNewPassword.trim().length < 4) {
+      setResetError('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
       return;
     }
-
-    setCurrentRider(found);
-    localStorage.setItem('pengufood_rider_session', found.id);
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/rider/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: resetPhone,
+          newPassword: resetNewPassword.trim(),
+          verifiedToken: resetVerifiedToken,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setResetError(data.message || 'পাসওয়ার্ড রিসেট করা যায়নি।');
+      } else {
+        Store.resetRiderPasswordByPhone(resetPhone, resetNewPassword.trim());
+        setPhoneInput(resetPhone.trim());
+        setPasswordInput(resetNewPassword.trim());
+        setAuthView('login');
+        setResetStep('phone');
+        setLoginSuccessMsg('পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন লগইন করুন।');
+      }
+    } catch {
+      setResetError('পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে।');
+    } finally {
+      setResetLoading(false);
+    }
   };
 
   const handleLogout = () => {
@@ -159,19 +467,129 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     localStorage.removeItem('pengufood_rider_session');
   };
 
-  const handleToggleStatus = () => {
+  const handleStatusChange = (nextStatus: Rider['status']) => {
     if (!currentRider) return;
-    const nextStatus = currentRider.status === 'online' ? 'offline' : 'online';
     const updated: Rider = { ...currentRider, status: nextStatus };
     Store.saveRider(updated);
     setCurrentRider(updated);
+    showToast(
+      nextStatus === 'online'
+        ? 'আপনি এখন অনলাইন (Online) আছেন'
+        : nextStatus === 'busy'
+        ? 'স্ট্যাটাস ব্যস্ত (Busy) করা হয়েছে'
+        : 'আপনি এখন অফলাইন (Offline) আছেন'
+    );
   };
 
   const handleUpdateOrderStatus = (orderId: string, nextStatus: Order['status']) => {
     Store.updateOrderStatus(orderId, nextStatus);
     setOrders(Store.getOrders());
+    if (nextStatus === 'out_for_delivery') {
+      showToast('অর্ডার পিকআপ সম্পন্ন! কাস্টমারের ঠিকানায় রওনা দিন।');
+    } else if (nextStatus === 'delivered') {
+      showToast('অভিনন্দন! ডেলিভারি সফলভাবে সম্পন্ন হয়েছে এবং আপনার আয় যোগ হয়েছে।');
+    }
   };
 
+  const handleAcceptOpenOrder = (orderId: string) => {
+    if (!currentRider) return;
+    if (currentRider.status === 'offline') {
+      handleStatusChange('online');
+    }
+    Store.assignRiderToOrder(orderId, currentRider.id);
+    setOrders(Store.getOrders());
+    showToast('অর্ডারটি আপনার নামে অ্যাসাইন করা হয়েছে!');
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentRider) return;
+    setPasswordFeedback(null);
+
+    if (newPassword.trim().length < 4) {
+      setPasswordFeedback({
+        type: 'error',
+        text: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+      });
+      return;
+    }
+
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      setPasswordFeedback({
+        type: 'error',
+        text: 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না!',
+      });
+      return;
+    }
+
+    setPasswordSaving(true);
+    const result = await Store.changeRiderPassword(
+      currentRider.id,
+      currentPassword,
+      newPassword
+    );
+    setPasswordSaving(false);
+
+    if (!result.success) {
+      setPasswordFeedback({
+        type: 'error',
+        text: result.message,
+      });
+      return;
+    }
+
+    const updatedRider: Rider = {
+      ...currentRider,
+      password: newPassword.trim(),
+    };
+    Store.saveRider(updatedRider);
+    setCurrentRider(updatedRider);
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordFeedback({
+      type: 'success',
+      text: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে! পরবর্তীতে নতুন পাসওয়ার্ড দিয়ে লগইন করবেন।',
+    });
+    showToast('পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!');
+  };
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentRider) return;
+    setProfileFeedback(null);
+
+    if (!profileNameBn.trim() && !profileNameEn.trim()) {
+      setProfileFeedback({
+        type: 'error',
+        text: 'অনুগ্রহ করে আপনার নাম লিখুন।',
+      });
+      return;
+    }
+
+    const updated: Rider = {
+      ...currentRider,
+      name: profileNameEn.trim() || profileNameBn.trim(),
+      name_bn: profileNameBn.trim() || profileNameEn.trim(),
+      zone: profileZone.trim(),
+      vehicle_type: profileVehicleType,
+      vehicle_number: profileVehicleNumber.trim() || undefined,
+      nid_number: profileNid.trim() || undefined,
+      image_url: profileImageUrl.trim() || undefined,
+    };
+
+    Store.saveRider(updated);
+    setCurrentRider(updated);
+    setProfileFeedback({
+      type: 'success',
+      text: 'প্রোফাইল তথ্য সফলভাবে সংরক্ষিত হয়েছে!',
+    });
+    showToast('প্রোফাইল আপডেট সম্পন্ন হয়েছে!');
+  };
+
+  // ============================================================================
+  // UNAUTHENTICATED VIEW: LOGIN & FORGOT PASSWORD
+  // ============================================================================
   if (!currentRider) {
     return (
       <div className="min-h-screen bg-[#202124] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
@@ -181,125 +599,363 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             {lang === 'bn' ? 'রাইডার ডেলিভারি পোর্টাল' : 'Rider Delivery Portal'}
           </h2>
           <p className="mt-1 text-xs text-neutral-400">
-            {lang === 'bn' ? 'PenguFood ডেলিভারি পার্টনার লগইন' : 'PenguFood Delivery Partner Login'}
+            {lang === 'bn' ? 'PenguFood ডেলিভারি পার্টনার অ্যাকাউন্ট' : 'PenguFood Delivery Partner Account'}
           </p>
         </div>
 
         <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
           <div className="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 border border-neutral-700/50 space-y-5">
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 text-xs font-bold text-slate-700">
-              <Bike className="w-4 h-4 text-[#FF6B1A]" />
-              <span>{lang === 'bn' ? 'রাইডার এক্সেস' : 'Rider Sign In'}</span>
-            </div>
+            {authView === 'login' ? (
+              <>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                    <Bike className="w-4 h-4 text-[#FF6B1A]" />
+                    <span>{lang === 'bn' ? 'রাইডার সাইন ইন' : 'Rider Sign In'}</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                    Live Dispatch
+                  </span>
+                </div>
 
-            {loginError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold">
-                {loginError}
+                {loginSuccessMsg && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{loginSuccessMsg}</span>
+                  </div>
+                )}
+
+                {loginError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {lang === 'bn' ? 'মোবাইল নম্বর' : 'Mobile Number'} *
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="tel"
+                        required
+                        value={phoneInput}
+                        onChange={(e) => setPhoneInput(e.target.value)}
+                        placeholder="01711000000"
+                        className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-bold text-slate-700">
+                        {lang === 'bn' ? 'পাসওয়ার্ড' : 'Password'} *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthView('forgot');
+                          setResetPhone(phoneInput);
+                          setResetError('');
+                        }}
+                        className="text-[11px] font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type={showLoginPassword ? 'text' : 'password'}
+                        required
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoggingIn}
+                    className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all shadow-md cursor-pointer"
+                  >
+                    {isLoggingIn
+                      ? 'যাচাই করা হচ্ছে...'
+                      : lang === 'bn'
+                      ? 'রাইডার ড্যাশবোর্ডে প্রবেশ করুন'
+                      : 'Enter Rider Dashboard'}
+                  </button>
+                </form>
+              </>
+            ) : (
+              /* Forgot Password Flow via SMS OTP */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                    <KeyRound className="w-4 h-4 text-[#FF6B1A]" />
+                    <span>পাসওয়ার্ড রিসেট (SMS OTP)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('login');
+                      setResetStep('phone');
+                      setResetError('');
+                    }}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    ← লগইনে ফিরুন
+                  </button>
+                </div>
+
+                {resetError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold">
+                    {resetError}
+                  </div>
+                )}
+
+                {resetStep === 'phone' && (
+                  <form onSubmit={handleSendResetOtp} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        আপনার নিবন্ধিত মোবাইল নম্বর দিন *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={resetPhone}
+                        onChange={(e) => setResetPhone(e.target.value)}
+                        placeholder="01711000000"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {resetLoading ? 'ওটিপি পাঠানো হচ্ছে...' : 'ওটিপি (OTP) পাঠান'}
+                    </button>
+                  </form>
+                )}
+
+                {resetStep === 'otp' && (
+                  <form onSubmit={handleVerifyResetOtp} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        ৬ ডিজিটের ওটিপি (OTP) কোড লিখুন *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={resetOtp}
+                        onChange={(e) => setResetOtp(e.target.value)}
+                        placeholder="123456"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-center tracking-widest text-base font-mono font-bold focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {resetLoading ? 'যাচাই হচ্ছে...' : 'ওটিপি যাচাই করুন'}
+                    </button>
+                  </form>
+                )}
+
+                {resetStep === 'new_password' && (
+                  <form onSubmit={handleCompleteResetPassword} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        নতুন পাসওয়ার্ড সেট করুন *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        placeholder="কমপক্ষে ৪ অক্ষর"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      {resetLoading ? 'সংরক্ষণ হচ্ছে...' : 'নতুন পাসওয়ার্ড সেভ করুন'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
-
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'bn' ? 'মোবাইল নম্বর' : 'Mobile Number'} *
-                </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    required
-                    value={phoneInput}
-                    onChange={(e) => setPhoneInput(e.target.value)}
-                    placeholder="01813097020"
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold transition-all shadow-md cursor-pointer"
-              >
-                {lang === 'bn' ? 'রাইডার ড্যাশবোর্ডে প্রবেশ করুন' : 'Enter Rider Dashboard'}
-              </button>
-            </form>
-
-            <div className="pt-3 border-t border-slate-100 text-center">
-              <button
-                onClick={() => navigate('/')}
-                className="text-xs text-slate-500 hover:text-[#FF6B1A] font-semibold transition-colors cursor-pointer"
-              >
-                ← {lang === 'bn' ? 'কাস্টমার ওয়েবসাইটে ফিরে যান' : 'Back to Customer Website'}
-              </button>
-            </div>
           </div>
         </div>
       </div>
     );
   }
 
+  // ============================================================================
+  // AUTHENTICATED RIDER DASHBOARD
+  // ============================================================================
   const assignedOrders = orders.filter(
-    (o) => o.assigned_rider_id === currentRider.id && o.status !== 'delivered' && o.status !== 'cancelled'
+    (o) =>
+      o.assigned_rider_id === currentRider.id &&
+      o.status !== 'delivered' &&
+      o.status !== 'cancelled'
   );
+
+  // Open unassigned orders in the same city/location that an online rider can claim
+  const availablePoolOrders = orders.filter(
+    (o) =>
+      !o.assigned_rider_id &&
+      ['pending', 'confirmed', 'preparing', 'ready'].includes(o.status) &&
+      (!currentRider.location_id ||
+        !o.location_id ||
+        o.location_id === currentRider.location_id)
+  );
+
   const completedOrders = orders.filter(
     (o) => o.assigned_rider_id === currentRider.id && o.status === 'delivered'
   );
 
+  const riderLat = currentRider.latitude || 22.2876;
+  const riderLng = currentRider.longitude || 89.961;
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Header */}
-      <header className="bg-[#202124] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-md">
+      <header className="bg-[#202124] text-white px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center font-bold">
-            <Bike className="w-5 h-5" />
-          </div>
+          {currentRider.image_url ? (
+            <img
+              src={currentRider.image_url}
+              alt={currentRider.name}
+              className="w-10 h-10 rounded-full object-cover border-2 border-[#FF6B1A]"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center font-bold">
+              <Bike className="w-5 h-5" />
+            </div>
+          )}
           <div>
-            <h1 className="text-sm sm:text-base font-extrabold">{currentRider.name_bn || currentRider.name}</h1>
-            <p className="text-[11px] text-neutral-400 font-mono">{currentRider.phone} • {currentRider.vehicle_type === 'bike' ? 'মোটরসাইকেল' : 'সাইকেল'}</p>
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-sm sm:text-base font-extrabold">
+                {currentRider.name_bn || currentRider.name}
+              </h1>
+              {currentRider.is_verified && (
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+            </div>
+            <p className="text-[11px] text-neutral-400 font-mono">
+              {currentRider.phone} • {currentRider.vehicle_type === 'bike' ? 'মোটরসাইকেল' : 'সাইকেল'}
+              {currentRider.zone ? ` • ${currentRider.zone}` : ''}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+          {/* Manual GPS Sync Button */}
           <button
-            onClick={handleToggleStatus}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-              currentRider.status === 'online'
-                ? 'bg-emerald-500 text-white shadow-xs'
-                : 'bg-neutral-700 text-neutral-300'
-            }`}
+            onClick={handleManualLocationSync}
+            disabled={isUpdatingLocation}
+            className="px-3 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Update GPS Coordinates"
           >
-            <span className={`w-2 h-2 rounded-full ${currentRider.status === 'online' ? 'bg-white animate-pulse' : 'bg-neutral-400'}`} />
-            <span>{currentRider.status === 'online' ? 'অনলাইন (Online)' : 'অফলাইন (Offline)'}</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-[#FF6B1A] ${isUpdatingLocation ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">GPS সিঙ্ক</span>
+          </button>
+
+          {/* Status Selector */}
+          <div className="flex items-center bg-neutral-800 p-0.5 rounded-full border border-neutral-700">
+            <button
+              onClick={() => handleStatusChange('online')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                currentRider.status === 'online'
+                  ? 'bg-emerald-500 text-white shadow-2xs'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${currentRider.status === 'online' ? 'bg-white animate-pulse' : 'bg-neutral-500'}`} />
+              <span>অনলাইন</span>
+            </button>
+            <button
+              onClick={() => handleStatusChange('busy')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                currentRider.status === 'busy'
+                  ? 'bg-amber-500 text-white shadow-2xs'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              ব্যস্ত
+            </button>
+            <button
+              onClick={() => handleStatusChange('offline')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                currentRider.status === 'offline'
+                  ? 'bg-neutral-600 text-white shadow-2xs'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              অফলাইন
+            </button>
+          </div>
+
+          {/* Quick Jump to Password & Profile */}
+          <button
+            onClick={() => setActiveTab('profile')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              activeTab === 'profile'
+                ? 'bg-[#FF6B1A] text-white'
+                : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200'
+            }`}
+            title="প্রোফাইল ও পাসওয়ার্ড পরিবর্তন"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">পাসওয়ার্ড ও প্রোফাইল</span>
           </button>
 
           <button
             onClick={handleLogout}
-            className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors cursor-pointer"
-            title="Logout"
+            className="p-2 rounded-xl bg-neutral-800 hover:bg-rose-600 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+            title="লগআউট (Logout)"
           >
             <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
 
+      {/* Toast Feedback Banner */}
+      {actionToast && (
+        <div className="bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 text-center shadow-sm flex items-center justify-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{actionToast}</span>
+        </div>
+      )}
+
+      {locationNotice && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-800 text-xs font-bold px-4 py-2 text-center">
+          {locationNotice}
+        </div>
+      )}
+
       {/* Main Content Area */}
-      <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-4">
+      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-5">
         {/* Metrics Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
@@ -307,6 +963,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             <span className="text-xl font-extrabold text-slate-900 font-mono mt-0.5 block">
               {currentRider.total_deliveries || completedOrders.length} টি
             </span>
+            <span className="text-[10px] text-slate-400">রেটিং: ★ {currentRider.rating || 5.0}</span>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
@@ -314,13 +971,15 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             <span className="text-xl font-extrabold text-emerald-600 font-mono mt-0.5 block">
               {formatPrice(currentRider.total_earnings || 0)}
             </span>
+            <span className="text-[10px] text-slate-400">কমিশন: {currentRider.commission_percent ?? 85}%</span>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-            <span className="text-[11px] font-bold text-slate-500 block">ক্যাশ কালেকশন (COD)</span>
+            <span className="text-[11px] font-bold text-slate-500 block">হাতে ক্যাশ (COD Due)</span>
             <span className="text-xl font-extrabold text-[#FF6B1A] font-mono mt-0.5 block">
               {formatPrice(currentRider.cod_collected || 0)}
             </span>
+            <span className="text-[10px] text-slate-400">জমা: {formatPrice(currentRider.cod_settled || 0)}</span>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
@@ -328,144 +987,752 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             <span className="text-xl font-extrabold text-slate-800 font-mono mt-0.5 block">
               {formatPrice(currentRider.per_delivery_fee || 35)}
             </span>
+            <span className="text-[10px] text-emerald-600 font-bold">ন্যূনতম গ্যারান্টি</span>
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="flex border-b border-slate-200 gap-6">
+        {/* Navigation Tabs */}
+        <div className="flex overflow-x-auto border-b border-slate-200 gap-2 sm:gap-6 no-scrollbar">
           <button
             onClick={() => setActiveTab('orders')}
-            className={`pb-3 text-xs sm:text-sm font-extrabold border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'orders' ? 'border-[#FF6B1A] text-[#FF6B1A]' : 'border-transparent text-slate-500 hover:text-slate-800'
+            className={`pb-3 px-2 text-xs sm:text-sm font-extrabold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'orders'
+                ? 'border-[#FF6B1A] text-[#FF6B1A]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            অ্যাসাইনড অর্ডার ({assignedOrders.length})
+            <Package className="w-4 h-4" />
+            <span>ডেলিভারি অর্ডার ({assignedOrders.length})</span>
+            {availablePoolOrders.length > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                +{availablePoolOrders.length} নতুন
+              </span>
+            )}
           </button>
+
           <button
-            onClick={() => setActiveTab('earnings')}
-            className={`pb-3 text-xs sm:text-sm font-extrabold border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'earnings' ? 'border-[#FF6B1A] text-[#FF6B1A]' : 'border-transparent text-slate-500 hover:text-slate-800'
+            onClick={() => setActiveTab('map')}
+            className={`pb-3 px-2 text-xs sm:text-sm font-extrabold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'map'
+                ? 'border-[#FF6B1A] text-[#FF6B1A]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            ডেলিভারি হিস্ট্রি ({completedOrders.length})
+            <MapPin className="w-4 h-4" />
+            <span>লাইভ ম্যাপ ও জিপিএস</span>
           </button>
+
           <button
             onClick={() => setActiveTab('earnings-report')}
-            className={`pb-3 text-xs sm:text-sm font-extrabold border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'earnings-report' ? 'border-[#FF6B1A] text-[#FF6B1A]' : 'border-transparent text-slate-500 hover:text-slate-800'
+            className={`pb-3 px-2 text-xs sm:text-sm font-extrabold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'earnings-report'
+                ? 'border-[#FF6B1A] text-[#FF6B1A]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            আয় ও টিপস রিপোর্ট (Earnings & Tips)
+            <TrendingUp className="w-4 h-4" />
+            <span>আয়, টিপস ও পে-আউট ({completedOrders.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('profile')}
+            className={`pb-3 px-2 text-xs sm:text-sm font-extrabold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'profile'
+                ? 'border-[#FF6B1A] text-[#FF6B1A]'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <User className="w-4 h-4" />
+            <span>প্রোফাইল ও পাসওয়ার্ড পরিবর্তন</span>
           </button>
         </div>
 
-        {/* Tab 3: Earnings & Tips Report */}
+        {/* ===================================================================== */}
+        {/* TAB 1: ASSIGNED & AVAILABLE ORDERS                                    */}
+        {/* ===================================================================== */}
+        {activeTab === 'orders' && (
+          <div className="space-y-6">
+            {/* Active Assigned Deliveries */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                  <span>আপনার অ্যাসাইনড ডেলিভারি ({assignedOrders.length})</span>
+                </h2>
+              </div>
+
+              {assignedOrders.map((order) => {
+                const rest = restaurants.find(
+                  (r) =>
+                    r.id === (order as any).restaurant_id ||
+                    r.name === order.restaurant_name ||
+                    r.name_bn === order.restaurant_name
+                );
+                const restName = order.restaurant_name || rest?.name_bn || rest?.name || 'PenguFood Partner Restaurant';
+                const restAddress = rest?.address_bn || rest?.address || 'মঠবাড়িয়া বাজার';
+                const restPhone = rest?.account_phone || '';
+                const riderFee = order.rider_payment || currentRider.per_delivery_fee || 35;
+
+                const customerNavQuery =
+                  order.customer_lat && order.customer_lng
+                    ? `${order.customer_lat},${order.customer_lng}`
+                    : order.delivery_address;
+
+                return (
+                  <div
+                    key={order.id}
+                    className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4"
+                  >
+                    {/* Order Top Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-mono font-extrabold text-[#FF6B1A]">
+                            অর্ডার #{order.order_code}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
+                            {order.payment_method || 'COD'}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 block mt-0.5">
+                          অর্ডার সময়: {new Date(order.created_at).toLocaleTimeString()}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="px-3 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-extrabold">
+                          {order.status === 'confirmed'
+                            ? 'কনফার্মড (Confirmed)'
+                            : order.status === 'preparing'
+                            ? 'রান্না হচ্ছে (Preparing)'
+                            : order.status === 'ready'
+                            ? 'পিকআপের জন্য প্রস্তুত (Ready)'
+                            : order.status === 'out_for_delivery'
+                            ? 'ডেলিভারিতে পথে (On the Way)'
+                            : order.status}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Pickup & Customer Cards */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      {/* Restaurant Pickup Box */}
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1">
+                            <StoreIcon className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                            <span>১. পিকআপ (রেস্তোরাঁ)</span>
+                          </span>
+                          {restPhone && (
+                            <a
+                              href={`tel:${restPhone}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-[#FF6B1A] font-bold text-[11px]"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>কল করুন</span>
+                            </a>
+                          )}
+                        </div>
+                        <p className="font-extrabold text-slate-900 text-sm">{restName}</p>
+                        <p className="text-slate-600">{restAddress}</p>
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                            rest?.latitude && rest?.longitude
+                              ? `${rest.latitude},${rest.longitude}`
+                              : `${restName} ${restAddress}`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:underline pt-1"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          <span>রেস্তোরাঁর লোকেশন ম্যাপে দেখুন</span>
+                        </a>
+                      </div>
+
+                      {/* Customer Drop-off Box */}
+                      <div className="p-3.5 rounded-xl bg-orange-50/50 border border-orange-200/70 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-extrabold text-orange-800 uppercase flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                            <span>২. ডেলিভারি (কাস্টমার)</span>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={`tel:${order.customer_phone}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-[11px]"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>কল</span>
+                            </a>
+                            <a
+                              href={`https://wa.me/88${order.customer_phone.replace(/\D/g, '').slice(-11)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-bold text-[11px]"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                          </div>
+                        </div>
+                        <p className="font-extrabold text-slate-900 text-sm">
+                          {order.customer_name} ({order.customer_phone})
+                        </p>
+                        <p className="text-slate-700 font-medium">{order.delivery_address}</p>
+                        {order.delivery_area && (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-white border border-orange-200 text-[10px] font-bold text-orange-800">
+                            এলাকা: {order.delivery_area}
+                          </span>
+                        )}
+                        <div className="pt-1">
+                          <a
+                            href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                              customerNavQuery
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>গুগল ম্যাপস ডিরেকশন (Navigate)</span>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Order Items List */}
+                    {Array.isArray(order.items) && order.items.length > 0 && (
+                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/70 space-y-1.5">
+                        <span className="text-[11px] font-extrabold text-slate-600 block">
+                          খাবারের তালিকা ({order.items.length} আইটেম):
+                        </span>
+                        <div className="divide-y divide-slate-200/60">
+                          {order.items.map((item, idx) => (
+                            <div
+                              key={item.id || idx}
+                              className="py-1.5 flex items-center justify-between text-xs"
+                            >
+                              <span className="font-bold text-slate-800">
+                                {item.quantity}x {item.food_name_bn || item.food_name}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-700">
+                                {formatPrice(item.total_price || item.unit_price * item.quantity)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        {order.special_instructions && (
+                          <p className="text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200 mt-1">
+                            <strong>কাস্টমার নোট:</strong> {order.special_instructions}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Bottom Action Bar */}
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-4">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">কাস্টমার থেকে আদায়যোগ্য (COD):</span>
+                          <span className="text-base font-extrabold font-mono text-slate-900">
+                            {formatPrice(order.total_amount)}
+                          </span>
+                        </div>
+                        <div className="pl-4 border-l border-slate-200">
+                          <span className="text-[11px] text-slate-500 block">আপনার ডেলিভারি আয়:</span>
+                          <span className="text-sm font-extrabold font-mono text-emerald-600">
+                            +{formatPrice(riderFee)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {order.status !== 'out_for_delivery' && (
+                          <button
+                            onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
+                            className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
+                          >
+                            পিকআপ সম্পন্ন (Picked Up)
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
+                          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
+                        >
+                          ডেলিভারি সম্পন্ন (Delivered)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {assignedOrders.length === 0 && (
+                <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
+                  <Bike className="w-12 h-12 text-slate-300 mx-auto" />
+                  <h3 className="text-sm font-bold text-slate-700">
+                    বর্তমানে আপনার কোনো চলমান অ্যাসাইনড অর্ডার নেই
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    নিচে ওপেন ডেলিভারি পুল থেকে অর্ডার গ্রহণ করুন অথবা অ্যাডমিন অ্যাসাইন করার জন্য অপেক্ষা করুন।
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Open Delivery Pool (Unassigned Orders) */}
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#FF6B1A]" />
+                    <span>ওপেন ডেলিভারি পুল - আন-অ্যাসাইনড অর্ডার ({availablePoolOrders.length})</span>
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    আপনার এরিয়ার যেসব অর্ডারে এখনো রাইডার যুক্ত হয়নি, সেগুলো নিজে গ্রহণ করতে পারেন
+                  </p>
+                </div>
+              </div>
+
+              {availablePoolOrders.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {availablePoolOrders.map((order) => {
+                    const rest = restaurants.find(
+                      (r) =>
+                        r.id === (order as any).restaurant_id ||
+                        r.name === order.restaurant_name ||
+                        r.name_bn === order.restaurant_name
+                    );
+                    const restName = order.restaurant_name || rest?.name_bn || rest?.name || 'Restaurant';
+                    const estFee = order.rider_payment || currentRider.per_delivery_fee || 35;
+
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between gap-3 hover:border-[#FF6B1A]/50 transition-all"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-mono font-extrabold text-slate-900">
+                              অর্ডার #{order.order_code}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold font-mono">
+                              আয়: +{formatPrice(estFee)}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-slate-800">
+                            রেস্তোরাঁ: {restName}
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            ডেলিভারি ঠিকানা: {order.delivery_address}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-mono">
+                            মোট বিল (COD): {formatPrice(order.total_amount)} • {order.items?.length || 1} আইটেম
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={() => handleAcceptOpenOrder(order.id)}
+                          className="w-full py-2.5 rounded-xl bg-[#202124] hover:bg-[#FF6B1A] text-white text-xs font-extrabold transition-colors cursor-pointer"
+                        >
+                          অর্ডারটি গ্রহণ করুন (Accept Delivery)
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center text-xs text-slate-400">
+                  এই মুহূর্তে ওপেন পুলে কোনো আন-অ্যাসাইনড অর্ডার নেই।
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* TAB 2: LIVE GOOGLE MAP & GPS TRACKER                                  */}
+        {/* ===================================================================== */}
+        {activeTab === 'map' && (
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden space-y-4 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  লাইভ ডেলিভারি ম্যাপ ও জিপিএস ট্র্যাকার
+                </h2>
+                <p className="text-xs text-slate-500 font-mono">
+                  আপনার বর্তমান অবস্থান: {riderLat.toFixed(5)}, {riderLng.toFixed(5)}
+                </p>
+              </div>
+              <button
+                onClick={handleManualLocationSync}
+                disabled={isUpdatingLocation}
+                className="px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isUpdatingLocation ? 'animate-spin' : ''}`} />
+                <span>আমার জিপিএস লোকেশন আপডেট করুন</span>
+              </button>
+            </div>
+
+            {mapsApiKey ? (
+              <div className="h-[420px] w-full rounded-2xl overflow-hidden border border-slate-200">
+                <APIProvider
+                  apiKey={mapsApiKey}
+                  solutionChannel="GMP_visgl_rgm_v1_aistudio"
+                >
+                  <Map
+                    defaultCenter={{ lat: riderLat, lng: riderLng }}
+                    defaultZoom={14}
+                    mapId="DEMO_MAP_ID"
+                    internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+                    gestureHandling="greedy"
+                  >
+                    {/* Rider's Own Marker */}
+                    <AdvancedMarker
+                      position={{ lat: riderLat, lng: riderLng }}
+                      onClick={() => setSelectedMapMarker('rider-self')}
+                    >
+                      <Pin background="#10B981" glyphColor="#ffffff" borderColor="#047857" />
+                    </AdvancedMarker>
+
+                    {selectedMapMarker === 'rider-self' && (
+                      <InfoWindow
+                        position={{ lat: riderLat, lng: riderLng }}
+                        onCloseClick={() => setSelectedMapMarker(null)}
+                      >
+                        <div className="p-1 text-xs">
+                          <p className="font-extrabold text-slate-900">
+                            {currentRider.name_bn || currentRider.name} (আপনি)
+                          </p>
+                          <p className="text-emerald-600 font-bold">স্ট্যাটাস: {currentRider.status}</p>
+                        </div>
+                      </InfoWindow>
+                    )}
+
+                    {/* Assigned Orders Customer Markers */}
+                    {assignedOrders.map((o) => {
+                      const cLat = o.customer_lat || riderLat + 0.004;
+                      const cLng = o.customer_lng || riderLng + 0.004;
+                      return (
+                        <React.Fragment key={o.id}>
+                          <AdvancedMarker
+                            position={{ lat: cLat, lng: cLng }}
+                            onClick={() => setSelectedMapMarker(o.id)}
+                          >
+                            <Pin background="#FF6B1A" glyphColor="#ffffff" borderColor="#C2410C" />
+                          </AdvancedMarker>
+                          {selectedMapMarker === o.id && (
+                            <InfoWindow
+                              position={{ lat: cLat, lng: cLng }}
+                              onCloseClick={() => setSelectedMapMarker(null)}
+                            >
+                              <div className="p-1 text-xs space-y-1">
+                                <p className="font-extrabold text-[#FF6B1A]">অর্ডার #{o.order_code}</p>
+                                <p className="font-bold text-slate-800">{o.customer_name}</p>
+                                <p className="text-slate-600">{o.delivery_address}</p>
+                                <a
+                                  href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                                    `${cLat},${cLng}`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-block text-blue-600 font-bold hover:underline pt-1"
+                                >
+                                  গুগল ম্যাপে রুট খুলুন →
+                                </a>
+                              </div>
+                            </InfoWindow>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </Map>
+                </APIProvider>
+              </div>
+            ) : (
+              <div className="h-64 rounded-2xl bg-slate-100 flex flex-col items-center justify-center p-6 text-center space-y-2">
+                <MapPin className="w-10 h-10 text-[#FF6B1A]" />
+                <p className="text-xs font-bold text-slate-700">
+                  ম্যাপ লোড হচ্ছে... আপনার বর্তমান স্থানাঙ্ক: {riderLat.toFixed(4)}, {riderLng.toFixed(4)}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* TAB 3: EARNINGS, TIPS, WEEKLY CHART & PAYOUT LEDGER                   */}
+        {/* ===================================================================== */}
         {activeTab === 'earnings-report' && (
           <RiderEarningsPage rider={currentRider} orders={orders} />
         )}
 
-        {/* Tab 1: Assigned Orders */}
-        {activeTab === 'orders' && (
-          <div className="space-y-3">
-            {assignedOrders.map((order) => (
-              <div key={order.id} className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div>
-                    <span className="text-xs font-mono font-bold text-[#FF6B1A]">অর্ডার #{order.order_code}</span>
-                    <span className="text-[11px] text-slate-500 block">{new Date(order.created_at).toLocaleTimeString()}</span>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-extrabold">
-                    {order.status === 'confirmed' ? 'কনফার্মড' : order.status === 'preparing' ? 'প্রস্তুত হচ্ছে' : order.status === 'out_for_delivery' ? 'ডেলিভারিতে روانہ' : order.status}
-                  </span>
+        {/* ===================================================================== */}
+        {/* TAB 4: PROFILE & PASSWORD CHANGE                                      */}
+        {/* ===================================================================== */}
+        {activeTab === 'profile' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* Card 1: Change Password */}
+            <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
+              <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+                <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center">
+                  <KeyRound className="w-5 h-5" />
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">রেস্তোরাঁ</span>
-                    <p className="font-bold text-slate-900">{order.restaurant_name || 'Restaurant'}</p>
-                  </div>
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">কাস্টমার</span>
-                    <p className="font-bold text-slate-900">{order.customer_name} ({order.customer_phone})</p>
-                    <p className="text-slate-600 mb-1.5">{order.delivery_address}</p>
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.delivery_address)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>গুগল ম্যাপস নেভিগেশন (Navigate)</span>
-                    </a>
-                  </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    পাসওয়ার্ড পরিবর্তন করুন (Change Password)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    অ্যাডমিন থেকে প্রাপ্ত পাসওয়ার্ড পরিবর্তন করে আপনার নিজের গোপন পাসওয়ার্ড সেট করুন
+                  </p>
                 </div>
+              </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] text-slate-500 block">মোট বিল (COD):</span>
-                    <span className="text-sm font-extrabold font-mono text-slate-900">{formatPrice(order.total_amount)}</span>
-                  </div>
+              {passwordFeedback && (
+                <div
+                  className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                    passwordFeedback.type === 'success'
+                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {passwordFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  )}
+                  <span>{passwordFeedback.text}</span>
+                </div>
+              )}
 
-                  <div className="flex items-center gap-2">
-                    {order.status !== 'out_for_delivery' && (
-                      <button
-                        onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
-                        className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        পিকআপ করা হয়েছে (Picked Up)
-                      </button>
-                    )}
+              <form onSubmit={handleChangePasswordSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    বর্তমান পাসওয়ার্ড (Current Password) *
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showCurrentPass ? 'text' : 'password'}
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="আপনার বর্তমান পাসওয়ার্ড লিখুন"
+                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
                     <button
-                      onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors cursor-pointer"
+                      type="button"
+                      onClick={() => setShowCurrentPass((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
-                      ডেলিভারি সম্পন্ন (Delivered)
+                      {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
-              </div>
-            ))}
 
-            {assignedOrders.length === 0 && (
-              <div className="text-center py-16 bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
-                <Bike className="w-12 h-12 text-slate-300 mx-auto" />
-                <h3 className="text-sm font-bold text-slate-700">কোনো নতুন অ্যাসাইনড অর্ডার নেই</h3>
-                <p className="text-xs text-slate-400">অ্যাডমিন যখনই আপনাকে কোনো অর্ডার অ্যাসাইন করবেন, এখানে দেখতে পাবেন।</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Tab 2: Earnings & History */}
-        {activeTab === 'earnings' && (
-          <div className="space-y-3">
-            {completedOrders.map((order) => (
-              <div key={order.id} className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-slate-800">অর্ডার #{order.order_code}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">সম্পন্ন</span>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    নতুন পাসওয়ার্ড (New Password) *
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showNewPass ? 'text' : 'password'}
+                      required
+                      minLength={4}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="কমপক্ষে ৪ অক্ষরের নতুন পাসওয়ার্ড"
+                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPass((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
-                  <p className="text-xs text-slate-600 mt-0.5">{order.restaurant_name || 'Restaurant'} → {order.customer_name}</p>
                 </div>
 
-                <div className="text-right">
-                  <span className="text-xs font-extrabold text-emerald-600 font-mono block">+{formatPrice(order.rider_payment || currentRider.per_delivery_fee || 35)}</span>
-                  <span className="text-[10px] text-slate-400">{new Date(order.created_at).toLocaleDateString()}</span>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    নতুন পাসওয়ার্ড নিশ্চিত করুন (Confirm New Password) *
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showNewPass ? 'text' : 'password'}
+                      required
+                      minLength={4}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন"
+                      className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={passwordSaving}
+                  className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all shadow-sm cursor-pointer"
+                >
+                  {passwordSaving ? 'পাসওয়ার্ড আপডেট হচ্ছে...' : 'পাসওয়ার্ড পরিবর্তন সেভ করুন'}
+                </button>
+              </form>
+            </div>
+
+            {/* Card 2: Rider Profile Information */}
+            <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
+              <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                  <User className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    রাইডার প্রোফাইল তথ্য (Profile Settings)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    আপনার নাম, যানবাহনের তথ্য ও ডেলিভারি জোন আপডেট করুন
+                  </p>
                 </div>
               </div>
-            ))}
 
-            {completedOrders.length === 0 && (
-              <div className="text-center py-16 bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
-                <Clock className="w-12 h-12 text-slate-300 mx-auto" />
-                <h3 className="text-sm font-bold text-slate-700">কোনো ডেলিভারি হিস্ট্রি নেই</h3>
-                <p className="text-xs text-slate-400">সম্পন্ন হওয়া ডেলিভারিগুলো এখানে তালিকাভুক্ত হবে।</p>
-              </div>
-            )}
+              {profileFeedback && (
+                <div
+                  className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                    profileFeedback.type === 'success'
+                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border border-rose-200 text-rose-700'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{profileFeedback.text}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveProfile} className="space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      নাম (বাংলায়) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={profileNameBn}
+                      onChange={(e) => setProfileNameBn(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      নাম (English) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={profileNameEn}
+                      onChange={(e) => setProfileNameEn(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      মোবাইল নম্বর (লগইন আইডি)
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={currentRider.phone}
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 text-xs sm:text-sm font-mono cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ডেলিভারি জোন / এলাকা
+                    </label>
+                    <input
+                      type="text"
+                      value={profileZone}
+                      onChange={(e) => setProfileZone(e.target.value)}
+                      placeholder="মঠবাড়িয়া পৌরসভা"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      যানবাহনের ধরন
+                    </label>
+                    <select
+                      value={profileVehicleType}
+                      onChange={(e) => setProfileVehicleType(e.target.value as 'bike' | 'cycle')}
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    >
+                      <option value="bike">মোটরসাইকেল (Motorcycle)</option>
+                      <option value="cycle">বাইসাইকেল (Bicycle)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      গাড়ির রেজিস্ট্রেশন নম্বর (যদি থাকে)
+                    </label>
+                    <input
+                      type="text"
+                      value={profileVehicleNumber}
+                      onChange={(e) => setProfileVehicleNumber(e.target.value)}
+                      placeholder="পিরোজপুর-হ-১১-xxxx"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      জাতীয় পরিচয়পত্র (NID) নম্বর
+                    </label>
+                    <input
+                      type="text"
+                      value={profileNid}
+                      onChange={(e) => setProfileNid(e.target.value)}
+                      placeholder="NID Number"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      প্রোফাইল ছবি লিংক (Image URL)
+                    </label>
+                    <input
+                      type="url"
+                      value={profileImageUrl}
+                      onChange={(e) => setProfileImageUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-[#202124] hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold transition-all shadow-sm cursor-pointer"
+                >
+                  প্রোফাইল তথ্য আপডেট করুন
+                </button>
+              </form>
+            </div>
           </div>
         )}
       </main>
     </div>
   );
 };
+

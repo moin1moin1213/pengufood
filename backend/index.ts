@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { applySecurityHeaders } from './middleware/security.ts';
 import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
+import { hubRouter } from './routes/hubRoutes.ts';
 import { seoMediaRouter } from './routes/seoMediaRoutes.ts';
 import { supabaseProxyRouter } from './routes/supabaseProxyRoutes.ts';
 import { syncVaultWithDatabase } from './services/adminVault.ts';
@@ -23,8 +24,12 @@ backendApiRouter.use(applySecurityHeaders);
 // 1. Administrative Authentication & Password Vault Routes (/api/admin/*)
 backendApiRouter.use('/admin', adminAuthRouter);
 
-// 2. Supabase RBAC Database & Storage Proxy Routes (/api/supabase/*, /api/v1/catalog, /api/security/*)
+// 2. Central 4-Website Synchronization Hub (/api/hub/*)
+backendApiRouter.use('/hub', hubRouter);
+
+// 3. Supabase RBAC Database & Storage Proxy Routes (/api/supabase/*, /api/v1/catalog, /api/security/*)
 backendApiRouter.use('/', supabaseProxyRouter);
 
-// 3. Dynamic Social OpenGraph & SEO Media Routes (/api/seo-sync, /api/og-media/*)
+// 4. Dynamic Social OpenGraph & SEO Media Routes (/api/seo-sync, /api/og-media/*)
 backendApiRouter.use('/', seoMediaRouter);
+

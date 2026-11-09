@@ -928,13 +928,112 @@ function getLocalData(): InitialState {
   }
 }
 
+let isApplyingBackendPull = false;
+let lastKnownHubVersion = 0;
+let hubPushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function detectCurrentPortalActor(): string {
+  if (typeof window === 'undefined') return 'server';
+  const p = window.location.pathname;
+  const h = window.location.hostname;
+  if (p.startsWith('/admin') || /^admin\./i.test(h)) return 'admin_website';
+  if (p.startsWith('/rider') || /^rider\./i.test(h)) return 'rider_website';
+  if (
+    p.startsWith('/partner') ||
+    p.startsWith('/restaurant-portal') ||
+    p.startsWith('/restaurant/') ||
+    /^(partner|restaurant|merchant)\./i.test(h)
+  ) {
+    return 'partner_website';
+  }
+  return 'customer_website';
+}
+
+function pushToBackendHub(data: InitialState, eventType = 'STATE_SYNC'): void {
+  if (typeof window === 'undefined' || isApplyingBackendPull) return;
+  if (hubPushTimer) clearTimeout(hubPushTimer);
+  hubPushTimer = setTimeout(() => {
+    fetch('/api/hub/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actor: detectCurrentPortalActor(),
+        eventType,
+        state: data,
+      }),
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.version && res.version > lastKnownHubVersion) {
+          lastKnownHubVersion = res.version;
+        }
+      })
+      .catch(() => {});
+  }, 120);
+}
+
+async function pullFromBackendHub(initialPull = false): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const res = await fetch(`/api/hub/state?since=${initialPull ? 0 : lastKnownHubVersion}`);
+    if (!res.ok) return;
+    const json = await res.json();
+    if (!json || json.unchanged) return;
+
+    if (json.version) {
+      lastKnownHubVersion = json.version;
+    }
+
+    const remoteState = json.state;
+    if (!remoteState || typeof remoteState !== 'object') return;
+
+    // If the backend hub hasn't been seeded yet, push our local seed data to initialize it
+    if (
+      initialPull &&
+      (!Array.isArray(remoteState.restaurants) || remoteState.restaurants.length === 0) &&
+      (!Array.isArray(remoteState.foods) || remoteState.foods.length === 0)
+    ) {
+      pushToBackendHub(getLocalData(), 'INITIAL_SEED');
+      return;
+    }
+
+    isApplyingBackendPull = true;
+    const local = getLocalData();
+    const merged: InitialState = {
+      ...local,
+      ...remoteState,
+      orders: Array.isArray(remoteState.orders)
+        ? mergeOrdersList(local.orders || [], remoteState.orders)
+        : local.orders,
+      riders: Array.isArray(remoteState.riders) && remoteState.riders.length > 0
+        ? remoteState.riders
+        : local.riders,
+      restaurants: Array.isArray(remoteState.restaurants) && remoteState.restaurants.length > 0
+        ? remoteState.restaurants
+        : local.restaurants,
+      foods: Array.isArray(remoteState.foods) && remoteState.foods.length > 0
+        ? remoteState.foods
+        : local.foods,
+      categories: Array.isArray(remoteState.categories) && remoteState.categories.length > 0
+        ? remoteState.categories
+        : local.categories,
+    };
+
+    saveLocalData(merged);
+    isApplyingBackendPull = false;
+    notifyStoreChange('BACKEND_HUB_SYNCED');
+  } catch {
+    isApplyingBackendPull = false;
+  }
+}
+
 function saveLocalData(data: InitialState) {
   if (typeof window === 'undefined') return;
   // 1. Always persist orders in their own dedicated key first so orders never fail due to large image assets
   if (Array.isArray(data.orders)) {
     writeDedicatedOrders(data.orders);
   }
-  // 2. Persist full state
+  // 2. Persist full state locally
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (err) {
@@ -957,6 +1056,10 @@ function saveLocalData(data: InitialState) {
     } catch (err2) {
       console.error('Failed to save to local storage', err2);
     }
+  }
+  // 3. Synchronize with Central Express Backend Hub (/api/hub/sync) so all 4 websites stay connected
+  if (!isApplyingBackendPull) {
+    pushToBackendHub(data);
   }
 }
 
@@ -1062,11 +1165,21 @@ let isInitialized = false;
 
 // Store accessor and mutation methods
 export const Store = {
-  // Initialization & live sync
+  // Initialization & live sync across all 4 Websites via Backend Hub + Supabase
   async init(): Promise<void> {
     if (isInitialized) return;
     isInitialized = true;
     verifyNoExposedSupabaseKeys();
+
+    // 1. Connect to Central Backend Hub (/api/hub/state) and start live 2.5s sync
+    await pullFromBackendHub(true);
+    if (typeof window !== 'undefined') {
+      window.setInterval(() => {
+        pullFromBackendHub(false);
+      }, 2500);
+    }
+
+    // 2. Also sync with Supabase PostgreSQL tables when configured
     const connected = await refreshSupabaseBackendStatus();
     if (connected || isSupabaseConnected()) {
       try {
@@ -2362,6 +2475,12 @@ export const Store = {
             rider.total_earnings = (rider.total_earnings || 0) + earnedForDelivery;
             rider.cod_collected = (rider.cod_collected || 0) + order.total_amount;
             rider.status = 'online';
+
+            fetch('/api/rider/update-profile', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rider }),
+            }).catch(() => {});
           }
         }
       }
@@ -2383,7 +2502,12 @@ export const Store = {
           if (client) {
             client
               .from('orders')
-              .update({ status, updated_at: order.updated_at })
+              .update({
+                status,
+                payment_status: order.payment_status,
+                rider_payment: order.rider_payment,
+                updated_at: order.updated_at,
+              })
               .or(`id.eq.${orderId},order_code.eq.${orderId}`)
               .then();
           }
@@ -2418,6 +2542,29 @@ export const Store = {
     order.updated_at = new Date().toISOString();
     saveLocalData(data);
     notifyStoreChange('ORDER_RIDER_ASSIGNED', order);
+
+    if (isSupabaseConnected()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          client
+            .from('orders')
+            .update({
+              assigned_rider_id: order.assigned_rider_id || null,
+              assigned_rider_name: order.assigned_rider_name || null,
+              assigned_rider_phone: order.assigned_rider_phone || null,
+              rider_payment: order.rider_payment || null,
+              status: order.status,
+              updated_at: order.updated_at,
+            })
+            .or(`id.eq.${orderId},order_code.eq.${orderId}`)
+            .then();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     return order;
   },
   updateOrderPaymentStatus(orderId: string, paymentStatus: PaymentStatus): Order | undefined {
@@ -2446,6 +2593,7 @@ export const Store = {
       ...rider,
       location_id: resolvedLocationId,
       city_id: rider.city_id || resolvedLocationId,
+      password: rider.password || '123456',
     };
     const data = getLocalData();
     if (!Array.isArray(data.riders)) data.riders = [];
@@ -2458,36 +2606,83 @@ export const Store = {
     saveLocalData(data);
     notifyStoreChange('RIDER_UPDATED', normalizedRider);
 
-    if (isSupabaseConnected()) {
-      const client = getSupabaseClient();
-      if (client) {
-        client
-          .from('riders')
-          .upsert({
-            id: normalizedRider.id,
-            location_id: normalizedRider.location_id,
-            city_id: normalizedRider.city_id,
-            name: normalizedRider.name,
-            name_bn: normalizedRider.name_bn,
-            phone: normalizedRider.phone,
-            vehicle_type: normalizedRider.vehicle_type,
-            vehicle_number: normalizedRider.vehicle_number || null,
-            nid_number: normalizedRider.nid_number || null,
-            image_url: normalizedRider.image_url || null,
-            is_verified: normalizedRider.is_verified,
-            status: normalizedRider.status,
-            rating: normalizedRider.rating,
-            per_delivery_fee: normalizedRider.per_delivery_fee,
-            total_deliveries: normalizedRider.total_deliveries,
-            total_earnings: normalizedRider.total_earnings,
-            cod_collected: normalizedRider.cod_collected,
-            cod_settled: normalizedRider.cod_settled,
-          })
-          .then();
-      }
-    }
+    fetch('/api/rider/update-profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rider: normalizedRider }),
+    }).catch(() => {});
 
     return normalizedRider;
+  },
+  async changeRiderPassword(
+    riderId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string }> {
+    const data = getLocalData();
+    const rider = (data.riders || []).find((r) => r.id === riderId);
+    const cleanCurrent = currentPassword.trim();
+    const cleanNew = newPassword.trim();
+
+    if (cleanNew.length < 4) {
+      return {
+        success: false,
+        message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+      };
+    }
+
+    if (rider && rider.password && cleanCurrent && rider.password !== cleanCurrent) {
+      return {
+        success: false,
+        message: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়!',
+      };
+    }
+
+    try {
+      const res = await fetch('/api/rider/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rider_id: riderId,
+          phone: rider?.phone || '',
+          currentPassword: cleanCurrent,
+          newPassword: cleanNew,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        return {
+          success: false,
+          message: json.message || 'পাসওয়ার্ড পরিবর্তন করা সম্ভব হয়নি।',
+        };
+      }
+    } catch {
+      // continue and update local state
+    }
+
+    if (rider) {
+      rider.password = cleanNew;
+      saveLocalData(data);
+      notifyStoreChange('RIDER_UPDATED', rider);
+    }
+
+    return {
+      success: true,
+      message: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে!',
+    };
+  },
+  resetRiderPasswordByPhone(phone: string, newPassword: string): Rider | undefined {
+    const cleanPhone = phone.trim().replace(/[-\s]/g, '').slice(-11);
+    const data = getLocalData();
+    const rider = (data.riders || []).find(
+      (r) => r.phone.replace(/[-\s]/g, '').slice(-11) === cleanPhone
+    );
+    if (rider) {
+      rider.password = newPassword.trim();
+      saveLocalData(data);
+      notifyStoreChange('RIDER_UPDATED', rider);
+    }
+    return rider;
   },
   deleteRider(id: string): boolean {
     const data = getLocalData();
@@ -3162,6 +3357,21 @@ export const Store = {
       if (!profErr && remoteProfiles && remoteProfiles.length > 0) {
         data.profiles = remoteProfiles;
         totalFetched += remoteProfiles.length;
+      }
+
+      // 8. Riders
+      const { data: remoteRiders, error: riderErr } = await client.from('riders').select('*');
+      if (!riderErr && Array.isArray(remoteRiders) && remoteRiders.length > 0) {
+        const localMap = new Map((data.riders || []).map((r) => [r.id, r]));
+        data.riders = remoteRiders.map((r: Rider) => {
+          const prev = localMap.get(r.id);
+          return {
+            ...(prev || {}),
+            ...r,
+            password: r.password || prev?.password || '123456',
+          };
+        });
+        totalFetched += remoteRiders.length;
       }
 
       saveLocalData(data);

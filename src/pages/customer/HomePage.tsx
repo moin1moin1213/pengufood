@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Bike,
   ChevronLeft,
   ChevronRight,
   Lock,
@@ -563,31 +564,12 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                   </button>
                 </li>
                 <li>
-                  <a
-                    href={
-                      typeof window !== 'undefined' &&
-                      window.location.hostname.endsWith('pengufood.com')
-                        ? 'https://partner.pengufood.com'
-                        : '/partner'
-                    }
-                    onClick={(e) => {
-                      if (
-                        typeof window !== 'undefined' &&
-                        window.location.hostname.endsWith('pengufood.com')
-                      ) {
-                        return;
-                      }
-                      e.preventDefault();
-                      navigate('/partner');
-                    }}
-                    className="hover:text-[#FF6B1A] cursor-pointer transition-colors font-bold text-[#FF6B1A] inline-flex items-center gap-1.5"
-                    title="partner.pengufood.com"
+                  <button
+                    onClick={() => navigate('/profile')}
+                    className="hover:text-[#FF6B1A] cursor-pointer transition-colors"
                   >
-                    <StoreIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {lang === 'bn' ? 'রেস্তোরাঁ পার্টনার পোর্টাল' : 'Restaurant Partner Portal'}
-                    </span>
-                  </a>
+                    {lang === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My Account'}
+                  </button>
                 </li>
               </ul>
             </div>
@@ -632,16 +614,6 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
               >
                 Sitemap
               </a>
-              {/* Discreet Secret Admin Portal Lock Button */}
-              <button
-                type="button"
-                onClick={() => navigate('/admin')}
-                className="text-slate-300 hover:text-slate-600 transition-colors opacity-20 hover:opacity-100 p-1 cursor-pointer"
-                title="Management"
-                aria-label="Staff Access"
-              >
-                <Lock className="w-3.5 h-3.5" />
-              </button>
             </div>
           </div>
         </div>

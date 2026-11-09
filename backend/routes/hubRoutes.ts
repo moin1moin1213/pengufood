@@ -1,0 +1,342 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { Router, type Request, type Response } from 'express';
+import { serverSupabase, stripSensitiveFields } from '../config/supabaseServer.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DATA_DIR = path.resolve(__dirname, '../data');
+const HUB_DB_FILE = path.join(DATA_DIR, 'pengufood_hub_state.json');
+
+export const hubRouter = Router();
+
+interface HubDatabaseWrapper {
+  version: number;
+  updatedAt: string;
+  lastActor: string;
+  state: Record<string, any>;
+}
+
+let hubMemory: HubDatabaseWrapper = {
+  version: 1,
+  updatedAt: new Date().toISOString(),
+  lastActor: 'server_init',
+  state: {},
+};
+
+function loadHubFromDisk(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (fs.existsSync(HUB_DB_FILE)) {
+      const raw = fs.readFileSync(HUB_DB_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.state) {
+        hubMemory = {
+          version: Number(parsed.version) || 1,
+          updatedAt: parsed.updatedAt || new Date().toISOString(),
+          lastActor: parsed.lastActor || 'disk',
+          state: parsed.state,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to load hub state from disk:', err);
+  }
+}
+
+function saveHubToDisk(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(HUB_DB_FILE, JSON.stringify(hubMemory), 'utf-8');
+  } catch (err) {
+    console.warn('Failed to persist hub state to disk:', err);
+  }
+}
+
+loadHubFromDisk();
+
+/**
+ * Helper to merge arrays of entities by `id` (or `order_code` for orders)
+ * so concurrent actions from Customer, Partner, Rider, and Admin websites never overwrite each other's new records.
+ */
+function mergeEntityArrays(
+  existingArr: any[] | undefined,
+  incomingArr: any[] | undefined,
+  replaceCompletely = false
+): any[] {
+  if (!Array.isArray(incomingArr)) {
+    return Array.isArray(existingArr) ? existingArr : [];
+  }
+  if (replaceCompletely || !Array.isArray(existingArr) || existingArr.length === 0) {
+    return incomingArr;
+  }
+
+  // Build map from incoming first (incoming is the latest snapshot from the acting portal)
+  const map = new Map<string, any>();
+  for (const item of existingArr) {
+    if (!item || typeof item !== 'object') continue;
+    const key = String(item.id || item.order_code || '');
+    if (key) map.set(key, item);
+  }
+
+  for (const item of incomingArr) {
+    if (!item || typeof item !== 'object') continue;
+    const key = String(item.id || item.order_code || '');
+    if (!key) continue;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, item);
+    } else {
+      // Compare updated_at if present so newer status always wins
+      const prevTime = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
+      const nextTime = item.updated_at ? new Date(item.updated_at).getTime() : 0;
+      if (nextTime >= prevTime) {
+        map.set(key, { ...prev, ...item });
+      } else {
+        map.set(key, { ...item, ...prev });
+      }
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+// 1. GET /api/hub/state — Central Backend State Pull for all 4 Websites (Customer, Partner, Rider, Admin)
+hubRouter.get('/state', async (req: Request, res: Response) => {
+  const clientSince = Number(req.query.since) || 0;
+
+  // Check Supabase central hub vault row so serverless & multi-instance deployments stay synced
+  if (serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+
+      if (vaultRow && vaultRow.password_hash) {
+        const remoteVersion = Number(vaultRow.password_salt) || 1;
+        if (remoteVersion > hubMemory.version || Object.keys(hubMemory.state).length === 0) {
+          const parsedState = JSON.parse(vaultRow.password_hash);
+          if (parsedState && typeof parsedState === 'object') {
+            hubMemory = {
+              version: remoteVersion,
+              updatedAt: vaultRow.updated_at || new Date().toISOString(),
+              lastActor: 'supabase_hub',
+              state: parsedState,
+            };
+            saveHubToDisk();
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // If hubMemory is still empty and Supabase is connected, hydrate from Supabase tables once
+  if (Object.keys(hubMemory.state).length === 0 && serverSupabase) {
+    try {
+      const [rests, foods, cats, orders, riders, settings] = await Promise.all([
+        serverSupabase.from('restaurants').select('*'),
+        serverSupabase.from('foods').select('*'),
+        serverSupabase.from('categories').select('*').order('sort_order', { ascending: true }),
+        serverSupabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false }),
+        serverSupabase.from('riders').select('*'),
+        serverSupabase.from('site_settings').select('*').limit(1).maybeSingle(),
+      ]);
+
+      if (rests.data?.length) hubMemory.state.restaurants = rests.data;
+      if (foods.data?.length) hubMemory.state.foods = foods.data;
+      if (cats.data?.length) hubMemory.state.categories = cats.data;
+      if (orders.data?.length) hubMemory.state.orders = orders.data;
+      if (riders.data?.length) hubMemory.state.riders = riders.data;
+      if (settings.data) hubMemory.state.site_settings = stripSensitiveFields(settings.data);
+      hubMemory.version += 1;
+      hubMemory.updatedAt = new Date().toISOString();
+      saveHubToDisk();
+    } catch {
+      // ignore initial supabase hydration error
+    }
+  }
+
+  if (clientSince > 0 && clientSince >= hubMemory.version) {
+    res.json({
+      connected: true,
+      unchanged: true,
+      version: hubMemory.version,
+      updatedAt: hubMemory.updatedAt,
+      lastActor: hubMemory.lastActor,
+    });
+    return;
+  }
+
+  res.json({
+    connected: true,
+    unchanged: false,
+    version: hubMemory.version,
+    updatedAt: hubMemory.updatedAt,
+    lastActor: hubMemory.lastActor,
+    state: hubMemory.state,
+  });
+});
+
+// 2. POST /api/hub/sync — Central Backend State Push from any of the 4 Websites
+hubRouter.post('/sync', async (req: Request, res: Response) => {
+  const { state: incomingState, actor = 'portal', eventType = 'STATE_SYNC' } = req.body || {};
+
+  if (!incomingState || typeof incomingState !== 'object') {
+    res.status(400).json({ success: false, message: 'Missing state payload' });
+    return;
+  }
+
+  // Pull latest remote version from Supabase before merging so serverless instances never overwrite each other
+  if (serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+
+      if (vaultRow && vaultRow.password_hash) {
+        const remoteVersion = Number(vaultRow.password_salt) || 1;
+        if (remoteVersion > hubMemory.version || Object.keys(hubMemory.state).length === 0) {
+          const parsedState = JSON.parse(vaultRow.password_hash);
+          if (parsedState && typeof parsedState === 'object') {
+            hubMemory.version = remoteVersion;
+            hubMemory.state = parsedState;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const isDestructiveEvent =
+    eventType.includes('DELETED') ||
+    eventType.includes('CLEARED') ||
+    eventType.includes('RESET');
+
+  const current = hubMemory.state || {};
+
+  hubMemory.state = {
+    ...current,
+    ...incomingState,
+    orders: mergeEntityArrays(current.orders, incomingState.orders, isDestructiveEvent),
+    riders: mergeEntityArrays(current.riders, incomingState.riders, isDestructiveEvent),
+    restaurants: mergeEntityArrays(current.restaurants, incomingState.restaurants, isDestructiveEvent),
+    foods: mergeEntityArrays(current.foods, incomingState.foods, isDestructiveEvent),
+    categories: mergeEntityArrays(current.categories, incomingState.categories, isDestructiveEvent),
+    profiles: mergeEntityArrays(current.profiles, incomingState.profiles, isDestructiveEvent),
+    rider_payouts: mergeEntityArrays(current.rider_payouts, incomingState.rider_payouts, isDestructiveEvent),
+    restaurant_payouts: mergeEntityArrays(
+      current.restaurant_payouts,
+      incomingState.restaurant_payouts,
+      isDestructiveEvent
+    ),
+    promotions: mergeEntityArrays(current.promotions, incomingState.promotions, isDestructiveEvent),
+    campaigns: mergeEntityArrays(current.campaigns, incomingState.campaigns, isDestructiveEvent),
+    cities: mergeEntityArrays(current.cities, incomingState.cities, isDestructiveEvent),
+    delivery_areas: mergeEntityArrays(current.delivery_areas, incomingState.delivery_areas, isDestructiveEvent),
+    custom_notifications: mergeEntityArrays(
+      current.custom_notifications,
+      incomingState.custom_notifications,
+      isDestructiveEvent
+    ),
+    site_settings: incomingState.site_settings
+      ? { ...(current.site_settings || {}), ...incomingState.site_settings }
+      : current.site_settings,
+  };
+
+  // Sort orders newest first
+  if (Array.isArray(hubMemory.state.orders)) {
+    hubMemory.state.orders.sort(
+      (a: any, b: any) =>
+        new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+  }
+
+  hubMemory.version += 1;
+  hubMemory.updatedAt = new Date().toISOString();
+  hubMemory.lastActor = String(actor);
+
+  saveHubToDisk();
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'hub_live_state',
+          password_salt: String(hubMemory.version),
+          password_hash: JSON.stringify(hubMemory.state),
+          algorithm: 'json-hub-v1',
+          updated_at: hubMemory.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    version: hubMemory.version,
+    updatedAt: hubMemory.updatedAt,
+    lastActor: hubMemory.lastActor,
+  });
+});
+
+// 3. GET /api/hub/portals — Status overview of the 4 Separate Websites connected via Backend
+hubRouter.get('/portals', (_req: Request, res: Response) => {
+  const s = hubMemory.state || {};
+  res.json({
+    connected: true,
+    architecture: '4-Website Isolated Architecture Connected via Central Express Backend & Supabase',
+    version: hubMemory.version,
+    updatedAt: hubMemory.updatedAt,
+    stats: {
+      ordersCount: Array.isArray(s.orders) ? s.orders.length : 0,
+      restaurantsCount: Array.isArray(s.restaurants) ? s.restaurants.length : 0,
+      ridersCount: Array.isArray(s.riders) ? s.riders.length : 0,
+      foodsCount: Array.isArray(s.foods) ? s.foods.length : 0,
+    },
+    websites: [
+      {
+        id: 'customer',
+        name: 'PenguFood Customer Website',
+        path: '/',
+        subdomain: 'pengufood.com',
+        role: 'Customer Food Ordering, Cart, Checkout & Live Order Tracking',
+      },
+      {
+        id: 'partner',
+        name: 'PenguFood Partner Website',
+        path: '/partner',
+        subdomain: 'partner.pengufood.com',
+        role: 'Restaurant Partner Registration, Menu Management, Order Preparation & Payouts',
+      },
+      {
+        id: 'rider',
+        name: 'PenguFood Rider Website',
+        path: '/rider',
+        subdomain: 'rider.pengufood.com',
+        role: 'Delivery Rider Dispatch, Open Order Pool, Live GPS Map, Earnings & Password Control',
+      },
+      {
+        id: 'admin',
+        name: 'PenguFood Admin Website',
+        path: '/admin',
+        subdomain: 'admin.pengufood.com',
+        role: 'Central Super Admin Control, Multi-City, Restaurant/Rider Verification & Finance',
+      },
+    ],
+  });
+});

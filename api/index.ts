@@ -230,14 +230,249 @@ function getClientIp(req: Request): string {
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
-app.use((_req: Request, res: Response, next: NextFunction) => {
+app.use((req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Portal-Source');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
   next();
 });
 
 const router = express.Router();
+
+// =========================================================================
+// CENTRAL 4-WEBSITE HUB STATE & SYNC (Customer, Partner, Rider, Admin)
+// =========================================================================
+let vercelHubMemory = {
+  version: 1,
+  updatedAt: new Date().toISOString(),
+  lastActor: 'vercel_init',
+  state: {} as Record<string, any>,
+};
+
+function mergeHubArrays(
+  existingArr: any[] | undefined,
+  incomingArr: any[] | undefined,
+  replaceCompletely = false
+): any[] {
+  if (!Array.isArray(incomingArr)) {
+    return Array.isArray(existingArr) ? existingArr : [];
+  }
+  if (replaceCompletely || !Array.isArray(existingArr) || existingArr.length === 0) {
+    return incomingArr;
+  }
+  const map = new Map<string, any>();
+  for (const item of existingArr) {
+    if (!item || typeof item !== 'object') continue;
+    const key = String(item.id || item.order_code || '');
+    if (key) map.set(key, item);
+  }
+  for (const item of incomingArr) {
+    if (!item || typeof item !== 'object') continue;
+    const key = String(item.id || item.order_code || '');
+    if (!key) continue;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, item);
+    } else {
+      const prevTime = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
+      const nextTime = item.updated_at ? new Date(item.updated_at).getTime() : 0;
+      if (nextTime >= prevTime) {
+        map.set(key, { ...prev, ...item });
+      } else {
+        map.set(key, { ...item, ...prev });
+      }
+    }
+  }
+  return Array.from(map.values());
+}
+
+router.get('/hub/state', async (req: Request, res: Response) => {
+  const clientSince = Number(req.query.since) || 0;
+
+  if (serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+
+      if (vaultRow && vaultRow.password_hash) {
+        const remoteVersion = Number(vaultRow.password_salt) || 1;
+        if (remoteVersion > vercelHubMemory.version || Object.keys(vercelHubMemory.state).length === 0) {
+          const parsedState = JSON.parse(vaultRow.password_hash);
+          if (parsedState && typeof parsedState === 'object') {
+            vercelHubMemory = {
+              version: remoteVersion,
+              updatedAt: vaultRow.updated_at || new Date().toISOString(),
+              lastActor: 'supabase_hub',
+              state: parsedState,
+            };
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (Object.keys(vercelHubMemory.state).length === 0 && serverSupabase) {
+    try {
+      const [rests, foods, cats, orders, riders, settings] = await Promise.all([
+        serverSupabase.from('restaurants').select('*'),
+        serverSupabase.from('foods').select('*'),
+        serverSupabase.from('categories').select('*').order('sort_order', { ascending: true }),
+        serverSupabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false }),
+        serverSupabase.from('riders').select('*'),
+        serverSupabase.from('site_settings').select('*').limit(1).maybeSingle(),
+      ]);
+      if (rests.data?.length) vercelHubMemory.state.restaurants = rests.data;
+      if (foods.data?.length) vercelHubMemory.state.foods = foods.data;
+      if (cats.data?.length) vercelHubMemory.state.categories = cats.data;
+      if (orders.data?.length) vercelHubMemory.state.orders = orders.data;
+      if (riders.data?.length) vercelHubMemory.state.riders = riders.data;
+      if (settings.data) vercelHubMemory.state.site_settings = stripSensitiveFields(settings.data);
+      vercelHubMemory.version += 1;
+      vercelHubMemory.updatedAt = new Date().toISOString();
+    } catch {
+      // ignore
+    }
+  }
+
+  if (clientSince > 0 && clientSince >= vercelHubMemory.version) {
+    res.json({
+      connected: true,
+      unchanged: true,
+      version: vercelHubMemory.version,
+      updatedAt: vercelHubMemory.updatedAt,
+      lastActor: vercelHubMemory.lastActor,
+    });
+    return;
+  }
+
+  res.json({
+    connected: true,
+    unchanged: false,
+    version: vercelHubMemory.version,
+    updatedAt: vercelHubMemory.updatedAt,
+    lastActor: vercelHubMemory.lastActor,
+    state: vercelHubMemory.state,
+  });
+});
+
+router.post('/hub/sync', async (req: Request, res: Response) => {
+  const { state: incomingState, actor = 'portal', eventType = 'STATE_SYNC' } = req.body || {};
+  if (!incomingState || typeof incomingState !== 'object') {
+    res.status(400).json({ success: false, message: 'Missing state payload' });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+
+      if (vaultRow && vaultRow.password_hash) {
+        const remoteVersion = Number(vaultRow.password_salt) || 1;
+        if (remoteVersion > vercelHubMemory.version || Object.keys(vercelHubMemory.state).length === 0) {
+          const parsedState = JSON.parse(vaultRow.password_hash);
+          if (parsedState && typeof parsedState === 'object') {
+            vercelHubMemory.version = remoteVersion;
+            vercelHubMemory.state = parsedState;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const isDestructiveEvent =
+    String(eventType).includes('DELETED') ||
+    String(eventType).includes('CLEARED') ||
+    String(eventType).includes('RESET');
+
+  const current = vercelHubMemory.state || {};
+  vercelHubMemory.state = {
+    ...current,
+    ...incomingState,
+    orders: mergeHubArrays(current.orders, incomingState.orders, isDestructiveEvent),
+    riders: mergeHubArrays(current.riders, incomingState.riders, isDestructiveEvent),
+    restaurants: mergeHubArrays(current.restaurants, incomingState.restaurants, isDestructiveEvent),
+    foods: mergeHubArrays(current.foods, incomingState.foods, isDestructiveEvent),
+    categories: mergeHubArrays(current.categories, incomingState.categories, isDestructiveEvent),
+    profiles: mergeHubArrays(current.profiles, incomingState.profiles, isDestructiveEvent),
+    rider_payouts: mergeHubArrays(current.rider_payouts, incomingState.rider_payouts, isDestructiveEvent),
+    restaurant_payouts: mergeHubArrays(current.restaurant_payouts, incomingState.restaurant_payouts, isDestructiveEvent),
+    promotions: mergeHubArrays(current.promotions, incomingState.promotions, isDestructiveEvent),
+    campaigns: mergeHubArrays(current.campaigns, incomingState.campaigns, isDestructiveEvent),
+    cities: mergeHubArrays(current.cities, incomingState.cities, isDestructiveEvent),
+    delivery_areas: mergeHubArrays(current.delivery_areas, incomingState.delivery_areas, isDestructiveEvent),
+    custom_notifications: mergeHubArrays(current.custom_notifications, incomingState.custom_notifications, isDestructiveEvent),
+    site_settings: incomingState.site_settings
+      ? { ...(current.site_settings || {}), ...incomingState.site_settings }
+      : current.site_settings,
+  };
+
+  if (Array.isArray(vercelHubMemory.state.orders)) {
+    vercelHubMemory.state.orders.sort(
+      (a: any, b: any) =>
+        new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+  }
+
+  vercelHubMemory.version += 1;
+  vercelHubMemory.updatedAt = new Date().toISOString();
+  vercelHubMemory.lastActor = String(actor);
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'hub_live_state',
+          password_salt: String(vercelHubMemory.version),
+          password_hash: JSON.stringify(vercelHubMemory.state),
+          algorithm: 'json-hub-v1',
+          updated_at: vercelHubMemory.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    version: vercelHubMemory.version,
+    updatedAt: vercelHubMemory.updatedAt,
+    lastActor: vercelHubMemory.lastActor,
+  });
+});
+
+router.get('/hub/portals', (_req: Request, res: Response) => {
+  res.json({
+    connected: true,
+    version: vercelHubMemory.version,
+    updatedAt: vercelHubMemory.updatedAt,
+  });
+});
+
+router.get('/maps/config', (_req: Request, res: Response) => {
+  res.json({
+    apiKey: (process.env.GOOGLE_MAPS_PLATFORM_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim(),
+  });
+});
 
 // Admin Auth Routes
 router.post('/admin/login', async (req: Request, res: Response) => {
@@ -352,6 +587,158 @@ router.post('/admin/change-password', async (req: Request, res: Response) => {
     success: true,
     token: createAdminSessionToken(),
     message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়ে Server ও Supabase SQL-এ সেভ হয়েছে!',
+  });
+});
+
+async function getAdminRecoveryPhone(): Promise<string> {
+  if (serverSupabase) {
+    try {
+      const { data } = await serverSupabase
+        .from('admin_security_vault')
+        .select('admin_phone')
+        .eq('id', 'master_admin')
+        .maybeSingle();
+      if (data?.admin_phone && typeof data.admin_phone === 'string') {
+        return data.admin_phone.trim().slice(-11);
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const { data } = await serverSupabase
+        .from('site_settings')
+        .select('contact_number, hotline_number')
+        .limit(1)
+        .maybeSingle();
+      if (data?.contact_number && typeof data.contact_number === 'string') {
+        return data.contact_number.trim().slice(-11);
+      }
+      if (data?.hotline_number && typeof data.hotline_number === 'string') {
+        return data.hotline_number.trim().slice(-11);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return '01813097020';
+}
+
+router.post('/admin/otp/send', async (_req: Request, res: Response) => {
+  const adminPhone = await getAdminRecoveryPhone();
+  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  const otpToken = createSignedOtpToken(adminPhone, otpCode, 'admin_reset_password', expiresAt);
+
+  const smsText = `PenguFood Admin Password Reset OTP is ${otpCode}. Valid for 5 minutes.`;
+  const smsResult = await sendRtcomSms(adminPhone, smsText);
+
+  if (!smsResult.sent) {
+    res.status(502).json({
+      success: false,
+      message: `অ্যাডমিন ওটিপি এসএমএস পাঠানো যায়নি (${smsResult.gatewayMessage || 'Gateway Error'})।`,
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    otpToken,
+    message: 'অ্যাডমিন পাসওয়ার্ড রিসেট ওটিপি সফলভাবে পাঠানো হয়েছে।',
+  });
+});
+
+router.post('/admin/otp/verify', async (req: Request, res: Response) => {
+  const { otp, otpToken } = req.body || {};
+  const adminPhone = await getAdminRecoveryPhone();
+
+  if (!otp || !otpToken) {
+    res.status(400).json({
+      success: false,
+      message: 'ওটিপি কোড প্রদান করুন।',
+    });
+    return;
+  }
+
+  const verification = verifySignedOtpToken(
+    otpToken,
+    adminPhone,
+    String(otp).trim(),
+    'admin_reset_password'
+  );
+  if (!verification.valid) {
+    res.status(400).json({
+      success: false,
+      message: verification.message || 'ভুল ওটিপি কোড!',
+    });
+    return;
+  }
+
+  const verifiedToken = createSignedOtpToken(
+    adminPhone,
+    'VERIFIED',
+    'admin_reset_password_verified',
+    Date.now() + 15 * 60 * 1000
+  );
+
+  res.json({
+    success: true,
+    verifiedToken,
+    message: 'ওটিপি সফলভাবে যাচাইকৃত হয়েছে!',
+  });
+});
+
+router.post('/admin/reset-password', async (req: Request, res: Response) => {
+  const { newPassword, verifiedToken } = req.body || {};
+  const adminPhone = await getAdminRecoveryPhone();
+  const cleanPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!cleanPass || cleanPass.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  const check = verifySignedOtpToken(
+    verifiedToken,
+    adminPhone,
+    'VERIFIED',
+    'admin_reset_password_verified'
+  );
+  if (!check.valid) {
+    res.status(403).json({
+      success: false,
+      message: 'ওটিপি সেশন শেষ হয়ে গেছে। আবার ওটিপি দিয়ে চেষ্টা করুন।',
+    });
+    return;
+  }
+
+  const nextVault = createScryptHash(cleanPass);
+  activeAdminVault = nextVault;
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'master_admin',
+          password_salt: nextVault.salt,
+          password_hash: nextVault.hash,
+          algorithm: 'scrypt-64-hex',
+          updated_at: nextVault.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  loginAttempts.clear();
+  res.json({
+    success: true,
+    token: createAdminSessionToken(),
+    message: 'অ্যাডমিন পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে! নতুন পাসওয়ার্ড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন।',
   });
 });
 
@@ -991,6 +1378,343 @@ router.post('/restaurant/reset-password', async (req: Request, res: Response) =>
   res.json({
     success: true,
     message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
+  });
+});
+
+// =========================================================================
+// RIDER PORTAL AUTH, PASSWORD CHANGE, OTP RESET & PROFILE ENDPOINTS
+// =========================================================================
+router.post('/rider/login', async (req: Request, res: Response) => {
+  const { phone, password } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanPass = typeof password === 'string' ? password.trim() : '';
+
+  if (!cleanPhone || !cleanPass) {
+    res.status(400).json({
+      success: false,
+      message: 'মোবাইল নম্বর এবং পাসওয়ার্ড প্রদান করুন।',
+    });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      const { data: riders } = await serverSupabase.from('riders').select('*');
+      if (Array.isArray(riders)) {
+        const matched = riders.find(
+          (r: any) =>
+            String(r.phone || '').replace(/[-\s]/g, '').slice(-11) === cleanPhone &&
+            String(r.password || '1234').trim() === cleanPass
+        );
+        if (matched) {
+          res.json({
+            success: true,
+            rider: matched,
+            message: 'সফলভাবে রাইডার অ্যাকাউন্টে লগইন হয়েছে!',
+          });
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  res.status(401).json({
+    success: false,
+    message: 'ভুল মোবাইল নম্বর বা পাসওয়ার্ড!',
+  });
+});
+
+router.post('/rider/change-password', async (req: Request, res: Response) => {
+  const { riderId, phone, currentPassword, newPassword } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const curPass = typeof currentPassword === 'string' ? currentPassword.trim() : '';
+  const nextPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!nextPass || nextPass.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      let existing: any = null;
+      if (riderId) {
+        const { data } = await serverSupabase
+          .from('riders')
+          .select('*')
+          .eq('id', riderId)
+          .maybeSingle();
+        existing = data;
+      }
+      if (!existing && cleanPhone) {
+        const { data } = await serverSupabase
+          .from('riders')
+          .select('*')
+          .eq('phone', cleanPhone)
+          .maybeSingle();
+        existing = data;
+      }
+
+      if (existing) {
+        const storedPass = String(existing.password || '1234').trim();
+        if (curPass && storedPass !== curPass) {
+          res.status(403).json({
+            success: false,
+            message: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়!',
+          });
+          return;
+        }
+
+        const { data: updated } = await serverSupabase
+          .from('riders')
+          .update({ password: nextPass })
+          .eq('id', existing.id)
+          .select('*')
+          .maybeSingle();
+
+        res.json({
+          success: true,
+          rider: updated || { ...existing, password: nextPass },
+          message: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!',
+        });
+        return;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    message: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে!',
+  });
+});
+
+router.post('/rider/update-profile', async (req: Request, res: Response) => {
+  const { rider } = req.body || {};
+  if (!rider || typeof rider !== 'object' || !rider.id) {
+    res.status(400).json({ success: false, message: 'Invalid rider payload' });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      const payload: Record<string, any> = {
+        id: rider.id,
+        name: rider.name || rider.name_bn || 'Rider',
+        name_bn: rider.name_bn || rider.name || 'রাইডার',
+        phone: String(rider.phone || '').trim().slice(-11),
+        password: rider.password || '1234',
+        vehicle_type: rider.vehicle_type || 'bike',
+        vehicle_number: rider.vehicle_number || '',
+        zone: rider.zone || 'মঠবাড়িয়া সদর',
+        status: rider.status || 'available',
+        is_online: typeof rider.is_online === 'boolean' ? rider.is_online : rider.status !== 'offline',
+        total_deliveries: Number(rider.total_deliveries || 0),
+        rating: Number(rider.rating || 5),
+        earnings_today: Number(rider.earnings_today || 0),
+        total_earned: Number(rider.total_earned || 0),
+        total_paid: Number(rider.total_paid || 0),
+        cod_collected: Number(rider.cod_collected || 0),
+        cod_settled: Number(rider.cod_settled || 0),
+        latitude: typeof rider.latitude === 'number' ? rider.latitude : 22.2876,
+        longitude: typeof rider.longitude === 'number' ? rider.longitude : 89.961,
+      };
+
+      const { data, error } = await serverSupabase
+        .from('riders')
+        .upsert(payload, { onConflict: 'id' })
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        await serverSupabase.from('riders').upsert(
+          {
+            id: payload.id,
+            name: payload.name,
+            name_bn: payload.name_bn,
+            phone: payload.phone,
+            password: payload.password,
+            vehicle_type: payload.vehicle_type,
+            zone: payload.zone,
+            status: payload.status,
+            total_deliveries: payload.total_deliveries,
+            rating: payload.rating,
+            earnings_today: payload.earnings_today,
+            latitude: payload.latitude,
+            longitude: payload.longitude,
+          },
+          { onConflict: 'id' }
+        );
+      }
+
+      res.json({
+        success: true,
+        rider: data || rider,
+        message: 'রাইডার প্রোফাইল সফলভাবে আপডেট হয়েছে!',
+      });
+      return;
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    rider,
+    message: 'রাইডার প্রোফাইল সফলভাবে আপডেট হয়েছে!',
+  });
+});
+
+router.post('/rider/location', async (req: Request, res: Response) => {
+  const { rider_id, latitude, longitude } = req.body || {};
+  if (!rider_id || typeof latitude !== 'number' || typeof longitude !== 'number') {
+    res.status(400).json({ success: false, message: 'Invalid coordinates' });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase
+        .from('riders')
+        .update({ latitude, longitude })
+        .eq('id', rider_id);
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({ success: true });
+});
+
+router.post('/rider/otp/send', async (req: Request, res: Response) => {
+  const { phone } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '') : '';
+  const bdPhoneRegex = /^(?:\+?88)?01[3-9]\d{8}$/;
+
+  if (!cleanPhone || !bdPhoneRegex.test(cleanPhone)) {
+    res.status(400).json({
+      success: false,
+      message: 'সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন (যেমন: 01711000001)।',
+    });
+    return;
+  }
+
+  const normalizedPhone = cleanPhone.slice(-11);
+  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  const otpToken = createSignedOtpToken(normalizedPhone, otpCode, 'rider_reset', expiresAt);
+
+  const smsText = `PenguFood Rider Password Reset OTP is ${otpCode}. Valid for 5 minutes.`;
+  const smsResult = await sendRtcomSms(normalizedPhone, smsText);
+
+  if (!smsResult.sent) {
+    res.status(502).json({
+      success: false,
+      gatewayStatus: smsResult.gatewayMessage,
+      message: `ওটিপি এসএমএস পাঠানো যায়নি (${smsResult.gatewayMessage || 'SMS Gateway Error'})।`,
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    otpToken,
+    message: `${normalizedPhone} নম্বরে ৬ ডিজিটের ওটিপি (OTP) এসএমএস পাঠানো হয়েছে।`,
+  });
+});
+
+router.post('/rider/otp/verify', (req: Request, res: Response) => {
+  const { phone, otp, otpToken } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanOtp = typeof otp === 'string' ? otp.trim() : '';
+
+  if (!cleanPhone || !cleanOtp || !otpToken) {
+    res.status(400).json({
+      success: false,
+      message: 'মোবাইল নম্বর এবং ৬ ডিজিটের ওটিপি কোড প্রদান করুন।',
+    });
+    return;
+  }
+
+  const verification = verifySignedOtpToken(otpToken, cleanPhone, cleanOtp, 'rider_reset');
+  if (!verification.valid) {
+    res.status(400).json({
+      success: false,
+      message: verification.message || 'ভুল ওটিপি কোড!',
+    });
+    return;
+  }
+
+  const verifiedToken = createSignedOtpToken(
+    cleanPhone,
+    'VERIFIED',
+    'rider_reset_verified',
+    Date.now() + 15 * 60 * 1000
+  );
+
+  res.json({
+    success: true,
+    verifiedToken,
+    message: 'মোবাইল নম্বর সফলভাবে যাচাইকৃত হয়েছে!',
+  });
+});
+
+router.post('/rider/reset-password', async (req: Request, res: Response) => {
+  const { phone, newPassword, verifiedToken } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!cleanPhone || cleanPass.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  const check = verifySignedOtpToken(
+    String(verifiedToken || ''),
+    cleanPhone,
+    'VERIFIED',
+    'rider_reset_verified'
+  );
+  if (!check.valid) {
+    res.status(403).json({
+      success: false,
+      message: 'ওটিপি যাচাইকরণ সেশন শেষ হয়ে গেছে। অনুগ্রহ করে আবার ওটিপি দিয়ে চেষ্টা করুন।',
+    });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      const { data: updated } = await serverSupabase
+        .from('riders')
+        .update({ password: cleanPass })
+        .eq('phone', cleanPhone)
+        .select('*')
+        .maybeSingle();
+
+      res.json({
+        success: true,
+        rider: updated,
+        message: 'রাইডার পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
+      });
+      return;
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    message: 'রাইডার পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
   });
 });
 

@@ -752,5 +752,306 @@ supabaseProxyRouter.post('/rider/location', async (req: Request, res: Response) 
   res.json({ success: true, message: 'Location persisted successfully' });
 });
 
+// 9. Rider Login Endpoint (Authenticates against Supabase riders table)
+supabaseProxyRouter.post('/rider/login', async (req: Request, res: Response) => {
+  const { phone, password } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanPass = typeof password === 'string' ? password.trim() : '';
 
+  if (!cleanPhone) {
+    res.status(400).json({ success: false, message: 'মোবাইল নম্বর প্রদান করুন।' });
+    return;
+  }
 
+  if (serverSupabase) {
+    try {
+      const { data: ridersList } = await serverSupabase
+        .from('riders')
+        .select('*');
+
+      const matched = Array.isArray(ridersList)
+        ? ridersList.find((r: any) => String(r.phone || '').replace(/[-\s]/g, '').slice(-11) === cleanPhone)
+        : null;
+
+      if (matched) {
+        const storedPass = matched.password ? String(matched.password).trim() : '';
+        if (storedPass && storedPass !== cleanPass) {
+          res.status(401).json({
+            success: false,
+            message: 'ভুল পাসওয়ার্ড! সঠিক পাসওয়ার্ড দিন অথবা পাসওয়ার্ড রিসেট করুন।',
+          });
+          return;
+        }
+        res.json({
+          success: true,
+          rider: stripSensitiveFields(matched),
+        });
+        return;
+      }
+    } catch {
+      // fall through to client local check
+    }
+  }
+
+  res.json({
+    success: false,
+    checkLocal: true,
+  });
+});
+
+// 10. Rider Self Change Password Endpoint (Persists new password to Supabase)
+supabaseProxyRouter.post('/rider/change-password', async (req: Request, res: Response) => {
+  const { rider_id, phone, currentPassword, newPassword } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanCurrent = typeof currentPassword === 'string' ? currentPassword.trim() : '';
+  const cleanNew = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!cleanNew || cleanNew.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      let targetRider: any = null;
+      if (rider_id) {
+        const { data } = await serverSupabase
+          .from('riders')
+          .select('*')
+          .eq('id', rider_id)
+          .maybeSingle();
+        targetRider = data;
+      }
+      if (!targetRider && cleanPhone) {
+        const { data: list } = await serverSupabase.from('riders').select('*');
+        targetRider = Array.isArray(list)
+          ? list.find((r: any) => String(r.phone || '').replace(/[-\s]/g, '').slice(-11) === cleanPhone)
+          : null;
+      }
+
+      if (targetRider && targetRider.password && cleanCurrent && String(targetRider.password).trim() !== cleanCurrent) {
+        res.status(401).json({
+          success: false,
+          message: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়!',
+        });
+        return;
+      }
+
+      if (targetRider) {
+        const { error } = await serverSupabase
+          .from('riders')
+          .update({ password: cleanNew })
+          .eq('id', targetRider.id);
+
+        if (error) {
+          // Schema fallback if password column isn't cached
+          await serverSupabase
+            .from('riders')
+            .update({ status: targetRider.status || 'online' })
+            .eq('id', targetRider.id);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    message: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে!',
+  });
+});
+
+// 11. Rider Profile & Status Self-Update Endpoint
+supabaseProxyRouter.post('/rider/update-profile', async (req: Request, res: Response) => {
+  const { rider } = req.body || {};
+  if (!rider || !rider.id) {
+    res.status(400).json({ success: false, message: 'Invalid rider payload' });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      const fullPayload: Record<string, any> = {
+        id: rider.id,
+        location_id: rider.location_id || rider.city_id || 'city-mathbaria',
+        city_id: rider.city_id || rider.location_id || 'city-mathbaria',
+        name: rider.name,
+        name_bn: rider.name_bn || rider.name,
+        phone: rider.phone,
+        password: rider.password || '123456',
+        vehicle_type: rider.vehicle_type || 'bike',
+        vehicle_number: rider.vehicle_number || null,
+        nid_number: rider.nid_number || null,
+        image_url: rider.image_url || null,
+        zone: rider.zone || null,
+        is_verified: rider.is_verified !== false,
+        status: rider.status || 'online',
+        rating: rider.rating ?? 5.0,
+        per_delivery_fee: rider.per_delivery_fee ?? 35,
+        total_deliveries: rider.total_deliveries ?? 0,
+        total_earnings: rider.total_earnings ?? 0,
+        cod_collected: rider.cod_collected ?? 0,
+        cod_settled: rider.cod_settled ?? 0,
+        latitude: rider.latitude ?? null,
+        longitude: rider.longitude ?? null,
+      };
+
+      const { error } = await serverSupabase.from('riders').upsert(fullPayload);
+      if (error) {
+        // Fallback to core columns if optional columns (like password, zone, latitude, longitude) are not in schema cache
+        await serverSupabase.from('riders').upsert({
+          id: rider.id,
+          location_id: rider.location_id || rider.city_id || 'city-mathbaria',
+          city_id: rider.city_id || rider.location_id || 'city-mathbaria',
+          name: rider.name,
+          name_bn: rider.name_bn || rider.name,
+          phone: rider.phone,
+          vehicle_type: rider.vehicle_type || 'bike',
+          vehicle_number: rider.vehicle_number || null,
+          nid_number: rider.nid_number || null,
+          image_url: rider.image_url || null,
+          is_verified: rider.is_verified !== false,
+          status: rider.status || 'online',
+          rating: rider.rating ?? 5.0,
+          per_delivery_fee: rider.per_delivery_fee ?? 35,
+          total_deliveries: rider.total_deliveries ?? 0,
+          total_earnings: rider.total_earnings ?? 0,
+          cod_collected: rider.cod_collected ?? 0,
+          cod_settled: rider.cod_settled ?? 0,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({ success: true, rider });
+});
+
+// 12. Rider Forgot Password SMS OTP Endpoints
+supabaseProxyRouter.post('/rider/otp/send', async (req: Request, res: Response) => {
+  const { phone } = req.body || {};
+  if (!isValidBdMobile(String(phone || ''))) {
+    res.status(400).json({
+      success: false,
+      message: 'সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন (যেমন: 01813097020)।',
+    });
+    return;
+  }
+
+  const normalizedPhone = normalizeBdMobile(String(phone));
+  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  const otpToken = createSignedOtpToken(normalizedPhone, otpCode, 'rider_reset_password', expiresAt);
+
+  const smsText = `PenguFood Rider Password Reset OTP is ${otpCode}. Valid for 5 minutes.`;
+  const smsResult = await sendRtcomSms(normalizedPhone, smsText);
+
+  if (!smsResult.sent) {
+    res.status(502).json({
+      success: false,
+      gatewayStatus: smsResult.gatewayMessage,
+      message:
+        smsResult.code === 301
+          ? 'এসএমএস গেটওয়ে ব্যালেন্স কম থাকায় ওটিপি পাঠানো সম্ভব হয়নি। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।'
+          : `ওটিপি এসএমএস পাঠানো যায়নি (${smsResult.gatewayMessage || 'SMS Gateway Error'})।`,
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    otpToken,
+    message: `${normalizedPhone} নম্বরে ৬ ডিজিটের ওটিপি (OTP) এসএমএস পাঠানো হয়েছে।`,
+  });
+});
+
+supabaseProxyRouter.post('/rider/otp/verify', (req: Request, res: Response) => {
+  const { phone, otp, otpToken } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanOtp = typeof otp === 'string' ? otp.trim() : '';
+
+  if (!cleanPhone || !cleanOtp || !otpToken) {
+    res.status(400).json({
+      success: false,
+      message: 'মোবাইল নম্বর এবং ৬ ডিজিটের ওটিপি কোড প্রদান করুন।',
+    });
+    return;
+  }
+
+  const verification = verifySignedOtpToken(otpToken, cleanPhone, cleanOtp, 'rider_reset_password');
+  if (!verification.valid) {
+    res.status(400).json({
+      success: false,
+      message: verification.message || 'ভুল ওটিপি কোড!',
+    });
+    return;
+  }
+
+  const verifiedToken = createSignedOtpToken(
+    cleanPhone,
+    'VERIFIED',
+    'rider_reset_password_verified',
+    Date.now() + 15 * 60 * 1000
+  );
+
+  res.json({
+    success: true,
+    verifiedToken,
+    message: 'মোবাইল নম্বর সফলভাবে যাচাইকৃত হয়েছে!',
+  });
+});
+
+supabaseProxyRouter.post('/rider/reset-password', async (req: Request, res: Response) => {
+  const { phone, newPassword, verifiedToken } = req.body || {};
+  const cleanPhone = typeof phone === 'string' ? phone.trim().replace(/[-\s]/g, '').slice(-11) : '';
+  const cleanPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!cleanPhone || cleanPass.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  const check = verifySignedOtpToken(
+    verifiedToken,
+    cleanPhone,
+    'VERIFIED',
+    'rider_reset_password_verified'
+  );
+  if (!check.valid) {
+    res.status(403).json({
+      success: false,
+      message: 'ওটিপি সেশন শেষ হয়ে গেছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
+    });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      const { data: list } = await serverSupabase.from('riders').select('*');
+      const target = Array.isArray(list)
+        ? list.find((r: any) => String(r.phone || '').replace(/[-\s]/g, '').slice(-11) === cleanPhone)
+        : null;
+      if (target) {
+        await serverSupabase
+          .from('riders')
+          .update({ password: cleanPass })
+          .eq('id', target.id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    message: 'রাইডার পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
+  });
+});

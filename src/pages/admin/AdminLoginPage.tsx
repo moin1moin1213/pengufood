@@ -313,15 +313,6 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
               </button>
             </form>
           )}
-
-          <div className="text-center pt-3 border-t border-slate-100">
-            <button
-              onClick={() => navigate('/')}
-              className="text-xs text-slate-500 hover:text-[#FF6B1A] font-semibold cursor-pointer"
-            >
-              ← কাস্টমার ওয়েবসাইটে ফিরে যান / Back to Website
-            </button>
-          </div>
         </div>
       </div>
     </div>

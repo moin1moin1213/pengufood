@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Bike,
   Camera,
   CheckCircle2,
   ChevronRight,
@@ -1225,7 +1226,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           </button>
         </div>
 
-        {/* 3. Privacy Policy & About Section (Full-Width Clean Rows, Not Square Cards) */}
+        {/* 3. Privacy Policy & About Section */}
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden divide-y divide-slate-100">
           {/* Privacy Policy */}
           <button

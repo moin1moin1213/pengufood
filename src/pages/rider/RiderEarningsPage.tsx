@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { DollarSign, Calendar, TrendingUp, Award, CheckCircle2, FileText, Download } from 'lucide-react';
+import { TrendingUp, Award, CheckCircle2, FileText, Wallet, Receipt } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Order, Rider } from '../../types';
+import { Store } from '../../services/store';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface RiderEarningsPageProps {
@@ -18,6 +19,10 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       (o) => o.assigned_rider_id === rider.id && o.status === 'delivered'
     );
   }, [orders, rider.id]);
+
+  const payouts = useMemo(() => {
+    return Store.getRiderPayouts(rider.id);
+  }, [rider.id, orders]);
 
   const filteredOrders = useMemo(() => {
     const now = Date.now();
@@ -38,10 +43,16 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
   }, [completedOrders, dateRange]);
 
   const stats = useMemo(() => {
-    let totalDeliveries = filteredOrders.length;
-    let baseEarnings = filteredOrders.reduce((sum, o) => sum + (o.rider_payment || rider.per_delivery_fee || 35), 0);
-    let totalTips = filteredOrders.reduce((sum, o) => sum + ((o as any).tip_amount || 15), 0);
-    let grossEarnings = baseEarnings + totalTips;
+    const totalDeliveries = filteredOrders.length;
+    const baseEarnings = filteredOrders.reduce(
+      (sum, o) => sum + (o.rider_payment || rider.per_delivery_fee || 35),
+      0
+    );
+    const totalTips = filteredOrders.reduce(
+      (sum, o) => sum + ((o as any).tip_amount || 15),
+      0
+    );
+    const grossEarnings = baseEarnings + totalTips;
 
     return { totalDeliveries, baseEarnings, totalTips, grossEarnings };
   }, [filteredOrders, rider.per_delivery_fee]);
@@ -55,8 +66,13 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       const dayName = d.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-US', { weekday: 'short' });
       const dateStr = d.toDateString();
 
-      const dayOrders = completedOrders.filter((o) => new Date(o.created_at).toDateString() === dateStr);
-      const earnings = dayOrders.reduce((sum, o) => sum + (o.rider_payment || rider.per_delivery_fee || 35), 0);
+      const dayOrders = completedOrders.filter(
+        (o) => new Date(o.created_at).toDateString() === dateStr
+      );
+      const earnings = dayOrders.reduce(
+        (sum, o) => sum + (o.rider_payment || rider.per_delivery_fee || 35),
+        0
+      );
       const tips = dayOrders.reduce((sum, o) => sum + ((o as any).tip_amount || 15), 0);
 
       result.push({
@@ -73,10 +89,12 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
         <div>
           <h2 className="text-base font-extrabold text-slate-900">
-            {lang === 'bn' ? 'আয় ও টিপস রিপোর্ট (Earnings Report)' : 'Earnings & Tips Report'}
+            {lang === 'bn' ? 'আয়, টিপস ও পে-আউট রিপোর্ট' : 'Earnings, Tips & Payout Report'}
           </h2>
           <p className="text-xs text-slate-500">
-            {lang === 'bn' ? 'নির্দিষ্ট সময়সীমার মধ্যে আপনার সম্পন্ন ডেলিভারি ও আয়ের বিবরণ' : 'Summary of completed deliveries and earnings within date range'}
+            {lang === 'bn'
+              ? 'নির্দিষ্ট সময়সীমার মধ্যে আপনার সম্পন্ন ডেলিভারি, টিপস ও ক্যাশ সেটেলমেন্ট বিবরণ'
+              : 'Summary of completed deliveries, tips, and COD settlements'}
           </p>
         </div>
 
@@ -117,32 +135,41 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       </div>
 
       {/* Summary Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-bold">সম্পন্ন ডেলিভারি</span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-2xl font-extrabold text-slate-900 font-mono">{stats.totalDeliveries} টি</p>
-          <span className="text-[11px] text-slate-400">নির্বাচিত রেঞ্জের মধ্যে</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-slate-900 font-mono">{stats.totalDeliveries} টি</p>
+          <span className="text-[11px] text-slate-400">নির্বাচিত সময়সীমায়</span>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-bold">টিপস আয় (Tips Earned)</span>
-            <Award className="w-5 h-5 text-amber-500" />
+            <span className="text-xs font-bold">টিপস আয়</span>
+            <Award className="w-4 h-4 text-amber-500" />
           </div>
-          <p className="text-2xl font-extrabold text-amber-600 font-mono">{formatPrice(stats.totalTips)}</p>
-          <span className="text-[11px] text-slate-400">কাস্টমারদের দেওয়া টিপস</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-amber-600 font-mono">{formatPrice(stats.totalTips)}</p>
+          <span className="text-[11px] text-slate-400">কাস্টমার টিপস</span>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-bold">মোট আয় (Gross Total)</span>
-            <TrendingUp className="w-5 h-5 text-[#FF6B1A]" />
+            <span className="text-xs font-bold">মোট আয় (Gross)</span>
+            <TrendingUp className="w-4 h-4 text-[#FF6B1A]" />
           </div>
-          <p className="text-2xl font-extrabold text-[#FF6B1A] font-mono">{formatPrice(stats.grossEarnings)}</p>
-          <span className="text-[11px] text-slate-400">বেস ফি + টিপস মিলিয়ে</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-[#FF6B1A] font-mono">{formatPrice(stats.grossEarnings)}</p>
+          <span className="text-[11px] text-slate-400">বেস ফি + টিপস</span>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-bold">জমা দেওয়া COD</span>
+            <Wallet className="w-4 h-4 text-blue-600" />
+          </div>
+          <p className="text-xl sm:text-2xl font-extrabold text-blue-600 font-mono">{formatPrice(rider.cod_settled || 0)}</p>
+          <span className="text-[11px] text-slate-400">হাতে আছে: {formatPrice(rider.cod_collected || 0)}</span>
         </div>
       </div>
 
@@ -173,6 +200,45 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
           </ResponsiveContainer>
         </div>
       </div>
+
+      {/* Payout & COD Settlement Ledger */}
+      {payouts.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+            <span className="text-xs font-extrabold text-slate-800">
+              {lang === 'bn' ? 'পে-আউট ও COD ক্যাশ সেটেলমেন্ট হিস্ট্রি' : 'Payout & COD Settlement History'} ({payouts.length})
+            </span>
+            <Receipt className="w-4 h-4 text-slate-400" />
+          </div>
+          <div className="divide-y divide-slate-100">
+            {payouts.map((p) => (
+              <div key={p.id} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      {p.payout_type === 'cod_settlement'
+                        ? 'COD ক্যাশ জমা (Cash Settled)'
+                        : 'ডেলিভারি ফি পে-আউট'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold uppercase">
+                      {p.payout_method}
+                    </span>
+                  </div>
+                  {p.admin_note && <p className="text-xs text-slate-500">{p.admin_note}</p>}
+                  <span className="text-[10px] text-slate-400 block font-mono">
+                    Ref: {p.reference_number || p.id} • {p.payment_date}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-sm font-extrabold font-mono text-blue-600 block">
+                    {formatPrice(p.amount)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Detailed Delivery Ledger Table */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
@@ -222,3 +288,4 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
     </div>
   );
 };
+
