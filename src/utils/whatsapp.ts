@@ -62,7 +62,7 @@ export function buildCustomerOrderWhatsAppMessage(
       itemsText,
       `💰 মোট বিল (COD): *৳${order.total_amount}*`,
       `📍 ঠিকানা: ${order.delivery_area}, ${order.delivery_address}${riderLine}`,
-      coordStr ? `📌 *GPS কোঅর্ডিনেট (Google Maps):* ${coordStr}` : '',
+      coordStr ? `📌 *GPS কোঅর্ডিনেট:* ${coordStr}` : '',
       mapUrl ? `🗺️ *লাইভ লোকেশন ম্যাপ:* ${mapUrl}` : '',
       ``,
       `ধন্যবাদান্তে,`,
@@ -80,8 +80,8 @@ export function buildCustomerOrderWhatsAppMessage(
     `মোবাইল: ${order.customer_phone}`,
     `এলাকা: ${order.delivery_area}`,
     `ঠিকানা: ${order.delivery_address}`,
-    coordStr ? `📌 *Google Maps কোঅর্ডিনেট (Copy & Paste):* ${coordStr}` : '',
-    mapUrl ? `🗺️ *গুগল ম্যাপ লোকেশন লিংক:* ${mapUrl}` : '',
+    coordStr ? `📌 *GPS কোঅর্ডিনেট:* ${coordStr}` : '',
+    mapUrl ? `🗺️ *ম্যাপ লোকেশন লিংক:* ${mapUrl}` : '',
     order.special_instructions ? `নির্দেশনা: ${order.special_instructions}` : '',
     ``,
     `🍔 *অর্ডারকৃত খাবার:*`,
@@ -102,7 +102,7 @@ export function buildCustomerOrderWhatsAppMessage(
 /**
  * Builds the comprehensive WhatsApp message sent to a Rider when assigned to an order.
  * Includes Delivery ID / Order Code, Customer Mobile, Area, Detailed Address,
- * Google Maps Search-Optimized Coordinates (Lat, Lng), Live Location link, Kitchen/Restaurant names, Items list, and Cash collection amount.
+ * GPS Coordinates (Lat, Lng), Live Location link, Kitchen/Restaurant names, Items list, and Cash collection amount.
  */
 export function buildRiderOrderAssignmentMessage(
   order: Order,
@@ -138,8 +138,8 @@ export function buildRiderOrderAssignmentMessage(
     `📞 *কাস্টমারের মোবাইল:* ${order.customer_phone}`,
     `📍 *ডেলিভারি এলাকা:* ${order.delivery_area}`,
     `🏠 *বিস্তারিত ঠিকানা:* ${order.delivery_address}`,
-    coordStr ? `📌 *Google Maps কোঅর্ডিনেট (Copy & Paste):* ${coordStr}` : '',
-    mapUrl ? `🗺️ *কাস্টমারের গুগল ম্যাপ লোকেশন:* ${mapUrl}` : '',
+    coordStr ? `📌 *GPS কোঅর্ডিনেট:* ${coordStr}` : '',
+    mapUrl ? `🗺️ *কাস্টমারের ম্যাপ লোকেশন:* ${mapUrl}` : '',
     order.special_instructions ? `📝 *বিশেষ নির্দেশনা:* ${order.special_instructions}` : '',
     kitchenNames ? `🍳 *পিকআপ রেস্তোরাঁ / কিচেন:* ${kitchenNames}` : '',
     ``,

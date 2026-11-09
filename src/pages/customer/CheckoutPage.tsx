@@ -190,8 +190,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         setGpsStatusText(
           res.error ||
             (lang === 'bn'
-              ? 'ফোনের Location (GPS) অন করে Allow দিন অথবা নিচের OpenStreetMap-এ ট্যাপ করে আপনার পিন বসিয়ে দিন।'
-              : 'Turn on device GPS or tap on the OpenStreetMap below to set your delivery pin.')
+              ? 'ফোনের Location (GPS) অন করে Allow দিন অথবা নিচের ম্যাপে ট্যাপ করে আপনার পিন বসিয়ে দিন।'
+              : 'Turn on device GPS or tap on the map below to set your delivery pin.')
         );
       }
     } finally {
@@ -634,10 +634,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 </p>
               )}
 
-              {/* Interactive OpenStreetMap (OSM) Pin Picker */}
+              {/* Interactive Map Pin Picker */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
-                  <span>🗺️ OpenStreetMap (লাইভ ম্যাপে আপনার অবস্থান ও দূরত্ব):</span>
+                  <span>🗺️ লাইভ ম্যাপে আপনার অবস্থান ও দূরত্ব:</span>
                   <span className="text-[#FF6B1A]">ম্যাপে ট্যাপ করে পিন সরানো যাবে</span>
                 </div>
                 <OsmMap
@@ -664,7 +664,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        OpenStreetMap / GPS Coordinates (Lat, Lng)
+                        GPS কোঅর্ডিনেট (Lat, Lng)
                       </span>
                       <span className="font-mono text-xs sm:text-sm font-black text-slate-900 select-all">
                         {formattedCoordsString}
@@ -700,16 +700,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                         className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
                       >
                         <ExternalLink className="w-3 h-3" />
-                        <span>OSM ম্যাপ</span>
-                      </a>
-                      <a
-                        href={googleMapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Google ম্যাপ</span>
+                        <span>ম্যাপ</span>
                       </a>
                     </div>
                   </div>

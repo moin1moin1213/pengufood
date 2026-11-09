@@ -668,7 +668,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                                   type="button"
                                   onClick={() => navigator.clipboard?.writeText(coordStr)}
                                   className="px-2 py-1 rounded-lg bg-white hover:bg-orange-50 border border-slate-200 hover:border-orange-300 text-[11px] font-mono font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
-                                  title="কপি করে সরাসরি Google Maps-এ পেস্ট করুন"
+                                  title="কোঅর্ডিনেট কপি করুন"
                                 >
                                   <Copy className="w-3 h-3 text-[#FF6B1A]" />
                                   <span>{coordStr}</span>
@@ -679,10 +679,10 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                                   href={mapUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
                                 >
                                   <MapPin className="w-3.5 h-3.5" />
-                                  <span>গুগল ম্যাপে দেখুন</span>
+                                  <span>ম্যাপে দেখুন</span>
                                 </a>
                               )}
                             </div>

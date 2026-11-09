@@ -299,7 +299,7 @@ export function getOsmDirectionsUrl(
 }
 
 /**
- * Builds a universal Google Maps Search URL optimized for both mobile app & web browser.
+ * Builds a universal OpenStreetMap URL optimized for both mobile & web browser.
  */
 export function getGoogleMapsSearchUrl(
   lat?: number | null,
@@ -312,7 +312,7 @@ export function getGoogleMapsSearchUrl(
     !isNaN(lat) &&
     !isNaN(lng)
   ) {
-    return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+    return getOsmViewUrl(lat, lng);
   }
   return fallbackUrl || '';
 }
@@ -434,7 +434,7 @@ export function resolveOrderGeoSummary(
   return {
     customerLat: cLat,
     customerLng: cLng,
-    hasExactCustomerGps,
+    hasExactCustomerGps: hasExactCustomerGps,
     restaurantLat: rLat,
     restaurantLng: rLng,
     riderLat,
@@ -443,4 +443,215 @@ export function resolveOrderGeoSummary(
     riderToCustomerKm,
     riderToRestaurantKm,
   };
+}
+
+export interface RouteGeoJsonFeature {
+  type: 'Feature';
+  properties: {
+    id: string;
+    distanceKm: number;
+    durationMinutes: number;
+    color?: string;
+    dashed?: boolean;
+    label?: string;
+  };
+  geometry: {
+    type: 'LineString';
+    coordinates: [number, number][]; // GeoJSON standard: [longitude, latitude]
+  };
+}
+
+export interface RouteGeoJsonResult {
+  feature: RouteGeoJsonFeature;
+  distanceKm: number;
+  durationMinutes: number;
+  midpoint: { lat: number; lng: number };
+}
+
+const osrmGeoJsonCache = new Map<string, RouteGeoJsonResult>();
+
+/**
+ * Generates a smooth multi-point GeoJSON LineString between origin and destination
+ * when OSRM road network routing is loading or unavailable.
+ */
+export function buildFallbackGeoJsonRoute(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number,
+  options?: {
+    id?: string;
+    color?: string;
+    dashed?: boolean;
+    label?: string;
+    overrideDistanceKm?: number;
+  }
+): RouteGeoJsonResult {
+  const distanceKm =
+    options?.overrideDistanceKm && options.overrideDistanceKm > 0
+      ? options.overrideDistanceKm
+      : calculateHaversineDistanceKm(fromLat, fromLng, toLat, toLng);
+
+  const durationMinutes = Math.max(3, Math.round(distanceKm * 4 + 3));
+
+  // Create a subtle curved intermediate path (9 points) in [lng, lat] GeoJSON order
+  const steps = 8;
+  const coordinates: [number, number][] = [];
+  const dLat = toLat - fromLat;
+  const dLng = toLng - fromLng;
+  // Perpendicular offset for a realistic road curve
+  const curveOffsetLat = -dLng * 0.08;
+  const curveOffsetLng = dLat * 0.08;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const arc = Math.sin(t * Math.PI);
+    const lat = fromLat + dLat * t + curveOffsetLat * arc;
+    const lng = fromLng + dLng * t + curveOffsetLng * arc;
+    coordinates.push([Number(lng.toFixed(6)), Number(lat.toFixed(6))]);
+  }
+
+  const midIdx = Math.floor(coordinates.length / 2);
+  const midpoint = {
+    lat: coordinates[midIdx][1],
+    lng: coordinates[midIdx][0],
+  };
+
+  return {
+    feature: {
+      type: 'Feature',
+      properties: {
+        id: options?.id || `route-${fromLat.toFixed(4)}-${toLat.toFixed(4)}`,
+        distanceKm,
+        durationMinutes,
+        color: options?.color || '#FF6B1A',
+        dashed: options?.dashed ?? false,
+        label: options?.label || `${distanceKm} KM`,
+      },
+      geometry: {
+        type: 'LineString',
+        coordinates,
+      },
+    },
+    distanceKm,
+    durationMinutes,
+    midpoint,
+  };
+}
+
+/**
+ * Fetches real-time road-network GeoJSON LineString route from OpenStreetMap OSRM API
+ * with automatic caching and instant fallback to Haversine GeoJSON LineString.
+ */
+export async function fetchOsrmRouteGeoJson(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number,
+  options?: {
+    id?: string;
+    color?: string;
+    dashed?: boolean;
+    label?: string;
+    overrideDistanceKm?: number;
+  }
+): Promise<RouteGeoJsonResult> {
+  const cacheKey = `${fromLat.toFixed(4)},${fromLng.toFixed(4)}->${toLat.toFixed(4)},${toLng.toFixed(4)}`;
+  const cached = osrmGeoJsonCache.get(cacheKey);
+  if (cached) {
+    const dist =
+      options?.overrideDistanceKm && options.overrideDistanceKm > 0
+        ? options.overrideDistanceKm
+        : cached.distanceKm;
+    return {
+      ...cached,
+      distanceKm: dist,
+      feature: {
+        ...cached.feature,
+        properties: {
+          ...cached.feature.properties,
+          id: options?.id || cached.feature.properties.id,
+          distanceKm: dist,
+          color: options?.color || cached.feature.properties.color,
+          dashed: options?.dashed ?? cached.feature.properties.dashed,
+          label: options?.label || `${dist} KM`,
+        },
+      },
+    };
+  }
+
+  const fallback = buildFallbackGeoJsonRoute(fromLat, fromLng, toLat, toLng, options);
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
+
+    const url = `https://router.project-osrm.org/route/v1/driving/${fromLng.toFixed(
+      6
+    )},${fromLat.toFixed(6)};${toLng.toFixed(6)},${toLat.toFixed(
+      6
+    )}?overview=full&geometries=geojson`;
+
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      osrmGeoJsonCache.set(cacheKey, fallback);
+      return fallback;
+    }
+
+    const data = await res.json();
+    const route = data?.routes?.[0];
+    const coords = route?.geometry?.coordinates;
+
+    if (Array.isArray(coords) && coords.length >= 2) {
+      const osrmKm =
+        typeof route.distance === 'number' && route.distance > 0
+          ? Math.round(Math.max(0.2, route.distance / 1000) * 10) / 10
+          : fallback.distanceKm;
+      const distanceKm =
+        options?.overrideDistanceKm && options.overrideDistanceKm > 0
+          ? options.overrideDistanceKm
+          : osrmKm;
+      const durationMinutes =
+        typeof route.duration === 'number' && route.duration > 0
+          ? Math.max(2, Math.round(route.duration / 60))
+          : fallback.durationMinutes;
+
+      const midIdx = Math.floor(coords.length / 2);
+      const midpoint = {
+        lat: Number(coords[midIdx][1]),
+        lng: Number(coords[midIdx][0]),
+      };
+
+      const result: RouteGeoJsonResult = {
+        feature: {
+          type: 'Feature',
+          properties: {
+            id: options?.id || `osrm-${cacheKey}`,
+            distanceKm,
+            durationMinutes,
+            color: options?.color || '#FF6B1A',
+            dashed: options?.dashed ?? false,
+            label: options?.label || `${distanceKm} KM`,
+          },
+          geometry: {
+            type: 'LineString',
+            coordinates: coords,
+          },
+        },
+        distanceKm,
+        durationMinutes,
+        midpoint,
+      };
+
+      osrmGeoJsonCache.set(cacheKey, result);
+      return result;
+    }
+  } catch {
+    // Fallback gracefully on network/CORS/timeout error
+  }
+
+  osrmGeoJsonCache.set(cacheKey, fallback);
+  return fallback;
 }

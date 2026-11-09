@@ -28,7 +28,11 @@ import {
   getOsmViewUrl,
   resolveOrderGeoSummary,
 } from '../../services/geo';
-import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/OsmMap';
+import {
+  MapContainer,
+  MapMarkerItem,
+  MapPolylineItem,
+} from '../../components/common/MapContainer';
 import { Store, subscribeToStore } from '../../services/store';
 import { Order, OrderStatus } from '../../types';
 import {
@@ -206,7 +210,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     geo.restaurantLng +
       (geo.customerLng - geo.restaurantLng) * (routeProgressPercent / 100);
 
-  const trackingMarkers: OsmMarkerItem[] = [
+  const trackingMarkers: MapMarkerItem[] = [
     {
       id: 'track-rest',
       lat: geo.restaurantLat,
@@ -240,20 +244,32 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
       badgeText:
         geo.riderToCustomerKm !== null
           ? `${geo.riderToCustomerKm} KM দূরে`
-          : undefined,
+          : `${routeProgressPercent}% পথে`,
     },
   ];
 
-  const trackingPolylines: OsmPolylineItem[] = [
+  const trackingPolylines: MapPolylineItem[] = [
     {
-      id: 'track-line-rc',
+      id: 'track-line-completed',
       points: [
         [geo.restaurantLat, geo.restaurantLng],
+        [simulatedRiderLat, simulatedRiderLng],
+      ],
+      color: '#10B981',
+      dashed: false,
+      weight: 5,
+      label: 'রাইডার অতিক্রান্ত পথ',
+    },
+    {
+      id: 'track-line-remaining',
+      points: [
+        [simulatedRiderLat, simulatedRiderLng],
         [geo.customerLat, geo.customerLng],
       ],
       color: '#FF6B1A',
       dashed: true,
-      label: `${geo.restaurantToCustomerKm} KM`,
+      weight: 4,
+      label: `বাকি দূরত্ব: ${geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM`,
     },
   ];
 
@@ -382,17 +398,25 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                         ? lang === 'bn'
                           ? 'পৌঁছে গেছে'
                           : 'Arrived'
-                        : 'OpenStreetMap Live'}
+                        : lang === 'bn'
+                        ? 'লাইভ ট্র্যাকিং'
+                        : 'Live Tracking'}
                     </span>
                   </div>
 
-                  <OsmMap
+                  <MapContainer
                     center={{ lat: geo.customerLat, lng: geo.customerLng }}
                     zoom={15}
                     markers={trackingMarkers}
                     polylines={trackingPolylines}
                     heightClassName="h-56 sm:h-64"
                     autoFitBounds={true}
+                    liveProgressPercent={routeProgressPercent}
+                    liveStatusLabel={
+                      lang === 'bn'
+                        ? ORDER_STAGES[Math.max(0, stageIndex)]?.labelBn
+                        : ORDER_STAGES[Math.max(0, stageIndex)]?.labelEn
+                    }
                   />
                 </div>
 
@@ -505,7 +529,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                           type="button"
                           onClick={() => navigator.clipboard?.writeText(coordStr)}
                           className="text-[#FF6B1A] hover:text-[#E85B0D] text-[10px] font-extrabold flex items-center gap-0.5 cursor-pointer"
-                          title="কপি করে Google Maps-এ পেস্ট করুন"
+                          title="কপি করুন"
                         >
                           <Copy className="w-3 h-3" />
                           <span>কপি</span>
@@ -518,10 +542,10 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                           href={mapUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
                         >
                           <MapPin className="w-3 h-3" />
-                          <span>গুগল ম্যাপে লাইভ লোকেশন ট্র্যাক করুন</span>
+                          <span>ম্যাপে লাইভ লোকেশন ট্র্যাক করুন</span>
                         </a>
                       </div>
                     )}

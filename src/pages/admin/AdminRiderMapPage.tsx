@@ -12,7 +12,11 @@ import {
 import { Store, subscribeToStore } from '../../services/store';
 import { Rider, Order, Restaurant } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
-import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/OsmMap';
+import {
+  MapContainer,
+  MapMarkerItem,
+  MapPolylineItem,
+} from '../../components/common/MapContainer';
 import {
   getOsmDirectionsUrl,
   getOsmViewUrl,
@@ -27,6 +31,11 @@ export const AdminRiderMapPage: React.FC = () => {
   const [selectedRider, setSelectedRider] = useState<Rider | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [mapCenter, setMapCenter] = useState({ lat: 22.2876, lng: 89.961 }); // Mathbaria center default
+  const [clientGps, setClientGps] = useState<{
+    lat: number;
+    lng: number;
+    accuracy?: number;
+  } | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | 'online' | 'offline'>('all');
   const [sidebarView, setSidebarView] = useState<'orders' | 'riders'>('orders');
 
@@ -39,6 +48,23 @@ export const AdminRiderMapPage: React.FC = () => {
     refresh();
     const unsub = subscribeToStore(refresh);
     return () => unsub();
+  }, []);
+
+  // Automatically plot client-side GPS coordinates when available
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setClientGps({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          });
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      );
+    }
   }, []);
 
   const onlineRiders = riders.filter((r) => r.status === 'online' || r.status === 'busy');
@@ -66,10 +92,22 @@ export const AdminRiderMapPage: React.FC = () => {
     return { lat, lng };
   };
 
-  // Build OpenStreetMap markers and route polylines for all riders + active customer orders
+  // Build OpenStreetMap markers and route polylines for all riders + active customer orders + client GPS
   const { markers, polylines } = useMemo(() => {
-    const mList: OsmMarkerItem[] = [];
-    const pList: OsmPolylineItem[] = [];
+    const mList: MapMarkerItem[] = [];
+    const pList: MapPolylineItem[] = [];
+
+    if (clientGps) {
+      mList.push({
+        id: 'admin-client-gps',
+        lat: clientGps.lat,
+        lng: clientGps.lng,
+        type: 'gps',
+        label: 'আপনার বর্তমান অবস্থান (Admin GPS)',
+        subLabel: `${clientGps.lat.toFixed(5)}, ${clientGps.lng.toFixed(5)}`,
+        accuracyMeters: clientGps.accuracy,
+      });
+    }
 
     // 1. Add Riders
     filteredRiders.forEach((rider, idx) => {
@@ -170,30 +208,25 @@ export const AdminRiderMapPage: React.FC = () => {
     });
 
     return { markers: mList, polylines: pList };
-  }, [filteredRiders, activeOrders, restaurants, riders]);
+  }, [filteredRiders, activeOrders, restaurants, riders, clientGps]);
 
   return (
     <div className="p-4 sm:p-6 space-y-4 min-h-[calc(100vh-4rem)] flex flex-col">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124] flex items-center gap-2">
-              <Radio className="w-6 h-6 text-emerald-600 animate-pulse" />
-              <span>
-                {lang === 'bn'
-                  ? 'লাইভ কাস্টমার ও রাইডার ম্যাপ (OpenStreetMap)'
-                  : 'Live Customer & Rider Map (OpenStreetMap)'}
-              </span>
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
-              100% Free OSM • No API Key Needed
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124] flex items-center gap-2">
+            <Radio className="w-6 h-6 text-emerald-600 animate-pulse" />
+            <span>
+              {lang === 'bn'
+                ? 'লাইভ কাস্টমার ও রাইডার ম্যাপ'
+                : 'Live Customer & Rider Map'}
             </span>
-          </div>
+          </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {lang === 'bn'
-              ? 'কাস্টমার অর্ডার করলে তার লাইভ লোকেশন, রেস্তোরাঁ থেকে দূরত্ব (KM) এবং রাইডার ট্র্যাকিং এখানে সরাসরি দেখা যাবে'
-              : 'Real-time customer order pins, restaurant-to-customer KM distances, and live rider positions on OpenStreetMap'}
+              ? 'কাস্টমার অর্ডারের লাইভ লোকেশন, রেস্তোরাঁ থেকে দূরত্ব (KM) এবং রাইডার ট্র্যাকিং'
+              : 'Real-time customer order locations, distances (KM), and live rider positions'}
           </p>
         </div>
 
@@ -355,7 +388,7 @@ export const AdminRiderMapPage: React.FC = () => {
                             className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold flex items-center gap-1"
                           >
                             <Navigation className="w-3 h-3" />
-                            <span>OSM রুট</span>
+                            <span>রুট</span>
                           </a>
                           <a
                             href={getOsmViewUrl(geo.customerLat, geo.customerLng)}
@@ -365,7 +398,7 @@ export const AdminRiderMapPage: React.FC = () => {
                             className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center gap-1"
                           >
                             <ExternalLink className="w-2.5 h-2.5" />
-                            <span>পিন</span>
+                            <span>ম্যাপ</span>
                           </a>
                         </div>
                       </div>
@@ -463,18 +496,39 @@ export const AdminRiderMapPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Area: Interactive OpenStreetMap */}
+        {/* Right Area: Interactive Map */}
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden lg:col-span-8 flex flex-col relative min-h-[460px]">
-          <OsmMap
+          <MapContainer
             center={mapCenter}
             zoom={14}
             markers={markers}
             polylines={polylines}
             heightClassName="h-full min-h-[460px] flex-1"
             autoFitBounds={!selectedOrderId && !selectedRider}
+            defaultShowTraffic={true}
+            onMarkerClick={(markerId) => {
+              if (markerId.startsWith('rider-')) {
+                const rId = markerId.replace('rider-', '');
+                const foundRider = riders.find((r) => r.id === rId);
+                if (foundRider) {
+                  setSelectedRider(foundRider);
+                  setSidebarView('riders');
+                }
+              } else if (markerId.startsWith('cust-') || markerId.startsWith('rest-')) {
+                const oId = markerId.replace(/^(cust-|rest-)/, '');
+                setSelectedOrderId(oId);
+                setSidebarView('orders');
+              }
+            }}
+            onClientGpsLocated={(lat, lng, accuracy) => {
+              setClientGps({ lat, lng, accuracy });
+              setSelectedOrderId(null);
+              setSelectedRider(null);
+              setMapCenter({ lat, lng });
+            }}
           />
           <div className="p-2.5 bg-slate-900 text-white text-[11px] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <span className="flex items-center gap-1">
                 <span>🏪</span> <span>রেস্তোরাঁ পিকআপ</span>
               </span>
@@ -484,10 +538,27 @@ export const AdminRiderMapPage: React.FC = () => {
               <span className="flex items-center gap-1">
                 <span>🛵</span> <span>রাইডার জিপিএস</span>
               </span>
+              {clientGps && (
+                <span className="flex items-center gap-1 text-blue-300 font-mono">
+                  <span>🧭</span>{' '}
+                  <span>
+                    GPS: {clientGps.lat.toFixed(4)}, {clientGps.lng.toFixed(4)}
+                  </span>
+                </span>
+              )}
             </div>
-            <span className="font-mono text-emerald-400 font-bold">
-              Powered by OpenStreetMap (OSM)
-            </span>
+            {(selectedOrderId || selectedRider) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOrderId(null);
+                  setSelectedRider(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-[10px] font-bold cursor-pointer"
+              >
+                সকল পিন দেখুন (Fit All)
+              </button>
+            )}
           </div>
         </div>
       </div>
