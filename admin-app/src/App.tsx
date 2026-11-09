@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AdminHeader } from '../../src/components/admin/AdminHeader';
 import { AdminSidebar } from '../../src/components/admin/AdminSidebar';
+import { PhonePushNotificationBar } from '../../src/components/common/PhonePushNotificationBar';
 import { AuthProvider, useAuth } from '../../src/context/AuthContext';
 import { CartProvider } from '../../src/context/CartContext';
 import { FavoritesProvider } from '../../src/context/FavoritesContext';
@@ -71,6 +72,7 @@ function AdminWebsiteContent() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+        <PhonePushNotificationBar role="admin" />
         <AdminHeader
           currentRoute={pathname}
           onOpenMobileMenu={() => setIsAdminSidebarOpen(true)}

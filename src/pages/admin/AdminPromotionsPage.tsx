@@ -30,6 +30,10 @@ import {
   Restaurant,
   SiteSettings,
 } from '../../types';
+import {
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+} from '../../utils/notifications';
 
 const BUTTON_COLOR_PRESETS = [
   { label: 'অরেঞ্জ', color: '#FF6B1A' },

@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "PenguFood – Online Food Delivery",
+  "short_name": "PenguFood",
+  "description": "PenguFood – অনলাইন ফুড ডেলিভারি। লাইভ অর্ডার ট্র্যাকিং ও পুশ নোটিফিকেশন।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FF6B1A",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+/* PenguFood Service Worker for Mobile Phone Push Notifications & Offline Support */
+
+const ICON_URL = '/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png';
+const CACHE_NAME = 'pengufood-pwa-v2';
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(['/', '/manifest.json', ICON_URL]).catch(() => {
+        // Ignore non-critical pre-cache errors
+      });
+    })
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    Promise.all([
+      self.clients.claim(),
+      caches.keys().then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (key !== CACHE_NAME) {
+              return caches.delete(key);
+            }
+            return Promise.resolve();
+          })
+        )
+      ),
+    ])
+  );
+});
+
+// Listen for Web Push events from PushManager / VAPID servers
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'PenguFood অর্ডার অ্যালার্ট',
+    body: 'আপনার অর্ডারের নতুন রিয়েল-টাইম আপডেট এসেছে।',
+    url: '/',
+    tag: 'pengufood-order-alert',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      payload.body = event.data.text() || payload.body;
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: payload.icon || ICON_URL,
+    badge: payload.badge || ICON_URL,
+    vibrate: [250, 120, 250, 120, 400],
+    tag: payload.tag || 'pengufood-push',
+    renotify: true,
+    requireInteraction: false,
+    data: {
+      url: payload.url || '/',
+    },
+    actions: [
+      {
+        action: 'open',
+        title: 'অর্ডার দেখুন (View)',
+      },
+    ],
+  };
+
+  event.waitUntil(self.registration.showNotification(payload.title, options));
+});
+
+// Listen for direct client messages to trigger native OS phone notification
+self.addEventListener('message', (event) => {
+  if (!event.data) return;
+
+  if (event.data.type === 'SHOW_PHONE_NOTIFICATION') {
+    const { title, options = {} } = event.data;
+    const mergedOptions = {
+      icon: ICON_URL,
+      badge: ICON_URL,
+      vibrate: [250, 120, 250, 120, 400],
+      renotify: true,
+      requireInteraction: false,
+      ...options,
+    };
+
+    event.waitUntil(
+      self.registration.showNotification(title || 'PenguFood', mergedOptions)
+    );
+  } else if (event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+// Focus or open the app when the user taps the notification on their phone
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if ('focus' in client) {
+            client.focus();
+            client.postMessage({
+              type: 'NOTIFICATION_CLICK_NAVIGATE',
+              url: targetUrl,
+            });
+            if ('navigate' in client && targetUrl) {
+              try {
+                client.navigate(targetUrl);
+              } catch {
+                // Handled via postMessage SPA router above
+              }
+            }
+            return;
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+      })
+  );
+});

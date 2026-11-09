@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PhonePushNotificationBar } from '../../src/components/common/PhonePushNotificationBar';
 import { AuthProvider } from '../../src/context/AuthContext';
 import { CartProvider } from '../../src/context/CartContext';
 import { FavoritesProvider } from '../../src/context/FavoritesContext';
@@ -53,6 +54,7 @@ function PartnerWebsiteContent() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-[#202124]">
+      <PhonePushNotificationBar role="partner" />
       {showDashboard || pathname === '/dashboard' || pathname === '/restaurant/dashboard' ? (
         <RestaurantDashboardPage navigate={navigate} />
       ) : (

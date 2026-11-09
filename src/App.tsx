@@ -1,5 +1,6 @@
 import { Heart, MessageCircle } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { PhonePushNotificationBar } from './components/common/PhonePushNotificationBar';
 import { FoodModal } from './components/customer/FoodModal';
 import { MobileBottomNav } from './components/customer/MobileBottomNav';
 import { Navbar } from './components/customer/Navbar';
@@ -21,6 +22,12 @@ import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
 import { syncCatalogForSocialPreview } from './services/share';
 import { Store, subscribeToStore } from './services/store';
 import { Food } from './types';
+import {
+  getOrderStatusNotificationContent,
+  registerPushServiceWorker,
+  showBrowserNotification,
+  subscribeToPushNotifications,
+} from './utils/notifications';
 
 function AppContent() {
   const [currentRoute, setCurrentRoute] = useState<string>(() => {
@@ -33,16 +40,108 @@ function AppContent() {
   const [selectedFood, setSelectedFood] = useState<Food | null>(null);
   const [seoTick, setSeoTick] = useState(0);
   const { toast } = useFavorites();
+  const orderStatusSnapshotRef = useRef<Map<string, string>>(new Map());
+  const orderListenerReadyRef = useRef(false);
 
-  // Initialize Store from Supabase on mount and keep social OG preview cache & dynamic meta tags synced
+  const navigate = (to: string) => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (to !== currentRoute) {
+      window.history.pushState({}, '', to);
+      setCurrentRoute(to);
+    }
+  };
+
+  // Register Service Worker, initialize Push Notification subscription, and listen for notification clicks
   useEffect(() => {
+    registerPushServiceWorker().then(() => {
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        subscribeToPushNotifications('customer');
+      }
+    });
+
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'NOTIFICATION_CLICK_NAVIGATE' && event.data.url) {
+        navigate(String(event.data.url));
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
+      return () => {
+        navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage);
+      };
+    }
+  }, [currentRoute]);
+
+  // Initialize Store from Supabase on mount, keep social OG preview cache synced, and dispatch real-time order alerts
+  useEffect(() => {
+    const checkAndDispatchOrderAlerts = (shouldNotify: boolean) => {
+      const allOrders = Store.getOrders();
+      let activeUserPhone = '';
+      if (typeof window !== 'undefined') {
+        try {
+          const rawAuth = localStorage.getItem('pengufood_auth_user');
+          if (rawAuth) {
+            const parsed = JSON.parse(rawAuth);
+            if (parsed?.phone) activeUserPhone = String(parsed.phone).trim();
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (
+        shouldNotify &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        for (const order of allOrders) {
+          const prevStatus = orderStatusSnapshotRef.current.get(order.id);
+          const matchesCustomer =
+            !activeUserPhone ||
+            order.customer_phone?.includes(activeUserPhone) ||
+            activeUserPhone.includes(order.customer_phone || '');
+
+          if (!prevStatus && matchesCustomer) {
+            showBrowserNotification(
+              `🎉 আপনার অর্ডার সফলভাবে প্লেস হয়েছে! (#${order.order_code})`,
+              {
+                body: `মোট বিল: ৳${order.total_amount}। অর্ডার ট্র্যাক করতে ট্যাপ করুন।`,
+                tag: `customer-new-${order.id}`,
+                url: `/orders/${order.order_code}`,
+              }
+            );
+          } else if (prevStatus && prevStatus !== order.status && matchesCustomer) {
+            const notif = getOrderStatusNotificationContent(order.status, order.order_code);
+            showBrowserNotification(notif.title, {
+              body: notif.body,
+              tag: `customer-status-${order.id}-${order.status}`,
+              url: `/orders/${order.order_code}`,
+            });
+          }
+        }
+      }
+
+      const nextMap = new Map<string, string>();
+      for (const order of allOrders) {
+        nextMap.set(order.id, order.status);
+      }
+      orderStatusSnapshotRef.current = nextMap;
+    };
+
+    checkAndDispatchOrderAlerts(false);
+    orderListenerReadyRef.current = true;
+
     Store.init().then(() => {
       syncCatalogForSocialPreview();
+      checkAndDispatchOrderAlerts(false);
       setSeoTick((t) => t + 1);
     });
     syncCatalogForSocialPreview();
     const unsub = subscribeToStore(() => {
       syncCatalogForSocialPreview();
+      checkAndDispatchOrderAlerts(orderListenerReadyRef.current);
       setSeoTick((t) => t + 1);
     });
     return () => unsub();
@@ -56,14 +155,6 @@ function AppContent() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
-
-  const navigate = (to: string) => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (to !== currentRoute) {
-      window.history.pushState({}, '', to);
-      setCurrentRoute(to);
-    }
-  };
 
   const [pathname, searchStr] = currentRoute.split('?');
   const queryParams = new URLSearchParams(searchStr || '');
@@ -488,6 +579,7 @@ function AppContent() {
   return (
     <div className="min-h-screen flex flex-col text-[#202124]">
       <SplashScreen />
+      <PhonePushNotificationBar role="customer" />
       <Navbar currentRoute={currentRoute} navigate={navigate} />
       <main className="flex-1">{renderCustomerRoute()}</main>
       <MobileBottomNav currentRoute={currentRoute} navigate={navigate} />
