@@ -1,28 +1,13 @@
 import { Heart, MessageCircle } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { AdminHeader } from './components/admin/AdminHeader';
-import { AdminSidebar } from './components/admin/AdminSidebar';
 import { FoodModal } from './components/customer/FoodModal';
 import { MobileBottomNav } from './components/customer/MobileBottomNav';
 import { Navbar } from './components/customer/Navbar';
 import { SplashScreen } from './components/customer/SplashScreen';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { FavoritesProvider, useFavorites } from './context/FavoritesContext';
 import { LanguageProvider } from './context/LanguageContext';
-import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
-import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
-import { AdminDeliveryPage } from './pages/admin/AdminDeliveryPage';
-import { AdminFinancePage } from './pages/admin/AdminFinancePage';
-import { AdminFoodsPage } from './pages/admin/AdminFoodsPage';
-import { AdminLoginPage } from './pages/admin/AdminLoginPage';
-import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
-import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
-import { AdminPromotionsPage } from './pages/admin/AdminPromotionsPage';
-import { AdminRestaurantsPage } from './pages/admin/AdminRestaurantsPage';
-import { AdminRidersPage } from './pages/admin/AdminRidersPage';
-import { AdminRiderMapPage } from './pages/admin/AdminRiderMapPage';
-import { RiderPortalPage } from './pages/rider/RiderPortalPage';
 import { CartPage } from './pages/customer/CartPage';
 import { CategoriesPage } from './pages/customer/CategoriesPage';
 import { CheckoutPage } from './pages/customer/CheckoutPage';
@@ -33,9 +18,6 @@ import { OrderTrackingPage } from './pages/customer/OrderTrackingPage';
 import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
-import { RestaurantAuthPage } from './pages/restaurant/RestaurantAuthPage';
-import { RestaurantDashboardPage } from './pages/restaurant/RestaurantDashboardPage';
-import { RestaurantPortalPage } from './pages/restaurant/RestaurantPortalPage';
 import { syncCatalogForSocialPreview } from './services/share';
 import { Store, subscribeToStore } from './services/store';
 import { Food } from './types';
@@ -49,9 +31,7 @@ function AppContent() {
   });
 
   const [selectedFood, setSelectedFood] = useState<Food | null>(null);
-  const [isAdminSidebarOpen, setIsAdminSidebarOpen] = useState(false);
   const [seoTick, setSeoTick] = useState(0);
-  const { isAdmin } = useAuth();
   const { toast } = useFavorites();
 
   // Initialize Store from Supabase on mount and keep social OG preview cache & dynamic meta tags synced
@@ -77,20 +57,6 @@ function AppContent() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Secret admin shortcut: Ctrl + Shift + A (or Cmd + Shift + A on Mac)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
-        e.preventDefault();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        window.history.pushState({}, '', '/admin');
-        setCurrentRoute('/admin');
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
   const navigate = (to: string) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (to !== currentRoute) {
@@ -101,16 +67,6 @@ function AppContent() {
 
   const [pathname, searchStr] = currentRoute.split('?');
   const queryParams = new URLSearchParams(searchStr || '');
-
-  const isRestaurantSubdomain =
-    typeof window !== 'undefined' &&
-    /^(restaurant|resturent|partner|merchant)\./i.test(window.location.hostname);
-  const isRiderSubdomain =
-    typeof window !== 'undefined' &&
-    /^(rider|delivery)\./i.test(window.location.hostname);
-  const isAdminSubdomain =
-    typeof window !== 'undefined' &&
-    /^(admin|control)\./i.test(window.location.hostname);
 
   // Dynamic Client-Side SEO & OpenGraph Manager (Pulls live Restaurant, Category & Food images/details from Store)
   useEffect(() => {
@@ -126,7 +82,6 @@ function AppContent() {
         return trimmed;
       }
       if (trimmed.startsWith('data:image/')) {
-        // Social crawlers prefer HTTP URLs while browser meta tags can also reference the proxy endpoint
         return proxyPath ? `${origin}${proxyPath}` : trimmed;
       }
       if (trimmed.startsWith('/')) {
@@ -170,15 +125,6 @@ function AppContent() {
       ? queryParams.get('restaurant') || ''
       : '';
 
-    const isFixedRestaurantPortalPath =
-      pathname.startsWith('/restaurant/login') ||
-      pathname.startsWith('/restaurant/register') ||
-      pathname.startsWith('/restaurant/dashboard') ||
-      pathname.startsWith('/restaurant/portal') ||
-      pathname.startsWith('/restaurant/partner') ||
-      pathname.startsWith('/restaurant-portal') ||
-      pathname === '/partner';
-
     // 2. Check if viewing a Category Page (/categories, /categories/:id, /categories?id=:id, or /menu?category=:id)
     const categoryIdFromRoute = pathname.startsWith('/categories/')
       ? decodeURIComponent(pathname.replace('/categories/', '').trim())
@@ -188,27 +134,7 @@ function AppContent() {
       ? queryParams.get('category') || ''
       : '';
 
-    if (isAdminSubdomain || pathname.startsWith('/admin')) {
-      seoTitle = 'PenguFood Admin – Central Operations Website';
-      seoDesc = 'PenguFood Central Admin Website – Multi-City Management, Orders, Restaurants, Riders & Finance.';
-      seoImage = defaultBrandImage;
-    } else if (isRiderSubdomain || pathname.startsWith('/rider')) {
-      seoTitle = 'PenguFood Rider – Delivery Partner Website';
-      seoDesc = 'PenguFood Rider Delivery Website – Live Order Dispatch, GPS Navigation, Earnings & Account Control.';
-      seoImage = defaultBrandImage;
-    } else if (isRestaurantSubdomain || isFixedRestaurantPortalPath) {
-      if (
-        pathname.startsWith('/restaurant/dashboard') ||
-        pathname.startsWith('/restaurant/portal')
-      ) {
-        seoTitle = 'Restaurant Dashboard – PenguFood Partner Website';
-      } else {
-        seoTitle = 'PenguFood Partner – রেস্তোরাঁ পার্টনার ওয়েবসাইট';
-      }
-      seoDesc =
-        'PenguFood রেস্তোরাঁ পার্টনার ওয়েবসাইট – আপনার রেস্তোরাঁ নিবন্ধন করুন, লোগো ও কভার যুক্ত করুন এবং অনলাইনে খাবার বিক্রি ও অর্ডার পরিচালনা করুন।';
-      seoImage = defaultBrandImage;
-    } else if (restaurantIdFromRoute) {
+    if (restaurantIdFromRoute) {
       const rest = Store.getRestaurantById(restaurantIdFromRoute);
       if (rest) {
         const restNameBn = rest.name_bn || rest.name;
@@ -225,11 +151,11 @@ function AppContent() {
           rest.image_url ||
           restFoods[0]?.image_url;
 
-        seoTitle = `${restNameBn} (${restNameEn}) – ★${rest.rating} | মেন্যু ও অনলাইন অর্ডার | PenguFood (পেঙ্গুফুড)`;
+        seoTitle = `${restNameBn} (${restNameEn}) – ★${rest.rating} | মেন্যু ও অনলাইন অর্ডার | PenguFood`;
         seoDesc = topDishes
           ? `${restNameBn} (${restAddress}) থেকে অনলাইনে খাবার অর্ডার করুন PenguFood-এ! জনপ্রিয় মেন্যু: ${topDishes} সহ মোট ${restFoods.length}টি খাবার। ডেলিভারি সময়: ${rest.delivery_time}, মিনিমাম অর্ডার ৳${rest.min_order}।`
-          : `${restNameBn} (${restAddress})-এর সম্পূর্ণ খাবারের মেন্যু দেখুন ও অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ। ডেলিভারি সময়: ${rest.delivery_time}।`;
-        seoKeywords = `${restNameBn}, ${restNameEn}, ${topDishes}, PenguFood, পেঙ্গুফুড, ${restAddress}`;
+          : `${restNameBn} (${restAddress})-এর সম্পূর্ণ খাবারের মেন্যু দেখুন ও অর্ডার করুন PenguFood-এ। ডেলিভারি সময়: ${rest.delivery_time}।`;
+        seoKeywords = `${restNameBn}, ${restNameEn}, ${topDishes}, PenguFood, ${restAddress}`;
         seoImage = resolveStoreOgImage(
           rawRestImg,
           `/api/og-media/restaurant/${encodeURIComponent(rest.id)}`
@@ -279,11 +205,11 @@ function AppContent() {
         const rawCatImg =
           matchedCategory.image_url || catFoods[0]?.image_url || allFoods[0]?.image_url;
 
-        seoTitle = `${matchedCategory.icon ? matchedCategory.icon + ' ' : ''}${catNameBn} (${catNameEn}) – ${catFoods.length}টি খাবার | PenguFood (পেঙ্গুফুড)`;
+        seoTitle = `${matchedCategory.icon ? matchedCategory.icon + ' ' : ''}${catNameBn} (${catNameEn}) – ${catFoods.length}টি খাবার | PenguFood`;
         seoDesc = topDishes
-          ? `${catNameBn} (${catNameEn}) ক্যাটাগরির ${catFoods.length}টি সুস্বাদু খাবার এখন PenguFood (পেঙ্গুফুড)-এ! জনপ্রিয় আইটেম: ${topDishes}${minPrice ? ` — মাত্র ৳${minPrice} থেকে শুরু` : ''}। দ্রুত হোম ডেলিভারিতে অর্ডার করুন।`
-          : `${catNameBn} (${catNameEn}) ক্যাটাগরির সকল সুস্বাদু খাবার দেখুন ও অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ দ্রুত হোম ডেলিভারিতে।`;
-        seoKeywords = `${catNameBn}, ${catNameEn}, ${topDishes}, PenguFood, পেঙ্গুফুড, অনলাইন ফুড ডেলিভারি`;
+          ? `${catNameBn} (${catNameEn}) ক্যাটাগরির ${catFoods.length}টি সুস্বাদু খাবার এখন PenguFood-এ! জনপ্রিয় আইটেম: ${topDishes}${minPrice ? ` — মাত্র ৳${minPrice} থেকে শুরু` : ''}। দ্রুত হোম ডেলিভারিতে অর্ডার করুন।`
+          : `${catNameBn} (${catNameEn}) ক্যাটাগরির সকল সুস্বাদু খাবার দেখুন ও অর্ডার করুন PenguFood-এ দ্রুত হোম ডেলিভারিতে।`;
+        seoKeywords = `${catNameBn}, ${catNameEn}, ${topDishes}, PenguFood, অনলাইন ফুড ডেলিভারি`;
         seoImage = resolveStoreOgImage(
           rawCatImg,
           `/api/og-media/category/${encodeURIComponent(matchedCategory.id)}`
@@ -305,7 +231,6 @@ function AppContent() {
           })),
         };
       } else {
-        // Main /categories directory page
         const catNamesList = allCategories
           .slice(0, 6)
           .map((c) => c.name_bn || c.name)
@@ -318,18 +243,18 @@ function AppContent() {
         const rawAllCatsImg =
           firstCatWithImg?.image_url || fallbackCatFoodImg || allFoods[0]?.image_url;
 
-        seoTitle = `খাবারের ক্যাটাগরি সমূহ (${allCategories.length}টি ক্যাটাগরি) – Food Categories | PenguFood (পেঙ্গুফুড)`;
+        seoTitle = `খাবারের ক্যাটাগরি সমূহ (${allCategories.length}টি ক্যাটাগরি) – Food Categories | PenguFood`;
         seoDesc = catNamesList
-          ? `${catNamesList} সহ মোট ${allCategories.length}টি ক্যাটাগরির ${allFoods.length}+ সুস্বাদু খাবার দেখুন ও অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ দ্রুত হোম ডেলিভারিতে।`
-          : 'বিরিয়ানি, ফাস্টফুড, বার্গার, মিষ্টি ও পানীয়—আপনার পছন্দের ক্যাটাগরি থেকে খাবার অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ।';
-        seoKeywords = `${catNamesList}, Food Categories, PenguFood, পেঙ্গুফুড`;
+          ? `${catNamesList} সহ মোট ${allCategories.length}টি ক্যাটাগরির ${allFoods.length}+ সুস্বাদু খাবার দেখুন ও অর্ডার করুন PenguFood-এ দ্রুত হোম ডেলিভারিতে।`
+          : 'বিরিয়ানি, ফাস্টফুড, বার্গার, মিষ্টি ও পানীয়—আপনার পছন্দের ক্যাটাগরি থেকে খাবার অর্ডার করুন PenguFood-এ।';
+        seoKeywords = `${catNamesList}, Food Categories, PenguFood`;
         seoImage = resolveStoreOgImage(
           rawAllCatsImg,
           firstCatWithImg
             ? `/api/og-media/category/${encodeURIComponent(firstCatWithImg.id)}`
             : undefined
         );
-        seoImageAlt = 'খাবারের ক্যাটাগরি সমূহ – PenguFood (পেঙ্গুফুড)';
+        seoImageAlt = 'খাবারের ক্যাটাগরি সমূহ – PenguFood';
       }
     } else if (pathname.startsWith('/food/')) {
       const foodId = decodeURIComponent(pathname.replace('/food/', '').trim());
@@ -338,12 +263,12 @@ function AppContent() {
         const foodNameBn = food.name_bn || food.name;
         const rest = food.restaurant_id ? Store.getRestaurantById(food.restaurant_id) : undefined;
         const restLabel = rest ? rest.name_bn || rest.name : 'PenguFood';
-        seoTitle = `${foodNameBn} – ৳${food.price} (${restLabel}) | PenguFood (পেঙ্গুফুড)`;
+        seoTitle = `${foodNameBn} – ৳${food.price} (${restLabel}) | PenguFood`;
         seoDesc =
           food.description_bn ||
           food.description ||
-          `${restLabel}-এর সুস্বাদু ${foodNameBn} মাত্র ৳${food.price}-এ এখনই অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ দ্রুত হোম ডেলিভারিতে!`;
-        seoKeywords = `${foodNameBn}, ${food.name}, ${restLabel}, PenguFood, পেঙ্গুফুড`;
+          `${restLabel}-এর সুস্বাদু ${foodNameBn} মাত্র ৳${food.price}-এ এখনই অর্ডার করুন PenguFood-এ দ্রুত হোম ডেলিভারিতে!`;
+        seoKeywords = `${foodNameBn}, ${food.name}, ${restLabel}, PenguFood`;
         seoImage = resolveStoreOgImage(
           food.image_url,
           `/api/og-media/food/${encodeURIComponent(food.id)}`
@@ -377,10 +302,10 @@ function AppContent() {
         .map((f) => f.name_bn || f.name)
         .join(', ');
       const heroFood = topFoods[0] || allFoods[0];
-      seoTitle = 'জনপ্রিয় খাবার (Popular Foods) | PenguFood (পেঙ্গুফুড)';
+      seoTitle = 'জনপ্রিয় খাবার (Popular Foods) | PenguFood';
       seoDesc = samplePopular
-        ? `PenguFood (পেঙ্গুফুড)-এ সবচেয়ে বেশি অর্ডার হওয়া জনপ্রিয় খাবার: ${samplePopular}। এখনই অর্ডার করুন দ্রুত হোম ডেলিভারিতে!`
-        : 'PenguFood (পেঙ্গুফুড)-এ সবচেয়ে বেশি অর্ডার হওয়া এবং সর্বোচ্চ রেটিংপ্রাপ্ত জনপ্রিয় খাবারগুলো অর্ডার করুন।';
+        ? `PenguFood-এ সবচেয়ে বেশি অর্ডার হওয়া জনপ্রিয় খাবার: ${samplePopular}। এখনই অর্ডার করুন দ্রুত হোম ডেলিভারিতে!`
+        : 'PenguFood-এ সবচেয়ে বেশি অর্ডার হওয়া এবং সর্বোচ্চ রেটিংপ্রাপ্ত জনপ্রিয় খাবারগুলো অর্ডার করুন।';
       if (heroFood) {
         seoImage = resolveStoreOgImage(
           heroFood.image_url,
@@ -390,9 +315,9 @@ function AppContent() {
       }
     } else if (pathname === '/menu') {
       const heroFood = allFoods[0];
-      seoTitle = `সকল খাবারের মেন্যু (${allFoods.length}+ আইটেম) | PenguFood (পেঙ্গুফুড)`;
+      seoTitle = `সকল খাবারের মেন্যু (${allFoods.length}+ আইটেম) | PenguFood`;
       seoDesc =
-        'PenguFood (পেঙ্গুফুড)-এ দেখুন বিরিয়ানি, কাচ্চি, বার্গার, পিৎজা ও ফাস্টফুডের সম্পূর্ণ মেন্যু এবং অর্ডার করুন দ্রুত হোম ডেলিভারিতে।';
+        'PenguFood-এ দেখুন বিরিয়ানি, কাচ্চি, বার্গার, পিৎজা ও ফাস্টফুডের সম্পূর্ণ মেন্যু এবং অর্ডার করুন দ্রুত হোম ডেলিভারিতে।';
       if (heroFood) {
         seoImage = resolveStoreOgImage(
           heroFood.image_url,
@@ -421,7 +346,7 @@ function AppContent() {
     upsertMetaTag('name', 'keywords', seoKeywords);
 
     upsertMetaTag('property', 'og:type', ogType);
-    upsertMetaTag('property', 'og:site_name', 'PenguFood (পেঙ্গুফুড)');
+    upsertMetaTag('property', 'og:site_name', 'PenguFood');
     upsertMetaTag('property', 'og:title', seoTitle);
     upsertMetaTag('property', 'og:description', seoDesc);
     upsertMetaTag('property', 'og:url', canonicalUrl);
@@ -443,7 +368,6 @@ function AppContent() {
     }
     canonicalEl.setAttribute('href', canonicalUrl);
 
-    // Sync route-specific JSON-LD script in <head>
     const existingRouteJsonLd = document.getElementById('pengufood-route-jsonld');
     if (routeJsonLd) {
       const scriptEl =
@@ -459,59 +383,10 @@ function AppContent() {
     } else if (existingRouteJsonLd) {
       existingRouteJsonLd.remove();
     }
-  }, [pathname, searchStr, isRestaurantSubdomain, seoTick]);
+  }, [pathname, searchStr, seoTick]);
 
-  const isAdminRoute = isAdminSubdomain || pathname.startsWith('/admin');
-  const isAdminLogin = pathname === '/admin/login' || (isAdminSubdomain && pathname === '/login');
-  const isRestaurantPortalRoute =
-    isRestaurantSubdomain ||
-    pathname === '/restaurant-portal' ||
-    pathname === '/restaurant/login' ||
-    pathname === '/restaurant/register' ||
-    pathname === '/restaurant/dashboard' ||
-    pathname === '/restaurant/portal' ||
-    pathname === '/restaurant/partner' ||
-    pathname === '/partner';
-  const isRiderPortalRoute =
-    isRiderSubdomain ||
-    pathname === '/rider' ||
-    pathname.startsWith('/rider/') ||
-    pathname === '/rider-portal';
-
-  // Admin route security guard
-  useEffect(() => {
-    if (isAdminRoute && !isAdminLogin && !isAdmin) {
-      navigate('/admin/login');
-    }
-  }, [isAdminRoute, isAdminLogin, isAdmin]);
-
-  // Determine Customer / Partner / Rider Route Content
+  // Determine Customer Route Content
   const renderCustomerRoute = () => {
-    if (isRiderSubdomain) {
-      return <RiderPortalPage navigate={navigate} />;
-    }
-
-    // Subdomain support: partner.pengufood.com or restaurant.pengufood.com opens Partner Website at root '/'
-    if (isRestaurantSubdomain) {
-      if (pathname === '/register' || pathname === '/restaurant/register') {
-        return <RestaurantAuthPage navigate={navigate} />;
-      }
-      if (pathname === '/login' || pathname === '/restaurant/login') {
-        return <RestaurantAuthPage navigate={navigate} />;
-      }
-      if (pathname === '/dashboard' || pathname === '/restaurant/dashboard') {
-        return <RestaurantDashboardPage navigate={navigate} />;
-      }
-      const hasSession =
-        typeof window !== 'undefined'
-          ? Boolean(localStorage.getItem('pengufood_restaurant_session_v1'))
-          : false;
-      if (hasSession) {
-        return <RestaurantDashboardPage navigate={navigate} />;
-      }
-      return <RestaurantAuthPage navigate={navigate} />;
-    }
-
     if (pathname === '/') {
       return <HomePage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
     }
@@ -533,30 +408,6 @@ function AppContent() {
 
     if (pathname === '/popular') {
       return <PopularItemsPage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
-    }
-
-    if (pathname === '/restaurant-portal') {
-      const hasSession =
-        typeof window !== 'undefined'
-          ? Boolean(localStorage.getItem('pengufood_restaurant_session_v1'))
-          : false;
-      if (hasSession) {
-        return <RestaurantDashboardPage navigate={navigate} />;
-      }
-      return <RestaurantAuthPage navigate={navigate} />;
-    }
-
-    if (
-      pathname === '/restaurant/login' ||
-      pathname === '/restaurant/register' ||
-      pathname === '/restaurant/partner' ||
-      pathname === '/partner'
-    ) {
-      return <RestaurantAuthPage navigate={navigate} />;
-    }
-
-    if (pathname === '/restaurant/dashboard' || pathname === '/restaurant/portal') {
-      return <RestaurantDashboardPage navigate={navigate} />;
     }
 
     if (pathname.startsWith('/restaurant/')) {
@@ -630,100 +481,38 @@ function AppContent() {
       return <ProfilePage navigate={navigate} />;
     }
 
-    if (pathname === '/rider' || pathname.startsWith('/rider')) {
-      return <RiderPortalPage navigate={navigate} />;
-    }
-
-    // Default 404 fallback to Home
+    // Default fallback to Customer Home
     return <HomePage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
-  };
-
-  // Determine Admin Route Content
-  const renderAdminRoute = () => {
-    if (isAdminLogin) {
-      return <AdminLoginPage navigate={navigate} />;
-    }
-
-    // Admin layout with sidebar
-    return (
-      <div className="min-h-screen bg-[#F3F4F6] flex">
-        <AdminSidebar
-          currentRoute={pathname}
-          navigate={navigate}
-          isOpen={isAdminSidebarOpen}
-          onClose={() => setIsAdminSidebarOpen(false)}
-        />
-
-        <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
-          <AdminHeader
-            currentRoute={pathname}
-            onOpenMobileMenu={() => setIsAdminSidebarOpen(true)}
-            navigate={navigate}
-          />
-
-          <main className="flex-1">
-            {pathname === '/admin' && <AdminOverviewPage navigate={navigate} />}
-            {pathname.startsWith('/admin/orders') && <AdminOrdersPage />}
-            {pathname.startsWith('/admin/foods') && (
-              <AdminFoodsPage
-                initialRestaurantId={queryParams.get('restaurant') || undefined}
-                autoOpenAdd={queryParams.get('action') === 'add'}
-              />
-            )}
-            {pathname.startsWith('/admin/categories') && <AdminCategoriesPage />}
-            {pathname.startsWith('/admin/restaurants') && (
-              <AdminRestaurantsPage navigate={navigate} />
-            )}
-            {pathname.startsWith('/admin/riders') && <AdminRidersPage />}
-            {pathname.startsWith('/admin/rider-map') && <AdminRiderMapPage />}
-            {pathname.startsWith('/admin/customers') && <AdminCustomersPage />}
-            {pathname.startsWith('/admin/delivery') && <AdminDeliveryPage />}
-            {pathname.startsWith('/admin/promotions') && <AdminPromotionsPage />}
-            {pathname.startsWith('/admin/finance') && <AdminFinancePage />}
-          </main>
-        </div>
-      </div>
-    );
   };
 
   return (
     <div className="min-h-screen flex flex-col text-[#202124]">
       <SplashScreen />
-      {isAdminRoute ? (
-        renderAdminRoute()
-      ) : isRestaurantPortalRoute || isRiderPortalRoute ? (
-        <div className="min-h-screen bg-slate-50 flex flex-col flex-1">
-          {renderCustomerRoute()}
-        </div>
-      ) : (
-        <>
-          <Navbar currentRoute={currentRoute} navigate={navigate} />
-          <main className="flex-1">{renderCustomerRoute()}</main>
-          <MobileBottomNav currentRoute={currentRoute} navigate={navigate} />
+      <Navbar currentRoute={currentRoute} navigate={navigate} />
+      <main className="flex-1">{renderCustomerRoute()}</main>
+      <MobileBottomNav currentRoute={currentRoute} navigate={navigate} />
 
-          {/* Quick Details Modal for food clicks */}
-          <FoodModal food={selectedFood} onClose={() => setSelectedFood(null)} />
+      {/* Quick Details Modal for food clicks */}
+      <FoodModal food={selectedFood} onClose={() => setSelectedFood(null)} />
 
-          {/* Floating WhatsApp Help Button */}
-          <aside
-            aria-label="WhatsApp Support"
-            className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-40"
-          >
-            <a
-              href="https://wa.me/8801813097020?text=Hello%20PenguFood%20Mathbaria"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Chat on WhatsApp 01813097020"
-              className="flex items-center gap-2 px-3.5 py-2.5 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 group focus:outline-hidden focus:ring-2 focus:ring-[#25D366] focus:ring-offset-2"
-            >
-              <MessageCircle className="w-5 h-5 fill-white text-[#25D366] shrink-0" />
-              <span className="hidden sm:inline text-xs font-bold tracking-tight">
-                WhatsApp: <span className="font-mono">01813097020</span>
-              </span>
-            </a>
-          </aside>
-        </>
-      )}
+      {/* Floating WhatsApp Help Button */}
+      <aside
+        aria-label="WhatsApp Support"
+        className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-40"
+      >
+        <a
+          href="https://wa.me/8801813097020?text=Hello%20PenguFood%20Mathbaria"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat on WhatsApp 01813097020"
+          className="flex items-center gap-2 px-3.5 py-2.5 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 group focus:outline-hidden focus:ring-2 focus:ring-[#25D366] focus:ring-offset-2"
+        >
+          <MessageCircle className="w-5 h-5 fill-white text-[#25D366] shrink-0" />
+          <span className="hidden sm:inline text-xs font-bold tracking-tight">
+            WhatsApp: <span className="font-mono">01813097020</span>
+          </span>
+        </a>
+      </aside>
 
       {/* Floating Favorites Action Feedback Toast */}
       {toast && (

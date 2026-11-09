@@ -1,7 +1,7 @@
 // =========================================================================
-// PenguFood Geolocation, GPS Tracking & Haversine Distance Engine
-// Provides Foodbaria / Foodpanda-style real-time GPS location detection
-// and road/aerial distance calculation between customer and restaurant in KM.
+// PenguFood Geolocation, OpenStreetMap (OSM) & Haversine Distance Engine
+// 100% Free OpenStreetMap + Nominatim Reverse Geocoding + KM Distance Calc
+// Zero API keys required.
 // =========================================================================
 
 export interface Coordinates {
@@ -71,8 +71,8 @@ export function calculateHaversineDistanceKm(
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   const distance = R * c;
 
-  // Round to 1 decimal place (e.g. 2.3 KM), min 0.3 km
-  const rounded = Math.round(Math.max(0.3, distance) * 10) / 10;
+  // Round to 1 decimal place (e.g. 2.3 KM), min 0.2 km
+  const rounded = Math.round(Math.max(0.2, distance) * 10) / 10;
   return rounded;
 }
 
@@ -211,11 +211,11 @@ export function requestDeviceLocation(): Promise<{
       (err) => {
         let msg = 'মোবাইলের লোকেশন অন করুন এবং অনুমতি (Allow) দিন।';
         if (err.code === 1) {
-          msg = 'লোকেশন পারমিশন ডিনাই করা হয়েছে। অনুগ্রহ করে ব্রাউজার সেটিংসে গিয়ে লোকেশন অন করুন।';
+          msg = 'লোকেশন পারমিশন ডিনাই করা হয়েছে। অনুগ্রহ করে ব্রাউজার সেটিংসে গিয়ে লোকেশন অন করুন বা নিচের ম্যাপে ট্যাপ করে পিন বসিয়ে দিন।';
         } else if (err.code === 2) {
-          msg = 'আপনার বর্তমান অবস্থান পাওয়া যায়নি। জিপিএস সক্রিয় কিনা চেক করুন।';
+          msg = 'আপনার বর্তমান অবস্থান পাওয়া যায়নি। জিপিএস সক্রিয় কিনা চেক করুন অথবা ম্যাপে পিন বসান।';
         } else if (err.code === 3) {
-          msg = 'লোকেশন রিকোয়েস্ট টাইমআউট হয়েছে। আবার চেষ্টা করুন।';
+          msg = 'লোকেশন রিকোয়েস্ট টাইমআউট হয়েছে। আবার চেষ্টা করুন অথবা ম্যাপে ক্লিক করে লোকেশন দিন।';
         }
         resolve({
           success: false,
@@ -232,9 +232,32 @@ export function requestDeviceLocation(): Promise<{
 }
 
 /**
- * Formats latitude and longitude into the exact Google Maps Search-optimized
- * Decimal Degrees (DD) string: "22.287612, 89.961045"
- * Pasting this string directly into Google Maps search bar immediately pins the location.
+ * Free OpenStreetMap Nominatim Reverse Geocoding (No API Key Required).
+ * Converts (lat, lng) into a readable Bengali/English address string.
+ */
+export async function reverseGeocodeOsm(lat: number, lng: number): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(6)}&lon=${lng.toFixed(6)}&accept-language=bn,en`,
+      {
+        headers: {
+          Accept: 'application/json',
+        },
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && data.display_name) {
+      return String(data.display_name);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Formats latitude and longitude into Decimal Degrees (DD) string: "22.287612, 89.961045"
  */
 export function formatGoogleMapsCoords(lat?: number | null, lng?: number | null): string {
   if (
@@ -246,6 +269,33 @@ export function formatGoogleMapsCoords(lat?: number | null, lng?: number | null)
     return '';
   }
   return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+}
+
+/**
+ * Builds an OpenStreetMap (OSM) direct view URL with marker pin.
+ */
+export function getOsmViewUrl(lat?: number | null, lng?: number | null): string {
+  if (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    !isNaN(lat) &&
+    !isNaN(lng)
+  ) {
+    return `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(6)}/${lng.toFixed(6)}`;
+  }
+  return 'https://www.openstreetmap.org/#map=14/22.2876/89.9610';
+}
+
+/**
+ * Builds an OpenStreetMap (OSM) OSRM route directions URL from origin to destination.
+ */
+export function getOsmDirectionsUrl(
+  fromLat: number,
+  fromLng: number,
+  toLat: number,
+  toLng: number
+): string {
+  return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${fromLat.toFixed(6)}%2C${fromLng.toFixed(6)}%3B${toLat.toFixed(6)}%2C${toLng.toFixed(6)}`;
 }
 
 /**
@@ -302,3 +352,95 @@ export function extractOrderCoordinates(order: {
   return null;
 }
 
+/**
+ * Resolves Restaurant, Customer, and Rider coordinates for an Order and computes
+ * accurate KM distances (Restaurant -> Customer, Rider -> Customer, Rider -> Restaurant).
+ */
+export function resolveOrderGeoSummary(
+  order: {
+    city_id?: string;
+    location_id?: string;
+    customer_lat?: number | null;
+    customer_lng?: number | null;
+    restaurant_lat?: number | null;
+    restaurant_lng?: number | null;
+    distance_km?: number | null;
+    live_location_url?: string | null;
+  },
+  restaurant?: { latitude?: number; longitude?: number } | null,
+  rider?: { latitude?: number; longitude?: number } | null
+): {
+  customerLat: number;
+  customerLng: number;
+  hasExactCustomerGps: boolean;
+  restaurantLat: number;
+  restaurantLng: number;
+  riderLat: number | null;
+  riderLng: number | null;
+  restaurantToCustomerKm: number;
+  riderToCustomerKm: number | null;
+  riderToRestaurantKm: number | null;
+} {
+  const cityKey = order.city_id || order.location_id || 'city-mathbaria';
+  const cityCenter = REGIONAL_CITY_COORDINATES[cityKey] || REGIONAL_CITY_COORDINATES['city-mathbaria'];
+
+  const rLat =
+    (typeof order.restaurant_lat === 'number' && !isNaN(order.restaurant_lat)
+      ? order.restaurant_lat
+      : null) ??
+    (typeof restaurant?.latitude === 'number' && !isNaN(restaurant.latitude)
+      ? restaurant.latitude
+      : null) ??
+    cityCenter.lat;
+
+  const rLng =
+    (typeof order.restaurant_lng === 'number' && !isNaN(order.restaurant_lng)
+      ? order.restaurant_lng
+      : null) ??
+    (typeof restaurant?.longitude === 'number' && !isNaN(restaurant.longitude)
+      ? restaurant.longitude
+      : null) ??
+    cityCenter.lng;
+
+  const extractedCustomer = extractOrderCoordinates(order);
+  const hasExactCustomerGps = Boolean(extractedCustomer);
+  const cLat = extractedCustomer ? extractedCustomer.latitude : rLat + 0.0065;
+  const cLng = extractedCustomer ? extractedCustomer.longitude : rLng + 0.0055;
+
+  const restaurantToCustomerKm =
+    typeof order.distance_km === 'number' && !isNaN(order.distance_km) && order.distance_km > 0
+      ? order.distance_km
+      : calculateHaversineDistanceKm(rLat, rLng, cLat, cLng);
+
+  const riderLat =
+    rider && typeof rider.latitude === 'number' && !isNaN(rider.latitude)
+      ? rider.latitude
+      : null;
+  const riderLng =
+    rider && typeof rider.longitude === 'number' && !isNaN(rider.longitude)
+      ? rider.longitude
+      : null;
+
+  const riderToCustomerKm =
+    riderLat !== null && riderLng !== null
+      ? calculateHaversineDistanceKm(riderLat, riderLng, cLat, cLng)
+      : null;
+
+  const riderToRestaurantKm =
+    riderLat !== null && riderLng !== null
+      ? calculateHaversineDistanceKm(riderLat, riderLng, rLat, rLng)
+      : null;
+
+  return {
+    customerLat: cLat,
+    customerLng: cLng,
+    hasExactCustomerGps,
+    restaurantLat: rLat,
+    restaurantLng: rLng,
+    riderLat,
+    riderLng,
+    restaurantToCustomerKm,
+    riderToCustomerKm,
+    riderToRestaurantKm,
+  };
+}

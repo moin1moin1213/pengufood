@@ -25,8 +25,13 @@ import {
   Coordinates,
   formatGoogleMapsCoords,
   getGoogleMapsSearchUrl,
+  getOsmViewUrl,
+  REGIONAL_CITY_COORDINATES,
   requestDeviceLocation,
+  reverseGeocodeOsm,
+  saveCustomerCoordinates,
 } from '../../services/geo';
+import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/OsmMap';
 import { Store } from '../../services/store';
 import { triggerAutoWhatsAppOrder } from '../../utils/whatsapp';
 
@@ -89,18 +94,26 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     return Store.getRestaurantById(restId) || null;
   }, [items]);
 
+  const restaurantCoords = useMemo(() => {
+    const cityFallback =
+      REGIONAL_CITY_COORDINATES[selectedCity?.id || 'city-mathbaria'] ||
+      REGIONAL_CITY_COORDINATES['city-mathbaria'];
+    return {
+      lat: orderedRestaurant?.latitude ?? cityFallback.lat,
+      lng: orderedRestaurant?.longitude ?? cityFallback.lng,
+    };
+  }, [orderedRestaurant, selectedCity?.id]);
+
   // Calculate distance in KM between customer and restaurant
   const distanceKm = useMemo(() => {
-    if (!customerCoords || !orderedRestaurant) return null;
-    const rLat = orderedRestaurant.latitude ?? 22.2876;
-    const rLng = orderedRestaurant.longitude ?? 89.961;
+    if (!customerCoords) return null;
     return calculateHaversineDistanceKm(
       customerCoords.latitude,
       customerCoords.longitude,
-      rLat,
-      rLng
+      restaurantCoords.lat,
+      restaurantCoords.lng
     );
-  }, [customerCoords, orderedRestaurant]);
+  }, [customerCoords, restaurantCoords]);
 
   // Calculate dynamic delivery fee based on KM
   const dynamicDistanceCalc = useMemo(() => {
@@ -116,9 +129,49 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
   const formattedCoordsString = customerCoords
     ? formatGoogleMapsCoords(customerCoords.latitude, customerCoords.longitude)
     : '';
+  const osmViewUrl = customerCoords
+    ? getOsmViewUrl(customerCoords.latitude, customerCoords.longitude)
+    : '';
   const googleMapsUrl = customerCoords
     ? getGoogleMapsSearchUrl(customerCoords.latitude, customerCoords.longitude)
     : '';
+
+  const applySelectedCoordinates = async (lat: number, lng: number, fromMapClick = false) => {
+    const newCoords: Coordinates = {
+      latitude: Number(lat.toFixed(6)),
+      longitude: Number(lng.toFixed(6)),
+      timestamp: Date.now(),
+    };
+    setCustomerCoords(newCoords);
+    saveCustomerCoordinates(newCoords);
+    setGpsError(false);
+    setErrorMsg('');
+
+    const calcDist = calculateHaversineDistanceKm(
+      newCoords.latitude,
+      newCoords.longitude,
+      restaurantCoords.lat,
+      restaurantCoords.lng
+    );
+
+    setGpsStatusText(
+      fromMapClick
+        ? `✅ ম্যাপে আপনার ডেলিভারি পিন সেট হয়েছে! (রেস্তোরাঁ থেকে দূরত্ব: ${calcDist} কিমি)`
+        : `✅ আপনার লাইভ GPS লোকেশন যুক্ত হয়েছে! (রেস্তোরাঁ থেকে দূরত্ব: ${calcDist} কিমি)`
+    );
+
+    // Reverse Geocode via OpenStreetMap Nominatim (Free, No API Key)
+    const osmAddress = await reverseGeocodeOsm(newCoords.latitude, newCoords.longitude);
+    if (osmAddress) {
+      if (!address || address.trim().length < 5 || address.startsWith('📍')) {
+        setAddress(`📍 ${osmAddress}`);
+      }
+    } else if (!address || address.trim().length < 5 || address.startsWith('📍')) {
+      setAddress(
+        `📍 জিপিএস লোকেশন: (${newCoords.latitude.toFixed(5)}, ${newCoords.longitude.toFixed(5)})`
+      );
+    }
+  };
 
   const handleAutoDetectGPS = async () => {
     setIsLocating(true);
@@ -127,29 +180,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     try {
       const res = await requestDeviceLocation();
       if (res.success && res.coords) {
-        setCustomerCoords(res.coords);
-        setGpsError(false);
-        setErrorMsg('');
         if (res.closestCityId) {
           const matched = activeCities.find((c) => c.id === res.closestCityId);
           if (matched) setSelectedCity(matched);
         }
-        setGpsStatusText(
-          lang === 'bn'
-            ? '✅ আপনার লাইভ GPS লোকেশন সফলভাবে যুক্ত হয়েছে!'
-            : '✅ Live GPS coordinates verified!'
-        );
-        const coordsText = `📍 জিপিএস লোকেশন ও ল্যান্ডমার্ক: (${res.coords.latitude.toFixed(5)}, ${res.coords.longitude.toFixed(5)})`;
-        if (!address || address.trim().length < 5 || address.startsWith('📍')) {
-          setAddress(coordsText);
-        }
+        await applySelectedCoordinates(res.coords.latitude, res.coords.longitude, false);
       } else {
         setGpsError(true);
         setGpsStatusText(
           res.error ||
             (lang === 'bn'
-              ? 'অনুগ্রহ করে ফোনের Location (GPS) অন করে Allow দিন।'
-              : 'Please turn on device Location (GPS) and Allow permission.')
+              ? 'ফোনের Location (GPS) অন করে Allow দিন অথবা নিচের OpenStreetMap-এ ট্যাপ করে আপনার পিন বসিয়ে দিন।'
+              : 'Turn on device GPS or tap on the OpenStreetMap below to set your delivery pin.')
         );
       }
     } finally {
@@ -162,6 +204,50 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     handleAutoDetectGPS();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const checkoutMapMarkers = useMemo<OsmMarkerItem[]>(() => {
+    const list: OsmMarkerItem[] = [
+      {
+        id: 'rest-origin',
+        lat: restaurantCoords.lat,
+        lng: restaurantCoords.lng,
+        type: 'restaurant',
+        label: orderedRestaurant
+          ? orderedRestaurant.name_bn || orderedRestaurant.name
+          : 'রেস্তোরাঁ (Restaurant)',
+        subLabel: orderedRestaurant?.address_bn || orderedRestaurant?.address || 'পিকআপ পয়েন্ট',
+      },
+    ];
+    if (customerCoords) {
+      list.push({
+        id: 'cust-dest',
+        lat: customerCoords.latitude,
+        lng: customerCoords.longitude,
+        type: 'customer',
+        label: customerName.trim() || 'আপনার ডেলিভারি লোকেশন',
+        subLabel: address || formattedCoordsString,
+        badgeText: distanceKm !== null ? `${distanceKm} KM` : undefined,
+        draggable: true,
+      });
+    }
+    return list;
+  }, [restaurantCoords, orderedRestaurant, customerCoords, customerName, address, formattedCoordsString, distanceKm]);
+
+  const checkoutMapPolylines = useMemo<OsmPolylineItem[]>(() => {
+    if (!customerCoords) return [];
+    return [
+      {
+        id: 'rest-to-cust',
+        points: [
+          [restaurantCoords.lat, restaurantCoords.lng],
+          [customerCoords.latitude, customerCoords.longitude],
+        ],
+        color: '#FF6B1A',
+        dashed: true,
+        label: distanceKm !== null ? `${distanceKm} কিমি` : undefined,
+      },
+    ];
+  }, [customerCoords, restaurantCoords, distanceKm]);
 
   const handleCopyCoords = () => {
     if (!formattedCoordsString) return;
@@ -257,7 +343,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       const areaNameLabel = lang === 'bn' ? selectedArea.name_bn : selectedArea.name;
       const exactLat = Number(activeCoords.latitude.toFixed(6));
       const exactLng = Number(activeCoords.longitude.toFixed(6));
-      const mapsSearchUrl = getGoogleMapsSearchUrl(exactLat, exactLng);
+      const osmUrl = getOsmViewUrl(exactLat, exactLng);
+      const computedKm =
+        distanceKm ??
+        calculateHaversineDistanceKm(
+          exactLat,
+          exactLng,
+          restaurantCoords.lat,
+          restaurantCoords.lng
+        );
 
       const newOrder = Store.createOrder({
         city_id: selectedCity.id,
@@ -267,12 +361,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         customer_phone: cleanPhone,
         delivery_address: address.trim(),
         delivery_area: `${cityNameLabel} - ${areaNameLabel}`,
-        live_location_url: mapsSearchUrl,
+        live_location_url: osmUrl,
         customer_lat: exactLat,
         customer_lng: exactLng,
-        restaurant_lat: orderedRestaurant?.latitude,
-        restaurant_lng: orderedRestaurant?.longitude,
-        distance_km: distanceKm || undefined,
+        restaurant_lat: restaurantCoords.lat,
+        restaurant_lng: restaurantCoords.lng,
+        distance_km: computedKm,
         special_instructions: instructions.trim() || undefined,
         subtotal,
         delivery_charge: finalDeliveryCharge,
@@ -540,13 +634,37 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 </p>
               )}
 
-              {/* Google Maps Search-Optimized Coordinates (Latitude, Longitude) */}
+              {/* Interactive OpenStreetMap (OSM) Pin Picker */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                  <span>🗺️ OpenStreetMap (লাইভ ম্যাপে আপনার অবস্থান ও দূরত্ব):</span>
+                  <span className="text-[#FF6B1A]">ম্যাপে ট্যাপ করে পিন সরানো যাবে</span>
+                </div>
+                <OsmMap
+                  center={
+                    customerCoords
+                      ? { lat: customerCoords.latitude, lng: customerCoords.longitude }
+                      : restaurantCoords
+                  }
+                  zoom={15}
+                  markers={checkoutMapMarkers}
+                  polylines={checkoutMapPolylines}
+                  heightClassName="h-56 sm:h-64"
+                  interactivePin={true}
+                  autoFitBounds={Boolean(customerCoords)}
+                  onSelectLocation={(lat, lng) => {
+                    applySelectedCoordinates(lat, lng, true);
+                  }}
+                />
+              </div>
+
+              {/* Coordinates (Latitude, Longitude) & Map Links */}
               {customerCoords && formattedCoordsString ? (
                 <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-2 shadow-2xs">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Google Maps Search Coordinates (Lat, Lng)
+                        OpenStreetMap / GPS Coordinates (Lat, Lng)
                       </span>
                       <span className="font-mono text-xs sm:text-sm font-black text-slate-900 select-all">
                         {formattedCoordsString}
@@ -561,7 +679,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                             ? 'bg-emerald-600 text-white'
                             : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                         }`}
-                        title="কপি করে Google Maps-এ পেস্ট করুন"
+                        title="কপি করুন"
                       >
                         {copiedCoords ? (
                           <>
@@ -576,13 +694,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                         )}
                       </button>
                       <a
+                        href={osmViewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>OSM ম্যাপ</span>
+                      </a>
+                      <a
                         href={googleMapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1"
                       >
                         <ExternalLink className="w-3 h-3" />
-                        <span>ম্যাপ</span>
+                        <span>Google ম্যাপ</span>
                       </a>
                     </div>
                   </div>
@@ -594,12 +721,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 <div className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-[#FF6B1A]" />
                   <span className="text-xs font-bold text-slate-700">
-                    {lang === 'bn' ? 'রেস্তোরাঁ থেকে আপনার দূরত্ব:' : 'Distance to Restaurant:'}
+                    {lang === 'bn' ? 'রেস্তোরাঁ থেকে আপনার দূরত্ব (KM):' : 'Distance to Restaurant (KM):'}
                   </span>
                 </div>
                 <div className="text-right">
                   <span className="text-sm font-black text-[#FF6B1A]">
-                    {distanceKm !== null ? `${distanceKm} কিমি (KM)` : 'লোকেশন অন করুন'}
+                    {distanceKm !== null ? `${distanceKm} কিমি (KM)` : 'ম্যাপে ট্যাপ করুন বা লোকেশন অন করুন'}
                   </span>
                   {dynamicDistanceCalc && (
                     <span className="block text-[10px] text-slate-500 font-semibold">

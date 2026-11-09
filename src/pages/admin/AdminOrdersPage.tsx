@@ -25,7 +25,11 @@ import {
   extractOrderCoordinates,
   formatGoogleMapsCoords,
   getGoogleMapsSearchUrl,
+  getOsmDirectionsUrl,
+  getOsmViewUrl,
+  resolveOrderGeoSummary,
 } from '../../services/geo';
+import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/OsmMap';
 import { Store, subscribeToStore } from '../../services/store';
 import { getSupabaseClient, isSupabaseConnected } from '../../services/supabase';
 import { Order, OrderStatus } from '../../types';
@@ -686,18 +690,25 @@ export const AdminOrdersPage: React.FC = () => {
                           <span className="truncate">{order.delivery_area}</span>
                         </div>
                         {(() => {
-                          const coords = extractOrderCoordinates(order);
-                          const coordStr = coords
-                            ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
-                            : '';
-                          const mapUrl = getGoogleMapsSearchUrl(
-                            coords?.latitude,
-                            coords?.longitude,
-                            order.live_location_url
+                          const rests = Store.getRestaurants();
+                          const rest = rests.find(
+                            (r) =>
+                              r.id === (order as any).restaurant_id ||
+                              r.id === order.items?.[0]?.restaurant_id ||
+                              r.name === order.restaurant_name ||
+                              r.name_bn === order.restaurant_name
                           );
-                          if (!coordStr && !mapUrl) return null;
+                          const geo = resolveOrderGeoSummary(order, rest, null);
+                          const coordStr = formatGoogleMapsCoords(
+                            geo.customerLat,
+                            geo.customerLng
+                          );
+                          const osmUrl = getOsmViewUrl(geo.customerLat, geo.customerLng);
                           return (
                             <div className="mt-1 flex items-center gap-1 flex-wrap">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-extrabold">
+                                📏 {geo.restaurantToCustomerKm} KM
+                              </span>
                               {coordStr && (
                                 <button
                                   type="button"
@@ -707,7 +718,7 @@ export const AdminOrdersPage: React.FC = () => {
                                       ? 'bg-emerald-600 text-white border-emerald-600'
                                       : 'bg-slate-100 hover:bg-orange-50 text-slate-800 border-slate-200 hover:border-orange-300'
                                   }`}
-                                  title="কপি করে সরাসরি Google Maps-এ পেস্ট করুন"
+                                  title="কপি করুন"
                                 >
                                   {copiedOrderId === order.id ? (
                                     <>
@@ -722,18 +733,16 @@ export const AdminOrdersPage: React.FC = () => {
                                   )}
                                 </button>
                               )}
-                              {mapUrl && (
-                                <a
-                                  href={mapUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[10px] font-bold flex items-center gap-0.5 transition-colors"
-                                  title="Google Maps-এ খুলুন"
-                                >
-                                  <ExternalLink className="w-2.5 h-2.5" />
-                                  <span>ম্যাপ</span>
-                                </a>
-                              )}
+                              <a
+                                href={osmUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-[10px] font-bold flex items-center gap-0.5 transition-colors"
+                                title="OpenStreetMap-এ খুলুন"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" />
+                                <span>OSM ম্যাপ</span>
+                              </a>
                             </div>
                           );
                         })()}
@@ -854,7 +863,7 @@ export const AdminOrdersPage: React.FC = () => {
                             className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                            <span>Details</span>
+                            <span>Details & Map</span>
                           </button>
                         </div>
                       </td>
@@ -871,13 +880,15 @@ export const AdminOrdersPage: React.FC = () => {
         )}
       </div>
 
-      {/* Order Details Modal with Live Updates */}
+      {/* Order Details Modal with Live OpenStreetMap & KM Distance */}
       {selectedOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-5">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <span className="text-[11px] text-slate-400 font-bold uppercase">Order Inspector</span>
+                <span className="text-[11px] text-slate-400 font-bold uppercase">
+                  Order Inspector & Live OpenStreetMap
+                </span>
                 <h3 className="text-xl font-bold text-slate-900 font-mono">
                   {selectedOrder.order_code}
                 </h3>
@@ -944,98 +955,219 @@ export const AdminOrdersPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Customer Distance in KM */}
-            {selectedOrder.distance_km && (
-              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
-                <span className="font-bold flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>রেস্তোরাঁ থেকে গ্রাহকের দূরত্ব:</span>
-                </span>
-                <span className="font-black text-sm font-mono text-emerald-700">
-                  {selectedOrder.distance_km} কিমি (KM)
-                </span>
-              </div>
-            )}
-
-            {/* Google Maps Search-Optimized Coordinates (Copy & Paste directly into Google Maps) */}
+            {/* Live OpenStreetMap + KM Distance Breakdown */}
             {(() => {
-              const coords = extractOrderCoordinates(selectedOrder);
-              const coordStr = coords
-                ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
-                : '';
+              const rests = Store.getRestaurants();
+              const rest = rests.find(
+                (r) =>
+                  r.id === (selectedOrder as any).restaurant_id ||
+                  r.id === selectedOrder.items?.[0]?.restaurant_id ||
+                  r.name === selectedOrder.restaurant_name ||
+                  r.name_bn === selectedOrder.restaurant_name
+              );
+              const assignedRider = selectedOrder.assigned_rider_id
+                ? Store.getRiderById(selectedOrder.assigned_rider_id)
+                : null;
+              const geo = resolveOrderGeoSummary(
+                selectedOrder,
+                rest,
+                assignedRider
+                  ? {
+                      latitude: assignedRider.latitude || 22.2876,
+                      longitude: assignedRider.longitude || 89.961,
+                    }
+                  : null
+              );
+              const restName =
+                selectedOrder.restaurant_name ||
+                selectedOrder.items?.[0]?.restaurant_name ||
+                rest?.name_bn ||
+                rest?.name ||
+                'PenguFood Kitchen';
+
+              const coordStr = formatGoogleMapsCoords(geo.customerLat, geo.customerLng);
+              const osmViewUrl = getOsmViewUrl(geo.customerLat, geo.customerLng);
+              const osmRouteUrl = getOsmDirectionsUrl(
+                geo.restaurantLat,
+                geo.restaurantLng,
+                geo.customerLat,
+                geo.customerLng
+              );
               const mapUrl = getGoogleMapsSearchUrl(
-                coords?.latitude,
-                coords?.longitude,
+                geo.customerLat,
+                geo.customerLng,
                 selectedOrder.live_location_url
               );
-              if (!coordStr && !mapUrl) return null;
+
+              const modalMarkers: OsmMarkerItem[] = [
+                {
+                  id: `modal-rest-${selectedOrder.id}`,
+                  lat: geo.restaurantLat,
+                  lng: geo.restaurantLng,
+                  type: 'restaurant',
+                  label: restName,
+                  subLabel: 'রেস্তোরাঁ (পিকআপ)',
+                },
+                {
+                  id: `modal-cust-${selectedOrder.id}`,
+                  lat: geo.customerLat,
+                  lng: geo.customerLng,
+                  type: 'customer',
+                  label: `${selectedOrder.customer_name} (কাস্টমার)`,
+                  subLabel: selectedOrder.delivery_address,
+                  phone: selectedOrder.customer_phone,
+                  badgeText: `${geo.restaurantToCustomerKm} KM`,
+                },
+              ];
+
+              const modalPolylines: OsmPolylineItem[] = [
+                {
+                  id: `modal-line-rc-${selectedOrder.id}`,
+                  points: [
+                    [geo.restaurantLat, geo.restaurantLng],
+                    [geo.customerLat, geo.customerLng],
+                  ],
+                  color: '#FF6B1A',
+                  dashed: true,
+                  label: `${geo.restaurantToCustomerKm} KM`,
+                },
+              ];
+
+              if (assignedRider && geo.riderLat !== null && geo.riderLng !== null) {
+                modalMarkers.push({
+                  id: `modal-rider-${selectedOrder.id}`,
+                  lat: geo.riderLat,
+                  lng: geo.riderLng,
+                  type: 'rider',
+                  label: `${assignedRider.name_bn || assignedRider.name} (রাইডার)`,
+                  phone: assignedRider.phone,
+                  status: assignedRider.status,
+                  badgeText:
+                    geo.riderToCustomerKm !== null
+                      ? `কাস্টমার: ${geo.riderToCustomerKm} KM`
+                      : undefined,
+                });
+
+                modalPolylines.push({
+                  id: `modal-line-rider-${selectedOrder.id}`,
+                  points: [
+                    [geo.riderLat, geo.riderLng],
+                    [geo.customerLat, geo.customerLng],
+                  ],
+                  color: '#10B981',
+                  dashed: false,
+                  label: `${geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM`,
+                });
+              }
+
               return (
-                <div className="p-3.5 bg-gradient-to-r from-blue-50/90 to-indigo-50/90 border border-blue-200 rounded-xl space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                      <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                      <span>কাস্টমারের Google Maps কোঅর্ডিনেট (Lat, Lng):</span>
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
-                      Google Maps Search Ready
-                    </span>
+                <div className="space-y-3">
+                  {/* KM Distance Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 flex items-center justify-between">
+                      <span className="font-bold flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>🏪 রেস্তোরাঁ → 📍 কাস্টমার দূরত্ব:</span>
+                      </span>
+                      <span className="font-black text-sm font-mono text-emerald-700">
+                        {geo.restaurantToCustomerKm} কিমি (KM)
+                      </span>
+                    </div>
+
+                    <div className="p-3 bg-orange-50 border border-orange-200 rounded-xl text-xs text-orange-950 flex items-center justify-between">
+                      <span className="font-bold flex items-center gap-1.5">
+                        <Navigation className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                        <span>🛵 রাইডার → 📍 কাস্টমার দূরত্ব:</span>
+                      </span>
+                      <span className="font-black text-sm font-mono text-[#FF6B1A]">
+                        {geo.riderToCustomerKm !== null
+                          ? `${geo.riderToCustomerKm} কিমি (KM)`
+                          : 'রাইডার দিন'}
+                      </span>
+                    </div>
                   </div>
 
-                  {coordStr && (
-                    <div className="p-2.5 bg-white rounded-lg border border-blue-200 flex items-center justify-between gap-2">
+                  {/* Interactive OpenStreetMap inside Admin Modal */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                      <span>🗺️ কাস্টমার, রেস্তোরাঁ ও রাইডারের লাইভ লোকেশন (OpenStreetMap):</span>
+                      <span className="text-emerald-700 font-mono">100% Free OSM</span>
+                    </div>
+                    <OsmMap
+                      center={{ lat: geo.customerLat, lng: geo.customerLng }}
+                      zoom={15}
+                      markers={modalMarkers}
+                      polylines={modalPolylines}
+                      heightClassName="h-60 sm:h-64"
+                      autoFitBounds={true}
+                    />
+                  </div>
+
+                  {/* Coordinates & Direct Map Links */}
+                  <div className="p-3.5 bg-gradient-to-r from-emerald-50/90 to-teal-50/90 border border-emerald-200 rounded-xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
-                        <span className="text-[10px] text-slate-400 font-semibold block">
-                          কপি করে Google Maps সার্চ বারে পেস্ট করুন:
+                        <span className="text-[10px] text-slate-500 font-bold block">
+                          কাস্টমারের GPS কোঅর্ডিনেট (Lat, Lng):
                         </span>
                         <span className="font-mono text-sm font-black text-slate-900 select-all">
                           {coordStr}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyOrderCoords(selectedOrder.id, coordStr)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                          copiedOrderId === selectedOrder.id
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-900 hover:bg-[#FF6B1A] text-white'
-                        }`}
-                      >
-                        {copiedOrderId === selectedOrder.id ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>কপি হয়েছে!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>কপি করুন</span>
-                          </>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyOrderCoords(selectedOrder.id, coordStr)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                            copiedOrderId === selectedOrder.id
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-900 hover:bg-[#FF6B1A] text-white'
+                          }`}
+                        >
+                          {copiedOrderId === selectedOrder.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>কপি হয়েছে!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>কপি</span>
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={osmRouteUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shrink-0 text-xs flex items-center gap-1"
+                        >
+                          <Navigation className="w-3.5 h-3.5" />
+                          <span>OSM রুট</span>
+                        </a>
+                        <a
+                          href={osmViewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 font-bold rounded-lg shrink-0 text-xs flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>OSM পিন</span>
+                        </a>
+                        {mapUrl && (
+                          <a
+                            href={mapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shrink-0 text-xs flex items-center gap-1"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Google ম্যাপ</span>
+                          </a>
                         )}
-                      </button>
+                      </div>
                     </div>
-                  )}
-
-                  {mapUrl && (
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <a
-                        href={mapUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[11px] text-blue-700 font-semibold hover:underline truncate"
-                      >
-                        {mapUrl}
-                      </a>
-                      <a
-                        href={mapUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shrink-0 text-xs flex items-center gap-1"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Google Maps-এ ট্র্যাক করুন</span>
-                      </a>
-                    </div>
-                  )}
+                  </div>
                 </div>
               );
             })()}

@@ -21,13 +21,22 @@ import {
   AlertCircle,
   Sparkles,
   TrendingUp,
+  ExternalLink,
+  Copy,
+  Check,
 } from 'lucide-react';
-import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow } from '@vis.gl/react-google-maps';
 import { Store, subscribeToStore } from '../../services/store';
 import { Rider, Order, Restaurant } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { Logo } from '../../components/common/Logo';
 import { RiderEarningsPage } from './RiderEarningsPage';
+import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/OsmMap';
+import {
+  formatGoogleMapsCoords,
+  getOsmDirectionsUrl,
+  getOsmViewUrl,
+  resolveOrderGeoSummary,
+} from '../../services/geo';
 
 interface RiderPortalPageProps {
   navigate: (route: string) => void;
@@ -71,12 +80,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   const [isUpdatingLocation, setIsUpdatingLocation] = useState(false);
   const [locationNotice, setLocationNotice] = useState('');
   const [actionToast, setActionToast] = useState('');
-
-  // Google Maps State
-  const [mapsApiKey, setMapsApiKey] = useState<string>(
-    () => (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || ''
-  );
-  const [selectedMapMarker, setSelectedMapMarker] = useState<string | null>(null);
+  const [copiedOrderCoordId, setCopiedOrderCoordId] = useState<string | null>(null);
 
   // Change Password Form State
   const [currentPassword, setCurrentPassword] = useState('');
@@ -102,17 +106,6 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (!mapsApiKey) {
-      fetch('/api/maps/config')
-        .then((r) => r.json())
-        .then((d) => {
-          if (d?.apiKey) setMapsApiKey(d.apiKey);
-        })
-        .catch(() => {});
-    }
-  }, [mapsApiKey]);
 
   useEffect(() => {
     if (currentRider) {
@@ -1064,18 +1057,94 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                 const rest = restaurants.find(
                   (r) =>
                     r.id === (order as any).restaurant_id ||
+                    r.id === order.items?.[0]?.restaurant_id ||
                     r.name === order.restaurant_name ||
                     r.name_bn === order.restaurant_name
                 );
-                const restName = order.restaurant_name || rest?.name_bn || rest?.name || 'PenguFood Partner Restaurant';
+                const restName =
+                  order.restaurant_name ||
+                  order.items?.[0]?.restaurant_name ||
+                  rest?.name_bn ||
+                  rest?.name ||
+                  'PenguFood Partner Restaurant';
                 const restAddress = rest?.address_bn || rest?.address || 'মঠবাড়িয়া বাজার';
                 const restPhone = rest?.account_phone || '';
                 const riderFee = order.rider_payment || currentRider.per_delivery_fee || 35;
 
-                const customerNavQuery =
-                  order.customer_lat && order.customer_lng
-                    ? `${order.customer_lat},${order.customer_lng}`
-                    : order.delivery_address;
+                const geo = resolveOrderGeoSummary(order, rest, {
+                  latitude: riderLat,
+                  longitude: riderLng,
+                });
+
+                const custCoordStr = formatGoogleMapsCoords(geo.customerLat, geo.customerLng);
+                const osmRouteUrl = getOsmDirectionsUrl(
+                  riderLat,
+                  riderLng,
+                  geo.customerLat,
+                  geo.customerLng
+                );
+                const osmCustomerViewUrl = getOsmViewUrl(geo.customerLat, geo.customerLng);
+                const customerNavQuery = `${geo.customerLat},${geo.customerLng}`;
+
+                const orderMarkers: OsmMarkerItem[] = [
+                  {
+                    id: `rest-${order.id}`,
+                    lat: geo.restaurantLat,
+                    lng: geo.restaurantLng,
+                    type: 'restaurant',
+                    label: restName,
+                    subLabel: restAddress,
+                    phone: restPhone,
+                  },
+                  {
+                    id: `cust-${order.id}`,
+                    lat: geo.customerLat,
+                    lng: geo.customerLng,
+                    type: 'customer',
+                    label: `${order.customer_name} (কাস্টমার)`,
+                    subLabel: order.delivery_address,
+                    phone: order.customer_phone,
+                    badgeText: `${geo.restaurantToCustomerKm} KM`,
+                  },
+                  {
+                    id: `rider-${order.id}`,
+                    lat: riderLat,
+                    lng: riderLng,
+                    type: 'rider',
+                    label: `${currentRider.name_bn || currentRider.name} (আপনি)`,
+                    status: currentRider.status,
+                    badgeText:
+                      geo.riderToCustomerKm !== null
+                        ? `কাস্টমার: ${geo.riderToCustomerKm} KM`
+                        : undefined,
+                  },
+                ];
+
+                const orderPolylines: OsmPolylineItem[] = [
+                  {
+                    id: `line-rest-cust-${order.id}`,
+                    points: [
+                      [geo.restaurantLat, geo.restaurantLng],
+                      [geo.customerLat, geo.customerLng],
+                    ],
+                    color: '#FF6B1A',
+                    dashed: true,
+                    label: `রেস্তোরাঁ → কাস্টমার: ${geo.restaurantToCustomerKm} কিমি`,
+                  },
+                  {
+                    id: `line-rider-cust-${order.id}`,
+                    points: [
+                      [riderLat, riderLng],
+                      [geo.customerLat, geo.customerLng],
+                    ],
+                    color: '#10B981',
+                    dashed: false,
+                    label:
+                      geo.riderToCustomerKm !== null
+                        ? `আপনি → কাস্টমার: ${geo.riderToCustomerKm} কিমি`
+                        : undefined,
+                  },
+                ];
 
                 return (
                   <div
@@ -1085,12 +1154,15 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     {/* Order Top Bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-mono font-extrabold text-[#FF6B1A]">
                             অর্ডার #{order.order_code}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
                             {order.payment_method || 'COD'}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold font-mono">
+                            📏 দূরত্ব: {geo.restaurantToCustomerKm} কিমি (KM)
                           </span>
                         </div>
                         <span className="text-[11px] text-slate-500 block mt-0.5">
@@ -1109,6 +1181,34 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             : order.status === 'out_for_delivery'
                             ? 'ডেলিভারিতে পথে (On the Way)'
                             : order.status}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* KM Distance Summary Pills */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-orange-900">
+                          🏪 রেস্তোরাঁ → 📍 কাস্টমার:
+                        </span>
+                        <span className="text-xs font-black font-mono text-[#FF6B1A]">
+                          {geo.restaurantToCustomerKm} KM
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-emerald-900">
+                          🛵 আপনার অবস্থান → 📍 কাস্টমার:
+                        </span>
+                        <span className="text-xs font-black font-mono text-emerald-700">
+                          {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700">
+                          🛵 আপনার অবস্থান → 🏪 রেস্তোরাঁ:
+                        </span>
+                        <span className="text-xs font-black font-mono text-slate-900">
+                          {geo.riderToRestaurantKm ?? 0.5} KM
                         </span>
                       </div>
                     </div>
@@ -1134,19 +1234,28 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         </div>
                         <p className="font-extrabold text-slate-900 text-sm">{restName}</p>
                         <p className="text-slate-600">{restAddress}</p>
-                        <a
-                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                            rest?.latitude && rest?.longitude
-                              ? `${rest.latitude},${rest.longitude}`
-                              : `${restName} ${restAddress}`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-600 hover:underline pt-1"
-                        >
-                          <Navigation className="w-3 h-3" />
-                          <span>রেস্তোরাঁর লোকেশন ম্যাপে দেখুন</span>
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <a
+                            href={getOsmViewUrl(geo.restaurantLat, geo.restaurantLng)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>OpenStreetMap-এ রেস্তোরাঁ</span>
+                          </a>
+                          <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              `${geo.restaurantLat},${geo.restaurantLng}`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>Google Maps</span>
+                          </a>
+                        </div>
                       </div>
 
                       {/* Customer Drop-off Box */}
@@ -1184,20 +1293,86 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             এলাকা: {order.delivery_area}
                           </span>
                         )}
-                        <div className="pt-1">
+
+                        {custCoordStr && (
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            <span className="font-mono text-[11px] font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-orange-200 select-all">
+                              📍 {custCoordStr}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(custCoordStr);
+                                setCopiedOrderCoordId(order.id);
+                                setTimeout(() => setCopiedOrderCoordId(null), 2000);
+                              }}
+                              className="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedOrderCoordId === order.id ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>কপি হয়েছে</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>কপি</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="pt-1 flex flex-wrap items-center gap-2">
+                          <a
+                            href={osmRouteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            <span>OpenStreetMap রুট (OSM)</span>
+                          </a>
+                          <a
+                            href={osmCustomerViewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>OSM পিন</span>
+                          </a>
                           <a
                             href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
                               customerNavQuery
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 text-xs font-bold"
                           >
-                            <Navigation className="w-3.5 h-3.5" />
-                            <span>গুগল ম্যাপস ডিরেকশন (Navigate)</span>
+                            <Navigation className="w-3 h-3" />
+                            <span>Google Maps</span>
                           </a>
                         </div>
                       </div>
+                    </div>
+
+                    {/* Live Embedded OpenStreetMap for this Order */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                        <span>🗺️ কাস্টমার ও রেস্তোরাঁর লাইভ লোকেশন (OpenStreetMap):</span>
+                        <span className="font-mono text-emerald-700">
+                          রেস্তোরাঁ → কাস্টমার: {geo.restaurantToCustomerKm} KM
+                        </span>
+                      </div>
+                      <OsmMap
+                        center={{ lat: geo.customerLat, lng: geo.customerLng }}
+                        zoom={15}
+                        markers={orderMarkers}
+                        polylines={orderPolylines}
+                        heightClassName="h-56 sm:h-64"
+                        autoFitBounds={true}
+                      />
                     </div>
 
                     {/* Order Items List */}
@@ -1289,7 +1464,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     <span>ওপেন ডেলিভারি পুল - আন-অ্যাসাইনড অর্ডার ({availablePoolOrders.length})</span>
                   </h2>
                   <p className="text-xs text-slate-500">
-                    আপনার এরিয়ার যেসব অর্ডারে এখনো রাইডার যুক্ত হয়নি, সেগুলো নিজে গ্রহণ করতে পারেন
+                    আপনার এরিয়ার যেসব অর্ডারে এখনো রাইডার যুক্ত হয়নি, সেগুলো দূরত্ব (KM) দেখে নিজে গ্রহণ করতে পারেন
                   </p>
                 </div>
               </div>
@@ -1300,11 +1475,21 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     const rest = restaurants.find(
                       (r) =>
                         r.id === (order as any).restaurant_id ||
+                        r.id === order.items?.[0]?.restaurant_id ||
                         r.name === order.restaurant_name ||
                         r.name_bn === order.restaurant_name
                     );
-                    const restName = order.restaurant_name || rest?.name_bn || rest?.name || 'Restaurant';
+                    const restName =
+                      order.restaurant_name ||
+                      order.items?.[0]?.restaurant_name ||
+                      rest?.name_bn ||
+                      rest?.name ||
+                      'Restaurant';
                     const estFee = order.rider_payment || currentRider.per_delivery_fee || 35;
+                    const geo = resolveOrderGeoSummary(order, rest, {
+                      latitude: riderLat,
+                      longitude: riderLng,
+                    });
 
                     return (
                       <div
@@ -1312,20 +1497,29 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between gap-3 hover:border-[#FF6B1A]/50 transition-all"
                       >
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-xs font-mono font-extrabold text-slate-900">
                               অর্ডার #{order.order_code}
                             </span>
-                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold font-mono">
-                              আয়: +{formatPrice(estFee)}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF6B1A] text-[11px] font-extrabold font-mono border border-orange-200">
+                                📏 {geo.restaurantToCustomerKm} KM
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold font-mono">
+                                আয়: +{formatPrice(estFee)}
+                              </span>
+                            </div>
                           </div>
                           <p className="text-xs font-bold text-slate-800">
-                            রেস্তোরাঁ: {restName}
+                            🏪 রেস্তোরাঁ: {restName}
                           </p>
                           <p className="text-xs text-slate-600">
-                            ডেলিভারি ঠিকানা: {order.delivery_address}
+                            📍 কাস্টমার: {order.customer_name} • {order.delivery_address}
                           </p>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
+                            <span>রেস্তোরাঁ → কাস্টমার: {geo.restaurantToCustomerKm} KM</span>
+                            <span>আপনার থেকে: {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM</span>
+                          </div>
                           <p className="text-[11px] text-slate-500 font-mono">
                             মোট বিল (COD): {formatPrice(order.total_amount)} • {order.items?.length || 1} আইটেম
                           </p>
@@ -1351,16 +1545,21 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         )}
 
         {/* ===================================================================== */}
-        {/* TAB 2: LIVE GOOGLE MAP & GPS TRACKER                                  */}
+        {/* TAB 2: LIVE OPENSTREETMAP (OSM) & GPS TRACKER                         */}
         {/* ===================================================================== */}
         {activeTab === 'map' && (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden space-y-4 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">
-                  লাইভ ডেলিভারি ম্যাপ ও জিপিএস ট্র্যাকার
-                </h2>
-                <p className="text-xs text-slate-500 font-mono">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    লাইভ ডেলিভারি ম্যাপ ও জিপিএস ট্র্যাকার (OpenStreetMap)
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                    100% Free OSM
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">
                   আপনার বর্তমান অবস্থান: {riderLat.toFixed(5)}, {riderLng.toFixed(5)}
                 </p>
               </div>
@@ -1374,89 +1573,144 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
               </button>
             </div>
 
-            {mapsApiKey ? (
-              <div className="h-[420px] w-full rounded-2xl overflow-hidden border border-slate-200">
-                <APIProvider
-                  apiKey={mapsApiKey}
-                  solutionChannel="GMP_visgl_rgm_v1_aistudio"
-                >
-                  <Map
-                    defaultCenter={{ lat: riderLat, lng: riderLng }}
-                    defaultZoom={14}
-                    mapId="DEMO_MAP_ID"
-                    internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-                    gestureHandling="greedy"
-                  >
-                    {/* Rider's Own Marker */}
-                    <AdvancedMarker
-                      position={{ lat: riderLat, lng: riderLng }}
-                      onClick={() => setSelectedMapMarker('rider-self')}
-                    >
-                      <Pin background="#10B981" glyphColor="#ffffff" borderColor="#047857" />
-                    </AdvancedMarker>
+            {(() => {
+              const allMapMarkers: OsmMarkerItem[] = [
+                {
+                  id: 'rider-self',
+                  lat: riderLat,
+                  lng: riderLng,
+                  type: 'rider',
+                  label: `${currentRider.name_bn || currentRider.name} (আপনি)`,
+                  subLabel: `স্ট্যাটাস: ${currentRider.status}`,
+                  phone: currentRider.phone,
+                  status: currentRider.status,
+                },
+              ];
 
-                    {selectedMapMarker === 'rider-self' && (
-                      <InfoWindow
-                        position={{ lat: riderLat, lng: riderLng }}
-                        onCloseClick={() => setSelectedMapMarker(null)}
-                      >
-                        <div className="p-1 text-xs">
-                          <p className="font-extrabold text-slate-900">
-                            {currentRider.name_bn || currentRider.name} (আপনি)
-                          </p>
-                          <p className="text-emerald-600 font-bold">স্ট্যাটাস: {currentRider.status}</p>
-                        </div>
-                      </InfoWindow>
-                    )}
+              const allMapPolylines: OsmPolylineItem[] = [];
 
-                    {/* Assigned Orders Customer Markers */}
-                    {assignedOrders.map((o) => {
-                      const cLat = o.customer_lat || riderLat + 0.004;
-                      const cLng = o.customer_lng || riderLng + 0.004;
-                      return (
-                        <React.Fragment key={o.id}>
-                          <AdvancedMarker
-                            position={{ lat: cLat, lng: cLng }}
-                            onClick={() => setSelectedMapMarker(o.id)}
+              assignedOrders.forEach((o) => {
+                const rest = restaurants.find(
+                  (r) =>
+                    r.id === (o as any).restaurant_id ||
+                    r.id === o.items?.[0]?.restaurant_id ||
+                    r.name === o.restaurant_name ||
+                    r.name_bn === o.restaurant_name
+                );
+                const geo = resolveOrderGeoSummary(o, rest, {
+                  latitude: riderLat,
+                  longitude: riderLng,
+                });
+
+                allMapMarkers.push({
+                  id: `map-rest-${o.id}`,
+                  lat: geo.restaurantLat,
+                  lng: geo.restaurantLng,
+                  type: 'restaurant',
+                  label: o.restaurant_name || rest?.name_bn || rest?.name || 'রেস্তোরাঁ',
+                  subLabel: `অর্ডার #${o.order_code} পিকআপ`,
+                });
+
+                allMapMarkers.push({
+                  id: `map-cust-${o.id}`,
+                  lat: geo.customerLat,
+                  lng: geo.customerLng,
+                  type: 'customer',
+                  label: `${o.customer_name} (#${o.order_code})`,
+                  subLabel: o.delivery_address,
+                  phone: o.customer_phone,
+                  badgeText: `${geo.restaurantToCustomerKm} KM`,
+                });
+
+                allMapPolylines.push({
+                  id: `poly-rest-cust-${o.id}`,
+                  points: [
+                    [geo.restaurantLat, geo.restaurantLng],
+                    [geo.customerLat, geo.customerLng],
+                  ],
+                  color: '#FF6B1A',
+                  dashed: true,
+                  label: `${geo.restaurantToCustomerKm} KM`,
+                });
+
+                allMapPolylines.push({
+                  id: `poly-rider-cust-${o.id}`,
+                  points: [
+                    [riderLat, riderLng],
+                    [geo.customerLat, geo.customerLng],
+                  ],
+                  color: '#10B981',
+                  dashed: false,
+                  label: `${geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM`,
+                });
+              });
+
+              return (
+                <>
+                  <OsmMap
+                    center={{ lat: riderLat, lng: riderLng }}
+                    zoom={14}
+                    markers={allMapMarkers}
+                    polylines={allMapPolylines}
+                    heightClassName="h-[420px]"
+                    autoFitBounds={assignedOrders.length > 0}
+                  />
+
+                  {assignedOrders.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      {assignedOrders.map((o) => {
+                        const rest = restaurants.find(
+                          (r) =>
+                            r.id === (o as any).restaurant_id ||
+                            r.id === o.items?.[0]?.restaurant_id ||
+                            r.name === o.restaurant_name ||
+                            r.name_bn === o.restaurant_name
+                        );
+                        const geo = resolveOrderGeoSummary(o, rest, {
+                          latitude: riderLat,
+                          longitude: riderLng,
+                        });
+                        return (
+                          <div
+                            key={o.id}
+                            className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs"
                           >
-                            <Pin background="#FF6B1A" glyphColor="#ffffff" borderColor="#C2410C" />
-                          </AdvancedMarker>
-                          {selectedMapMarker === o.id && (
-                            <InfoWindow
-                              position={{ lat: cLat, lng: cLng }}
-                              onCloseClick={() => setSelectedMapMarker(null)}
-                            >
-                              <div className="p-1 text-xs space-y-1">
-                                <p className="font-extrabold text-[#FF6B1A]">অর্ডার #{o.order_code}</p>
-                                <p className="font-bold text-slate-800">{o.customer_name}</p>
-                                <p className="text-slate-600">{o.delivery_address}</p>
-                                <a
-                                  href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-                                    `${cLat},${cLng}`
-                                  )}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-block text-blue-600 font-bold hover:underline pt-1"
-                                >
-                                  গুগল ম্যাপে রুট খুলুন →
-                                </a>
+                            <div>
+                              <span className="font-mono font-extrabold text-[#FF6B1A]">
+                                #{o.order_code} • {o.customer_name}
+                              </span>
+                              <p className="text-slate-600 mt-0.5">{o.delivery_address}</p>
+                              <div className="flex items-center gap-3 mt-1 font-mono font-bold text-[11px]">
+                                <span className="text-orange-700">
+                                  🏪→📍 {geo.restaurantToCustomerKm} KM
+                                </span>
+                                <span className="text-emerald-700">
+                                  🛵→📍 {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM
+                                </span>
                               </div>
-                            </InfoWindow>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </Map>
-                </APIProvider>
-              </div>
-            ) : (
-              <div className="h-64 rounded-2xl bg-slate-100 flex flex-col items-center justify-center p-6 text-center space-y-2">
-                <MapPin className="w-10 h-10 text-[#FF6B1A]" />
-                <p className="text-xs font-bold text-slate-700">
-                  ম্যাপ লোড হচ্ছে... আপনার বর্তমান স্থানাঙ্ক: {riderLat.toFixed(4)}, {riderLng.toFixed(4)}
-                </p>
-              </div>
-            )}
+                            </div>
+                            <a
+                              href={getOsmDirectionsUrl(
+                                riderLat,
+                                riderLng,
+                                geo.customerLat,
+                                geo.customerLng
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0 flex items-center gap-1"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>OSM রুট</span>
+                            </a>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
 

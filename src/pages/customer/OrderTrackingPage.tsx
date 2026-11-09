@@ -25,7 +25,10 @@ import {
   extractOrderCoordinates,
   formatGoogleMapsCoords,
   getGoogleMapsSearchUrl,
+  getOsmViewUrl,
+  resolveOrderGeoSummary,
 } from '../../services/geo';
+import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/OsmMap';
 import { Store, subscribeToStore } from '../../services/store';
 import { Order, OrderStatus } from '../../types';
 import {
@@ -178,6 +181,82 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
       ? 78
       : 100;
 
+  const rest = Store.getRestaurants().find(
+    (r) =>
+      r.id === (order as any).restaurant_id ||
+      r.id === order.items?.[0]?.restaurant_id ||
+      r.name === order.restaurant_name ||
+      r.name_bn === order.restaurant_name
+  );
+
+  const geo = resolveOrderGeoSummary(
+    order,
+    rest,
+    assignedRider && assignedRider.latitude && assignedRider.longitude
+      ? { latitude: assignedRider.latitude, longitude: assignedRider.longitude }
+      : null
+  );
+
+  const simulatedRiderLat =
+    geo.riderLat ??
+    geo.restaurantLat +
+      (geo.customerLat - geo.restaurantLat) * (routeProgressPercent / 100);
+  const simulatedRiderLng =
+    geo.riderLng ??
+    geo.restaurantLng +
+      (geo.customerLng - geo.restaurantLng) * (routeProgressPercent / 100);
+
+  const trackingMarkers: OsmMarkerItem[] = [
+    {
+      id: 'track-rest',
+      lat: geo.restaurantLat,
+      lng: geo.restaurantLng,
+      type: 'restaurant',
+      label:
+        order.restaurant_name ||
+        order.items?.[0]?.restaurant_name ||
+        rest?.name_bn ||
+        rest?.name ||
+        'রেস্তোরাঁ',
+      subLabel: 'পিকআপ পয়েন্ট',
+    },
+    {
+      id: 'track-cust',
+      lat: geo.customerLat,
+      lng: geo.customerLng,
+      type: 'customer',
+      label: `${order.customer_name} (আপনার ঠিকানা)`,
+      subLabel: order.delivery_address,
+      badgeText: `${geo.restaurantToCustomerKm} KM`,
+    },
+    {
+      id: 'track-rider',
+      lat: simulatedRiderLat,
+      lng: simulatedRiderLng,
+      type: 'rider',
+      label: riderName,
+      phone: riderPhone,
+      status: 'online',
+      badgeText:
+        geo.riderToCustomerKm !== null
+          ? `${geo.riderToCustomerKm} KM দূরে`
+          : undefined,
+    },
+  ];
+
+  const trackingPolylines: OsmPolylineItem[] = [
+    {
+      id: 'track-line-rc',
+      points: [
+        [geo.restaurantLat, geo.restaurantLng],
+        [geo.customerLat, geo.customerLng],
+      ],
+      color: '#FF6B1A',
+      dashed: true,
+      label: `${geo.restaurantToCustomerKm} KM`,
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-16 pt-6">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-6">
@@ -211,7 +290,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
           </div>
         </div>
 
-        {/* Live Order Status & Timeline + Mathbaria Rider Map Card (Matching Customer App Mockup) */}
+        {/* Live Order Status & Timeline + OpenStreetMap Live Rider Map */}
         <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-6">
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <div>
@@ -238,7 +317,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 
           {!isCancelled ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left: Vertical Step-by-Step Timeline matching Customer App Screen 5 */}
+              {/* Left: Vertical Step-by-Step Timeline */}
               <div className="lg:col-span-5 space-y-0">
                 {ORDER_STAGES.map((stage, idx) => {
                   const Icon = stage.icon;
@@ -290,99 +369,31 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 })}
               </div>
 
-              {/* Right: Live Rider Location & Route Map in Mathbaria + Rider Contact Card */}
+              {/* Right: Live OpenStreetMap & Route + Rider Contact Card */}
               <div className="lg:col-span-7 space-y-4">
-                <div className="rounded-2xl overflow-hidden border border-slate-200 bg-[#EEF2EC] relative h-52 sm:h-56 shadow-inner">
-                  {/* Stylized OpenStreetMap Mathbaria Road & River Grid */}
-                  <svg
-                    viewBox="0 0 400 220"
-                    className="w-full h-full object-cover"
-                    preserveAspectRatio="none"
-                  >
-                    {/* Soft parks & blocks */}
-                    <rect width="400" height="220" fill="#EFF3EC" />
-                    <path d="M0,40 Q120,60 220,20 T400,45 L400,0 L0,0 Z" fill="#E2ECD9" />
-                    <path d="M260,130 L380,140 L390,210 L250,205 Z" fill="#E2ECD9" />
-                    {/* Mathbaria Canal / River */}
-                    <path
-                      d="M-10,185 Q110,150 210,190 T410,160"
-                      fill="none"
-                      stroke="#B9DCF4"
-                      strokeWidth="18"
-                    />
-                    {/* Local Road Network */}
-                    <path
-                      d="M20,0 L90,220 M190,0 L165,220 M310,0 L285,220 M0,85 L400,105 M0,145 L400,125"
-                      stroke="#FFFFFF"
-                      strokeWidth="6"
-                      fill="none"
-                    />
-                    {/* Active Orange Delivery Route Path */}
-                    <path
-                      d="M 65 145 Q 140 85, 215 112 T 335 72"
-                      fill="none"
-                      stroke="#FF6B1A"
-                      strokeWidth="4.5"
-                      strokeLinecap="round"
-                      strokeDasharray="6 4"
-                    />
-                  </svg>
-
-                  {/* Distance & ETA Floating Pill */}
-                  <div className="absolute top-3 left-3 bg-white/95 backdrop-blur-xs px-3 py-1 rounded-full shadow-md border border-slate-200/80 flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
-                    <Navigation className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                    <span className="font-mono">1.2 km</span>
-                    <span className="text-slate-300">•</span>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-slate-800 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200/80">
+                    <span className="flex items-center gap-1.5">
+                      <Navigation className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                      <span>দূরত্ব: {geo.restaurantToCustomerKm} কিমি (KM)</span>
+                    </span>
                     <span className="text-[#FF6B1A]">
                       {order.status === 'delivered'
                         ? lang === 'bn'
                           ? 'পৌঁছে গেছে'
                           : 'Arrived'
-                        : 'ETA 10–15m'}
+                        : 'OpenStreetMap Live'}
                     </span>
                   </div>
 
-                  {/* Restaurant Origin Pin */}
-                  <div
-                    className="absolute left-[13%] top-[58%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-                    title="Restaurant Pickup"
-                  >
-                    <div className="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-md border-2 border-white">
-                      <StoreIcon className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-white/90 text-[9px] font-bold text-slate-700 shadow-2xs">
-                      {lang === 'bn' ? 'রেস্তোরাঁ' : 'Pickup'}
-                    </span>
-                  </div>
-
-                  {/* Moving Rider Marker */}
-                  <div
-                    style={{
-                      left: `${18 + routeProgressPercent * 0.62}%`,
-                      top: `${56 - routeProgressPercent * 0.24}%`,
-                    }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-700 z-10 flex flex-col items-center"
-                  >
-                    <div className="w-9 h-9 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shadow-lg ring-4 ring-orange-300/60 animate-bounce">
-                      <Bike className="w-4 h-4" />
-                    </div>
-                    <span className="mt-0.5 px-2 py-0.5 rounded-full bg-[#202124] text-white text-[9px] font-bold shadow-xs whitespace-nowrap">
-                      {riderName}
-                    </span>
-                  </div>
-
-                  {/* Customer Home Destination Pin */}
-                  <div
-                    className="absolute left-[83%] top-[30%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"
-                    title="Delivery Destination"
-                  >
-                    <div className="w-8 h-8 rounded-full bg-red-600 text-white flex items-center justify-center shadow-md border-2 border-white">
-                      <Home className="w-4 h-4" />
-                    </div>
-                    <span className="mt-0.5 px-1.5 py-0.5 rounded bg-white/95 text-[9px] font-bold text-slate-800 shadow-2xs max-w-24 truncate">
-                      {order.delivery_area}
-                    </span>
-                  </div>
+                  <OsmMap
+                    center={{ lat: geo.customerLat, lng: geo.customerLng }}
+                    zoom={15}
+                    markers={trackingMarkers}
+                    polylines={trackingPolylines}
+                    heightClassName="h-56 sm:h-64"
+                    autoFitBounds={true}
+                  />
                 </div>
 
                 {/* Assigned Rider Card (Matching Customer App Mockup Bottom Card) */}

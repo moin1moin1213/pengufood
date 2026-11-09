@@ -50,16 +50,6 @@ export const Logo: React.FC<LogoProps> = ({
       return;
     }
 
-    // Customer site: 3 clicks on Logo opens Admin Login/Portal
-    if (clickCountRef.current >= 3) {
-      clickCountRef.current = 0;
-      if (typeof window !== 'undefined') {
-        window.history.pushState({}, '', '/admin');
-        window.dispatchEvent(new PopStateEvent('popstate'));
-        return;
-      }
-    }
-
     if (onClick) {
       onClick();
     }
