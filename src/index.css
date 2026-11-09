@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@source "./";
+@source "../partner-app/src";
+@source "../rider-app/src";
+@source "../admin-app/src";
 
 @layer base {
   :root {

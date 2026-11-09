@@ -244,6 +244,48 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+const REMOTE_BACKEND_URL = (
+  process.env.VITE_BACKEND_URL ||
+  process.env.BACKEND_URL ||
+  process.env.VITE_API_BASE_URL ||
+  ''
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+// If this sub-portal does not have direct Supabase credentials but has VITE_BACKEND_URL / BACKEND_URL set in Vercel,
+// automatically proxy /api/* requests to the main Backend URL at runtime:
+app.use(async (req: Request, res: Response, next: NextFunction) => {
+  if (!serverSupabase && REMOTE_BACKEND_URL) {
+    try {
+      const pathPart = req.originalUrl.startsWith('/api')
+        ? req.originalUrl
+        : `/api${req.originalUrl.startsWith('/') ? '' : '/'}${req.originalUrl}`;
+      const targetUrl = `${REMOTE_BACKEND_URL}${pathPart}`;
+      const forwardHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (req.headers.authorization) {
+        forwardHeaders.Authorization = String(req.headers.authorization);
+      }
+      const upstream = await fetch(targetUrl, {
+        method: req.method,
+        headers: forwardHeaders,
+        body:
+          req.method !== 'GET' && req.method !== 'HEAD'
+            ? JSON.stringify(req.body || {})
+            : undefined,
+      });
+      const data = await upstream.text();
+      res.status(upstream.status).setHeader('Content-Type', 'application/json').send(data);
+      return;
+    } catch {
+      // fall through to local router if remote fetch fails
+    }
+  }
+  next();
+});
+
 const router = express.Router();
 
 // =========================================================================
