@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../../src/services/apiBase';
 import '../../src/index.css';
 import App from './App';
 
