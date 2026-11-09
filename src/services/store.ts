@@ -26,6 +26,7 @@ import {
   refreshSupabaseBackendStatus,
   verifyNoExposedSupabaseKeys,
 } from './supabase';
+import { showBrowserNotification, getOrderStatusNotificationContent } from '../utils/notifications';
 
 const STORAGE_KEY = 'pengufood_database_v2_prod';
 const ORDERS_STORAGE_KEY = 'pengufood_orders_v2_store';
@@ -2367,6 +2368,13 @@ export const Store = {
 
       saveLocalData(data);
       notifyStoreChange('ORDER_STATUS_CHANGED', order);
+
+      try {
+        const notif = getOrderStatusNotificationContent(status, order.order_code);
+        showBrowserNotification(notif.title, { body: notif.body });
+      } catch {
+        // ignore notification errors
+      }
 
       // Sync to Supabase in background if connected
       if (isSupabaseConnected()) {

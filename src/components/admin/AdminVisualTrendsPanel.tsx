@@ -737,10 +737,7 @@ export const AdminVisualTrendsPanel: React.FC<AdminVisualTrendsPanelProps> = ({ 
               </span>
             </div>
 
-            <div className="flex items-center gap-2 text-slate-500 font-medium">
-              <Info className="w-3.5 h-3.5 text-[#FF6B1A]" />
-              <span>পিক আওয়ার বিস্তারিত দেখতে উপরে &apos;পিক আওয়ার (Peak Hours)&apos; ট্যাবে ক্লিক করুন</span>
-            </div>
+
           </div>
         </div>
       )}

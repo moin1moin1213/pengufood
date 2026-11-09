@@ -611,10 +611,10 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
           {/* Semantic SEO Brand Description Block for Search Engines */}
           <div className="py-5 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed space-y-1.5">
             <h2 className="text-xs font-bold text-slate-700">
-              PenguFood (পেঙ্গুফুড) – Online Food Delivery Service | Family time, Food time
+              PenguFood – Online Food Delivery Service | Family time, Food time
             </h2>
             <p>
-              <strong>PenguFood (পেঙ্গুফুড)</strong> হলো আপনার শহরের বিশ্বস্ত ও দ্রুততম অনলাইন ফুড ডেলিভারি সার্ভিস। আপনার প্রিয় রেস্তোরাঁ থেকে গরম বিরিয়ানি, কাচ্চি, বার্গার, পিৎজা, ফাস্টফুড এবং মিষ্টি অর্ডার করুন ঘরে বসেই।{' '}
+              <strong>PenguFood</strong> হলো আপনার শহরের বিশ্বস্ত ও দ্রুততম অনলাইন ফুড ডেলিভারি সার্ভিস। আপনার প্রিয় রেস্তোরাঁ থেকে গরম বিরিয়ানি, কাচ্চি, বার্গার, পিৎজা, ফাস্টফুড এবং মিষ্টি অর্ডার করুন ঘরে বসেই।{' '}
               <span>
                 Order delicious food online on PenguFood with fast doorstep Cash on Delivery (COD).
               </span>
@@ -622,7 +622,7 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
           </div>
 
           <div className="pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
-            <p>© {new Date().getFullYear()} PenguFood (পেঙ্গুফুড). All rights reserved.</p>
+            <p>© {new Date().getFullYear()} PenguFood. All rights reserved.</p>
             <div className="flex items-center gap-3">
               <a
                 href="/sitemap.xml"

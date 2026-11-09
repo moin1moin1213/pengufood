@@ -13,8 +13,43 @@ import {
   updateAdminVaultPassword,
   verifyAdminPasswordWithSqlSync,
 } from '../services/adminVault.ts';
+import {
+  createSignedOtpToken,
+  sendRtcomSms,
+  verifySignedOtpToken,
+} from '../services/rtcomSms.ts';
 
 export const adminAuthRouter = Router();
+
+async function getAdminRecoveryPhone(): Promise<string> {
+  if (serverSupabase) {
+    try {
+      const { data } = await serverSupabase
+        .from('admin_security_vault')
+        .select('admin_phone')
+        .eq('id', 'master_admin')
+        .maybeSingle();
+      if (data?.admin_phone && typeof data.admin_phone === 'string') {
+        return data.admin_phone;
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const { data } = await serverSupabase
+        .from('site_settings')
+        .select('contact_number, hotline_number')
+        .limit(1)
+        .maybeSingle();
+      if (data?.contact_number && typeof data.contact_number === 'string') return data.contact_number;
+      if (data?.hotline_number && typeof data.hotline_number === 'string') return data.hotline_number;
+    } catch {
+      // ignore
+    }
+  }
+  return '01813097020';
+}
 
 // 1. Admin Login (Verifies password against Server Vault + Supabase SQL; NEVER exposes password or hash)
 adminAuthRouter.post('/login', async (req: Request, res: Response) => {
@@ -136,5 +171,106 @@ adminAuthRouter.post('/change-password', async (req: Request, res: Response) => 
     syncedWithSupabaseSql: Boolean(updatedVault.syncedWithSupabaseSql),
     message:
       'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়ে Node.js Server এবং Supabase SQL (`admin_security_vault`) ডাটাবেজে এনক্রিপ্টেড (Scrypt Hash) হিসেবে সেভ হয়েছে!',
+  });
+});
+
+// 4. Admin Forgot Password: Send OTP to Supabase-backed Admin Phone
+adminAuthRouter.post('/otp/send', async (_req: Request, res: Response) => {
+  const adminPhone = await getAdminRecoveryPhone();
+  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes
+  const otpToken = createSignedOtpToken(adminPhone, otpCode, 'admin_reset_password', expiresAt);
+
+  const smsText = `PenguFood Admin Password Reset OTP is ${otpCode}. Valid for 5 minutes.`;
+  const smsResult = await sendRtcomSms(adminPhone, smsText);
+
+  if (!smsResult.sent) {
+    res.status(502).json({
+      success: false,
+      message: `অ্যাডমিন ওটিপি এসএমএস পাঠানো যায়নি (${smsResult.gatewayMessage || 'Gateway Error'})।`,
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    otpToken,
+    message: 'অ্যাডমিন পাসওয়ার্ড রিসেট ওটিপি সফলভাবে পাঠানো হয়েছে।',
+  });
+});
+
+// 5. Admin Forgot Password: Verify OTP Code
+adminAuthRouter.post('/otp/verify', async (req: Request, res: Response) => {
+  const { otp, otpToken } = req.body || {};
+  const adminPhone = await getAdminRecoveryPhone();
+
+  if (!otp || !otpToken) {
+    res.status(400).json({
+      success: false,
+      message: 'ওটিপি কোড প্রদান করুন।',
+    });
+    return;
+  }
+
+  const verification = verifySignedOtpToken(otpToken, adminPhone, String(otp).trim(), 'admin_reset_password');
+  if (!verification.valid) {
+    res.status(400).json({
+      success: false,
+      message: verification.message || 'ভুল ওটিপি কোড!',
+    });
+    return;
+  }
+
+  const verifiedToken = createSignedOtpToken(
+    adminPhone,
+    'VERIFIED',
+    'admin_reset_password_verified',
+    Date.now() + 15 * 60 * 1000
+  );
+
+  res.json({
+    success: true,
+    verifiedToken,
+    message: 'ওটিপি সফলভাবে যাচাইকৃত হয়েছে!',
+  });
+});
+
+// 6. Admin Forgot Password: Reset Password after OTP verification
+adminAuthRouter.post('/reset-password', async (req: Request, res: Response) => {
+  const { newPassword, verifiedToken } = req.body || {};
+  const adminPhone = await getAdminRecoveryPhone();
+  const cleanPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!cleanPass || cleanPass.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  const check = verifySignedOtpToken(
+    verifiedToken,
+    adminPhone,
+    'VERIFIED',
+    'admin_reset_password_verified'
+  );
+  if (!check.valid) {
+    res.status(403).json({
+      success: false,
+      message: 'ওটিপি সেশন শেষ হয়ে গেছে। আবার ওটিপি দিয়ে চেষ্টা করুন।',
+    });
+    return;
+  }
+
+  const updatedVault = await updateAdminVaultPassword(cleanPass);
+  loginAttempts.clear();
+  const token = createAdminSessionToken();
+
+  res.json({
+    success: true,
+    token,
+    syncedWithSupabaseSql: Boolean(updatedVault.syncedWithSupabaseSql),
+    message: 'অ্যাডমিন পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে! নতুন পাসওয়ার্ড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন।',
   });
 });

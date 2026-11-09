@@ -316,16 +316,7 @@ export const AdminDeliveryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Info Notice */}
-      <div className="p-4 rounded-xl bg-orange-50/80 border border-orange-200 text-xs text-orange-950 flex items-start gap-3">
-        <Info className="w-5 h-5 text-[#FF6B1A] shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <p className="font-bold">ডাইনামিক ডেলিভারি চার্জ কন্ট্রোল:</p>
-          <p>
-            এখান থেকে আপনি যেকোনো দূরত্বের জন্য Regular বা Special Zone এবং সাইকেল ও বাইকের আলাদা ডেলিভারি চার্জ পরিবর্তন করতে পারবেন। পরিবর্তন করার সাথে সাথে কাস্টমার কার্ট ও চেকআউটে নতুন চার্জ কার্যকর হবে।
-          </p>
-        </div>
-      </div>
+
 
       {/* Tiers Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

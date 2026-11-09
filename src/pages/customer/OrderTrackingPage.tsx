@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   Bike,
   Check,
   CheckCircle2,
@@ -27,6 +28,10 @@ import {
 } from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
 import { Order, OrderStatus } from '../../types';
+import {
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+} from '../../utils/notifications';
 
 interface OrderTrackingPageProps {
   orderIdOrCode: string;

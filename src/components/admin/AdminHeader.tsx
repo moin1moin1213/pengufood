@@ -1,6 +1,5 @@
-import { Bell, Globe, Menu, ShieldCheck } from 'lucide-react';
+import { Bell, Globe, Menu } from 'lucide-react';
 import React from 'react';
-import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Logo } from '../common/Logo';
 
@@ -16,7 +15,6 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   navigate,
 }) => {
   const { lang, toggleLang } = useLanguage();
-  const { isSuperAdmin, unlockSuperAdmin } = useAuth();
 
   const getBreadcrumb = (route: string): string => {
     if (route === '/admin') return lang === 'bn' ? 'ড্যাশবোর্ড' : 'Overview & Control Center';
@@ -38,20 +36,12 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
       return lang === 'bn' ? 'প্রমোশন ও ব্যানার' : 'Notifications, Promotions & Banners';
     if (route.startsWith('/admin/finance'))
       return lang === 'bn' ? 'ফাইন্যান্স ও রিপোর্ট' : 'Finance, Commission & COD Reports';
-    if (route.startsWith('/admin/settings'))
-      return lang === 'bn'
-        ? 'সুপার অ্যাডমিন সেটিংস ও API কন্ট্রোল'
-        : 'Super Admin Settings & API Control';
     return 'Admin';
-  };
-
-  const handleFourClicksSuperAdmin = () => {
-    navigate('/admin/settings');
   };
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-3 sticky top-0 z-30 shadow-2xs">
-      {/* Left: Mobile hamburger + Logo (4-click Super Admin trigger) + Breadcrumb */}
+      {/* Left: Mobile hamburger + Logo + Breadcrumb */}
       <div className="flex items-center gap-2.5 min-w-0">
         <button
           onClick={onOpenMobileMenu}
@@ -60,21 +50,12 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           <Menu className="w-5 h-5" />
         </button>
 
-        {/* Logo in Header so 4-click works on mobile & desktop anytime */}
         <div className="lg:hidden shrink-0">
-          <Logo size="sm" onFourClicks={handleFourClicksSuperAdmin} />
+          <Logo size="sm" />
         </div>
 
         <div className="hidden sm:flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 truncate">
-          <span className="text-slate-400">
-            {isSuperAdmin
-              ? lang === 'bn'
-                ? 'সুপার অ্যাডমিন'
-                : 'Super Admin'
-              : lang === 'bn'
-              ? 'অ্যাডমিন'
-              : 'Admin'}
-          </span>
+          <span className="text-slate-400">{lang === 'bn' ? 'অ্যাডমিন' : 'Admin'}</span>
           <span className="text-slate-300">/</span>
           <span className="text-slate-900 font-bold truncate">{getBreadcrumb(currentRoute)}</span>
         </div>
@@ -100,27 +81,16 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
           <span>{lang === 'bn' ? 'বাংলা' : 'English'}</span>
         </button>
 
-        {/* Admin / Super Admin Badge */}
+        {/* Admin Badge */}
         <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-          {isSuperAdmin ? (
-            <button
-              type="button"
-              onClick={() => navigate('/admin/settings')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-800 text-xs font-extrabold cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-amber-600" />
-              <span>{lang === 'bn' ? 'সুপার অ্যাডমিন' : 'Super Admin'}</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-[#202124] text-white flex items-center justify-center text-xs font-bold font-mono">
-                AD
-              </div>
-              <span className="hidden md:inline text-xs font-bold text-slate-800">
-                {lang === 'bn' ? 'অ্যাডমিন' : 'Admin'}
-              </span>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-full bg-[#202124] text-white flex items-center justify-center text-xs font-bold font-mono">
+              AD
             </div>
-          )}
+            <span className="hidden md:inline text-xs font-bold text-slate-800">
+              {lang === 'bn' ? 'অ্যাডমিন' : 'Admin'}
+            </span>
+          </div>
         </div>
       </div>
     </header>

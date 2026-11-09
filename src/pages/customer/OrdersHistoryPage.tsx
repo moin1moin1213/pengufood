@@ -411,30 +411,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
           </button>
         </div>
 
-        {/* Guest Session Notice Banner (When Not Logged In) */}
-        {!currentUser && (
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50/70 border border-orange-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <p className="text-xs sm:text-sm font-extrabold text-slate-900">
-                {lang === 'bn'
-                  ? 'লগইন ছাড়া শুধুমাত্র অ্যাপ চালু থাকা অবস্থায় অর্ডার দেখা যাবে'
-                  : 'Guest orders are only visible until you close the app'}
-              </p>
-              <p className="text-[11px] text-slate-600 leading-relaxed">
-                {lang === 'bn'
-                  ? 'অ্যাপ বন্ধ করলে গেস্ট হিস্ট্রি মুছে যাবে। অর্ডার হিস্ট্রি ও ফেভারিট খাবার স্থায়ীভাবে সেভ রাখতে একাউন্টে লগইন করুন।'
-                  : 'Create an account or log in to save your order history and favorites permanently.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className="px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold shadow-xs shrink-0 transition-all cursor-pointer self-start sm:self-center"
-            >
-              {lang === 'bn' ? 'লগইন / একাউন্ট খুলুন' : 'Login / Create Account'}
-            </button>
-          </div>
-        )}
+
 
         {/* Single Clean Segmented Switcher (Active vs History) */}
         <div className="grid grid-cols-2 p-1 bg-white border border-slate-200/90 rounded-2xl shadow-2xs text-xs font-bold">

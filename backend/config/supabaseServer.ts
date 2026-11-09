@@ -25,6 +25,7 @@ export const ALLOWED_TABLES = new Set([
   'restaurants',
   'foods',
   'riders',
+  'rider_locations',
   'promotions',
   'campaigns',
   'delivery_rules',

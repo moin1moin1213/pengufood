@@ -167,6 +167,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   order_code: string;
+  restaurant_name?: string;
   location_id?: string; // Multi-location partitioning ID
   city_id?: string;
   city_name?: string;
@@ -205,6 +206,7 @@ export interface Rider {
   id: string;
   location_id?: string; // Multi-location partitioning ID
   city_id?: string;
+  zone?: string; // Delivery zone / area for the rider
   name: string;
   name_bn: string;
   phone: string;
@@ -215,6 +217,8 @@ export interface Rider {
   image_url?: string;
   is_verified: boolean;
   status: 'online' | 'offline' | 'busy';
+  latitude?: number;
+  longitude?: number;
   rating: number;
   per_delivery_fee: number;
   commission_percent?: number;

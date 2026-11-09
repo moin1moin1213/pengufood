@@ -21,7 +21,8 @@ import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
 import { AdminPromotionsPage } from './pages/admin/AdminPromotionsPage';
 import { AdminRestaurantsPage } from './pages/admin/AdminRestaurantsPage';
 import { AdminRidersPage } from './pages/admin/AdminRidersPage';
-import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { AdminRiderMapPage } from './pages/admin/AdminRiderMapPage';
+import { RiderPortalPage } from './pages/rider/RiderPortalPage';
 import { CartPage } from './pages/customer/CartPage';
 import { CategoriesPage } from './pages/customer/CategoriesPage';
 import { CheckoutPage } from './pages/customer/CheckoutPage';
@@ -606,6 +607,10 @@ function AppContent() {
       return <ProfilePage navigate={navigate} />;
     }
 
+    if (pathname === '/rider' || pathname.startsWith('/rider')) {
+      return <RiderPortalPage navigate={navigate} />;
+    }
+
     // Default 404 fallback to Home
     return <HomePage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
   };
@@ -647,13 +652,11 @@ function AppContent() {
               <AdminRestaurantsPage navigate={navigate} />
             )}
             {pathname.startsWith('/admin/riders') && <AdminRidersPage />}
+            {pathname.startsWith('/admin/rider-map') && <AdminRiderMapPage />}
             {pathname.startsWith('/admin/customers') && <AdminCustomersPage />}
             {pathname.startsWith('/admin/delivery') && <AdminDeliveryPage />}
             {pathname.startsWith('/admin/promotions') && <AdminPromotionsPage />}
             {pathname.startsWith('/admin/finance') && <AdminFinancePage />}
-            {pathname.startsWith('/admin/settings') && (
-              <AdminSettingsPage navigate={navigate} />
-            )}
           </main>
         </div>
       </div>

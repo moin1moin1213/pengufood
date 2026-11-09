@@ -85,6 +85,27 @@ export const SAMPLE_DEMO_RESTAURANTS: Restaurant[] = [
     tags: ['Deshi', 'Bhorta', 'Fish Curry', 'Tehari'],
     created_at: new Date(Date.now() - 86400000 * 15).toISOString(),
   },
+  {
+    id: 'rest-user-moin',
+    name: 'Moin Partner Restaurant',
+    name_bn: 'মাইন পার্টনার রেস্তোরাঁ ও ফুড কর্ণার',
+    image_url: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=600&auto=format&fit=crop&q=80',
+    rating: 4.9,
+    review_count: 45,
+    delivery_time: '20-30 mins',
+    min_order: 100,
+    address: 'Mathbaria Sadar',
+    address_bn: 'মঠবাড়িয়া সদর',
+    is_active: true,
+    approval_status: 'approved',
+    owner_name: 'Moin',
+    latitude: 22.2876,
+    longitude: 89.9610,
+    account_phone: '01617960963',
+    account_password: '123456',
+    tags: ['Fast Food', 'Biryani', 'Snacks'],
+    created_at: new Date().toISOString(),
+  },
 ];
 
 export const SAMPLE_DEMO_FOODS: Food[] = [

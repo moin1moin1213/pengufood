@@ -139,6 +139,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
             ? '✅ আপনার লাইভ GPS লোকেশন সফলভাবে যুক্ত হয়েছে!'
             : '✅ Live GPS coordinates verified!'
         );
+        const coordsText = `📍 জিপিএস লোকেশন ও ল্যান্ডমার্ক: (${res.coords.latitude.toFixed(5)}, ${res.coords.longitude.toFixed(5)})`;
+        if (!address || address.trim().length < 5 || address.startsWith('📍')) {
+          setAddress(coordsText);
+        }
       } else {
         setGpsError(true);
         setGpsStatusText(
@@ -583,13 +587,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                     </div>
                   </div>
                 </div>
-              ) : (
-                <div className="p-3 bg-white/90 rounded-xl border border-orange-200 text-[11px] text-slate-700 leading-relaxed">
-                  {lang === 'bn'
-                    ? 'ডেলিভারি রাইডার যেন সরাসরি আপনার সঠিক ঠিকানায় পৌঁছাতে পারে, তাই অর্ডার কনফার্ম করার আগে ফোনের লোকেশন অন করে উপরে "লোকেশন অন করুন" বাটনে ক্লিক করুন।'
-                    : 'Please turn on your device Location and click "Turn On Location" above so our rider can track and deliver to your exact address.'}
-                </div>
-              )}
+              ) : null}
 
               {/* Distance in KM Badge */}
               <div className="flex items-center justify-between p-2.5 bg-white rounded-xl border border-orange-200/80">
@@ -614,9 +612,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
 
             {/* Full Street Address */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                {t('checkout.address')} <span className="text-red-500">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-bold text-slate-700">
+                  {t('checkout.address')} <span className="text-red-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleAutoDetectGPS}
+                  disabled={isLocating}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6B1A] hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  <Navigation className={`w-3 h-3 ${isLocating ? 'animate-spin' : ''}`} />
+                  <span>{lang === 'bn' ? 'বর্তমান লোকেশন ব্যবহার করুন' : 'Use Current Location'}</span>
+                </button>
+              </div>
               <textarea
                 required
                 rows={2}
@@ -627,17 +636,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               />
             </div>
 
-            {/* Special Instructions */}
+            {/* Special Instructions & Food Preferences Textarea */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {t('checkout.instructions')}
+                {lang === 'bn'
+                  ? 'স্পেশাল ডেলিভারি নির্দেশনা বা খাবারের পছন্দ (যেমন: ঝাল কম দিন, বাসা ৩য় তলায়)'
+                  : 'Special Delivery Instructions or Food Preferences'}
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={3}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
-                placeholder={t('checkout.instructions_placeholder')}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                placeholder={
+                  lang === 'bn'
+                    ? 'যেমন: মরিচ একটু কম দেবেন, দরজায় বেল দেবেন না ইত্যাদি...'
+                    : 'e.g. Less spicy, do not ring doorbell, delivery to 3rd floor...'
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
               />
             </div>
 

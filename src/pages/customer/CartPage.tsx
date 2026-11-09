@@ -406,13 +406,7 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-orange-50/70 border border-orange-100 text-[11px] text-orange-900 flex items-start gap-1.5 leading-snug">
-                <Info className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0 mt-0.5" />
-                <span>
-                  {t('checkout.distance_tier_note')} (
-                  {lang === 'bn' ? selectedArea.name_bn : selectedArea.name})
-                </span>
-              </div>
+
 
               <button
                 onClick={() => navigate('/checkout')}

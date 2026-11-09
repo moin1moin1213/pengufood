@@ -5,11 +5,8 @@ import { Profile } from '../types';
 interface AuthContextType {
   currentUser: Profile | null;
   isAdmin: boolean;
-  isSuperAdmin: boolean;
   isLoggedIn: boolean;
   loginAsAdmin: (password?: string) => Promise<{ success: boolean; message?: string }>;
-  unlockSuperAdmin: (password: string) => Promise<{ success: boolean; message?: string }>;
-  lockSuperAdmin: () => void;
   changeAdminPassword: (
     oldPass: string,
     newPass: string
@@ -29,7 +26,6 @@ interface AuthContextType {
 const CUSTOMER_AUTH_STORAGE_KEY = 'pengufood_customer_session_v3';
 const LEGACY_AUTH_STORAGE_KEY = 'pengufood_auth_session_v2_prod';
 const ADMIN_TOKEN_SESSION_KEY = 'pengufood_admin_hmac_token_v4';
-const SUPER_ADMIN_SESSION_KEY = 'pengufood_super_admin_unlocked_v1';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -37,7 +33,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<Profile | null>(() => {
     if (typeof window !== 'undefined') {
       try {
-        // Purge any legacy client-side admin keys immediately
         localStorage.removeItem('pengufood_admin_master_key');
         localStorage.removeItem('pengufood_admin_authenticated_v3');
         localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
@@ -72,13 +67,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   });
 
-  const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return sessionStorage.getItem(SUPER_ADMIN_SESSION_KEY) === 'true';
-    }
-    return false;
-  });
-
   useEffect(() => {
     if (typeof window !== 'undefined') {
       if (currentUser && currentUser.role === 'customer') {
@@ -88,50 +76,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
   }, [currentUser]);
-
-  // Unlock Super Admin ONLY after verifying password on the server
-  const unlockSuperAdmin = async (
-    password: string
-  ): Promise<{ success: boolean; message?: string }> => {
-    try {
-      const response = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-
-      const data = await response.json();
-      if (response.ok && data?.success) {
-        setIsSuperAdmin(true);
-        if (typeof window !== 'undefined') {
-          sessionStorage.setItem(SUPER_ADMIN_SESSION_KEY, 'true');
-          if (data.token) {
-            sessionStorage.setItem(ADMIN_TOKEN_SESSION_KEY, data.token);
-            localStorage.setItem(ADMIN_TOKEN_SESSION_KEY, data.token);
-          }
-        }
-        return { success: true };
-      }
-
-      return {
-        success: false,
-        message:
-          data?.message || 'ভুল সুপার অ্যাডমিন পাসওয়ার্ড! আবার চেষ্টা করুন।',
-      };
-    } catch {
-      return {
-        success: false,
-        message: 'সার্ভারের সাথে সংযোগ করা যায়নি। আবার চেষ্টা করুন।',
-      };
-    }
-  };
-
-  const lockSuperAdmin = () => {
-    setIsSuperAdmin(false);
-    if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(SUPER_ADMIN_SESSION_KEY);
-    }
-  };
 
   // Server-side Scrypt-verified Admin Login (Never exposes password to client)
   const loginAsAdmin = async (
@@ -321,14 +265,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = () => {
     setCurrentUser(null);
     setIsAdmin(false);
-    setIsSuperAdmin(false);
     if (typeof window !== 'undefined') {
       localStorage.removeItem(CUSTOMER_AUTH_STORAGE_KEY);
       localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
       localStorage.removeItem('pengufood_admin_master_key');
       localStorage.removeItem('pengufood_admin_authenticated_v3');
       sessionStorage.removeItem(ADMIN_TOKEN_SESSION_KEY);
-      sessionStorage.removeItem(SUPER_ADMIN_SESSION_KEY);
     }
   };
 
@@ -346,11 +288,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         currentUser,
         isAdmin,
-        isSuperAdmin,
         isLoggedIn,
         loginAsAdmin,
-        unlockSuperAdmin,
-        lockSuperAdmin,
         changeAdminPassword,
         loginCustomer,
         registerCustomer,
