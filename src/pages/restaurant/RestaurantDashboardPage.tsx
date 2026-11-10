@@ -25,6 +25,7 @@ import {
   Percent,
   Phone,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -41,7 +42,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DirectImageUpload,
   MultiDirectImageUpload,
@@ -51,6 +52,7 @@ import {
   getDefaultCardDesign,
   RestaurantSliderCard,
 } from '../../components/customer/RestaurantSliderCard';
+import { PosReceiptModal } from '../../components/restaurant/PosReceiptModal';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   extractOrderCoordinates,
@@ -72,6 +74,7 @@ import {
   RestaurantPayoutRecord,
 } from '../../types';
 import { exportPayoutReportToPdf } from '../../utils/pdfExport';
+import { printPosReceipt } from '../../utils/posPrint';
 import { RESTAURANT_SESSION_KEY } from './RestaurantAuthPage';
 
 interface RestaurantDashboardPageProps {
@@ -98,6 +101,22 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   const [orderFilter, setOrderFilter] = useState<'pending' | 'active' | 'completed' | 'all'>('pending');
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'all'>('today');
   const [tick, setTick] = useState(0);
+
+  // POS Receipt & 1-Click Thermal Printing State
+  const [selectedPosOrder, setSelectedPosOrder] = useState<Order | null>(null);
+  const [autoPosPrint, setAutoPosPrint] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return localStorage.getItem('pengufood_auto_pos_print') === '1';
+      } catch {
+        // ignore
+      }
+    }
+    return false;
+  });
+  const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
+  const prevOrderIdsRef = useRef<Set<string>>(new Set());
+  const initialMountRef = useRef(false);
 
   // Menu Search & Category Filter & Discount State
   const [menuSearch, setMenuSearch] = useState('');
@@ -270,6 +289,45 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     if (!restaurant) return [];
     return Store.getRestaurantPayouts(restaurant.id);
   }, [restaurant, tick]);
+
+  // 1-Click Direct Print to POS Thermal Printer
+  const handlePrintOrder = async (order: Order) => {
+    setPrintingOrderId(order.id);
+    await printPosReceipt(order, restaurant);
+    setTimeout(() => setPrintingOrderId(null), 1000);
+  };
+
+  const handleToggleAutoPrint = () => {
+    const nextVal = !autoPosPrint;
+    setAutoPosPrint(nextVal);
+    try {
+      localStorage.setItem('pengufood_auto_pos_print', nextVal ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  };
+
+  // Auto-Print POS receipt on new customer order when toggle is active
+  useEffect(() => {
+    if (!restaurant) return;
+    const currentOrderIds = new Set(restaurantOrders.map((o) => o.id));
+
+    if (!initialMountRef.current) {
+      initialMountRef.current = true;
+      prevOrderIdsRef.current = currentOrderIds;
+      return;
+    }
+
+    for (const order of restaurantOrders) {
+      if (!prevOrderIdsRef.current.has(order.id) && order.status === 'pending') {
+        if (autoPosPrint) {
+          printPosReceipt(order, restaurant);
+        }
+      }
+    }
+
+    prevOrderIdsRef.current = currentOrderIds;
+  }, [restaurantOrders, autoPosPrint, restaurant]);
 
   // Financial & Payout Balance Calculations
   const payoutFinancials = useMemo(() => {
@@ -1439,9 +1497,26 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                 </button>
               </div>
 
-              <span className="text-xs text-slate-500 font-semibold">
-                মোট {filteredOrders.length} টি অর্ডার প্রদর্শিত হচ্ছে
-              </span>
+              {/* Auto POS Print Toggle & Order Count */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleToggleAutoPrint}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                    autoPosPrint
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 shadow-xs ring-1 ring-emerald-400'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                  title="অর্ডার আসলেই স্বয়ংক্রিয়ভাবে POS প্রিন্টারে প্রিন্ট হবে"
+                >
+                  <Printer className={`w-3.5 h-3.5 ${autoPosPrint ? 'text-emerald-600 animate-pulse' : 'text-slate-400'}`} />
+                  <span>অটো POS প্রিন্ট: {autoPosPrint ? 'চালু (ON)' : 'বন্ধ (OFF)'}</span>
+                </button>
+
+                <span className="text-xs text-slate-500 font-semibold">
+                  মোট {filteredOrders.length} টি অর্ডার
+                </span>
+              </div>
             </div>
 
             {/* Orders Feed */}
@@ -1509,14 +1584,38 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                           </span>
                         </div>
 
-                        {order.distance_km !== undefined && (
-                          <div className="px-2.5 py-1 rounded-xl bg-orange-50 border border-orange-200 text-right">
-                            <span className="text-[10px] text-slate-500 font-bold block">দূরত্ব</span>
-                            <span className="text-xs font-black text-[#FF6B1A]">
-                              {order.distance_km} কিমি
-                            </span>
-                          </div>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {/* 1-Click Fast Print Button */}
+                          <button
+                            type="button"
+                            onClick={() => handlePrintOrder(order)}
+                            disabled={printingOrderId === order.id}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-[#FF6B1A] text-white transition-all shadow-xs flex items-center gap-1.5 text-xs font-black cursor-pointer active:scale-95 disabled:opacity-50"
+                            title="১-ক্লিকে থার্মাল পিওএস রসিদ প্রিন্ট করুন"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-[#FF6B1A] group-hover:text-white" />
+                            <span>{printingOrderId === order.id ? 'প্রিন্ট...' : 'POS প্রিন্ট'}</span>
+                          </button>
+
+                          {/* POS Preview Button */}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPosOrder(order)}
+                            className="p-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200 transition-all text-xs font-bold cursor-pointer"
+                            title="রসিদ প্রিভিউ দেখুন"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+
+                          {order.distance_km !== undefined && (
+                            <div className="px-2.5 py-1 rounded-xl bg-orange-50 border border-orange-200 text-right">
+                              <span className="text-[10px] text-slate-500 font-bold block">দূরত্ব</span>
+                              <span className="text-xs font-black text-[#FF6B1A]">
+                                {order.distance_km} কিমি
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {/* Customer Information */}
@@ -1663,6 +1762,27 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                             ডেলিভারি সম্পন্ন হয়েছে
                           </span>
                         )}
+                      </div>
+
+                      {/* POS Thermal 1-Click Print Bar */}
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handlePrintOrder(order)}
+                          disabled={printingOrderId === order.id}
+                          className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-[#FF6B1A] text-white text-xs font-black transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 disabled:opacity-50"
+                        >
+                          <Printer className="w-4 h-4 text-[#FF6B1A]" />
+                          <span>{printingOrderId === order.id ? 'প্রিন্ট হচ্ছে...' : '১-ক্লিক POS প্রিন্ট (Thermal)'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPosOrder(order)}
+                          className="py-2 px-3 rounded-xl bg-white hover:bg-orange-50 text-slate-700 hover:text-[#FF6B1A] border border-slate-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                          <span>রসিদ দেখুন</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -3505,6 +3625,13 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
           </div>
         </div>
       )}
+
+      {/* POS Receipt Preview & Printing Modal */}
+      <PosReceiptModal
+        order={selectedPosOrder}
+        restaurant={restaurant}
+        onClose={() => setSelectedPosOrder(null)}
+      />
     </div>
   );
 };

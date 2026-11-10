@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Navigation,
   Package,
+  Printer,
   RefreshCw,
   Search,
   Sparkles,
@@ -33,6 +34,7 @@ import { OsmMap, OsmMarkerItem, OsmPolylineItem } from '../../components/common/
 import { Store, subscribeToStore } from '../../services/store';
 import { getSupabaseClient, isSupabaseConnected } from '../../services/supabase';
 import { Order, OrderStatus } from '../../types';
+import { printPosReceipt } from '../../utils/posPrint';
 import {
   buildCustomerOrderWhatsAppMessage,
   buildRiderOrderAssignmentMessage,
@@ -844,15 +846,24 @@ export const AdminOrdersPage: React.FC = () => {
                             <MessageCircle className="w-3.5 h-3.5" />
                             <span>WA</span>
                           </a>
-                          <button
-                            onClick={() => setSelectedOrder(order)}
-                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Details & Map</span>
-                          </button>
-                        </div>
-                      </td>
+                            <button
+                              type="button"
+                              onClick={() => printPosReceipt(order)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-[#FF6B1A] text-white text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer shadow-xs active:scale-95"
+                              title="১-ক্লিক POS রসিদ প্রিন্ট"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                              <span>POS</span>
+                            </button>
+                            <button
+                              onClick={() => setSelectedOrder(order)}
+                              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Details & Map</span>
+                            </button>
+                          </div>
+                        </td>
                     </tr>
                   );
                 })}
@@ -1250,6 +1261,16 @@ export const AdminOrdersPage: React.FC = () => {
               )}
 
               <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => printPosReceipt(selectedOrder)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-[#FF6B1A] text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs active:scale-95"
+                  title="১-ক্লিক POS রসিদ প্রিন্ট করুন"
+                >
+                  <Printer className="w-4 h-4 text-[#FF6B1A]" />
+                  <span>১-ক্লিক POS প্রিন্ট</span>
+                </button>
+
                 {selectedOrder.assigned_rider_phone && (
                   <a
                     href={getWhatsAppBusinessUrl(
