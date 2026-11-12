@@ -25,6 +25,7 @@ import {
   Copy,
   Check,
   Radio,
+  Gauge,
 } from 'lucide-react';
 import { Store, subscribeToStore } from '../../services/store';
 import { Rider, Order, Restaurant } from '../../types';
@@ -38,6 +39,7 @@ import {
   MapPolylineItem,
 } from '../../components/common/MapContainer';
 import {
+  calculatePreciseDistanceKm,
   formatGoogleMapsCoords,
   getOsmDirectionsUrl,
   getOsmViewUrl,
@@ -209,6 +211,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       )
   );
 
+  const prevRiderCoordsRef = React.useRef<{ lat: number; lng: number } | null>(null);
+
   // Background geolocation hook: automatically syncs the rider's latitude & longitude with Supabase
   // every 5 seconds while an active order is being delivered
   const {
@@ -225,6 +229,35 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     intervalMs: 5000,
     onSyncSuccess: (newCoords) => {
       if (currentRider) {
+        // 1. Calculate live incremental distance ridden by bike
+        if (prevRiderCoordsRef.current) {
+          const incKm = calculatePreciseDistanceKm(
+            prevRiderCoordsRef.current.lat,
+            prevRiderCoordsRef.current.lng,
+            newCoords.latitude,
+            newCoords.longitude
+          );
+
+          // Only count valid movements (>= 15 meters to ignore standing GPS jitter, and <= 1.0 km per 5s to avoid teleport glitches)
+          if (incKm >= 0.015 && incKm <= 1.0) {
+            const activeOrdersToCount = orders.filter(
+              (o) =>
+                o.assigned_rider_id === currentRider.id &&
+                ['confirmed', 'preparing', 'ready', 'out_for_delivery'].includes(o.status)
+            );
+
+            if (activeOrdersToCount.length > 0) {
+              activeOrdersToCount.forEach((ord) => {
+                const currentKm = ord.rider_traveled_km || 0;
+                const nextOrderKm = Number((currentKm + incKm).toFixed(2));
+                Store.updateOrderRiderTraveledKm(ord.id, nextOrderKm);
+              });
+              Store.updateRiderTotalDistance(currentRider.id, incKm);
+            }
+          }
+        }
+        prevRiderCoordsRef.current = { lat: newCoords.latitude, lng: newCoords.longitude };
+
         setCurrentRider((prev) =>
           prev
             ? {
@@ -232,6 +265,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                 latitude: newCoords.latitude,
                 longitude: newCoords.longitude,
                 status: 'busy',
+                today_distance_km: Store.getRiderById(prev.id)?.today_distance_km ?? prev.today_distance_km,
+                total_distance_km: Store.getRiderById(prev.id)?.total_distance_km ?? prev.total_distance_km,
               }
             : null
         );
@@ -481,12 +516,26 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   };
 
   const handleUpdateOrderStatus = (orderId: string, nextStatus: Order['status']) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+
+    if (nextStatus === 'delivered' && targetOrder) {
+      // Ensure the order has a recorded traveled distance (fallback to estimated distance_km if live GPS was 0)
+      if (!targetOrder.rider_traveled_km || targetOrder.rider_traveled_km < 0.1) {
+        const fallbackKm = targetOrder.distance_km || 1.5;
+        Store.updateOrderRiderTraveledKm(orderId, fallbackKm);
+        if (currentRider) {
+          Store.updateRiderTotalDistance(currentRider.id, fallbackKm);
+        }
+      }
+    }
+
     Store.updateOrderStatus(orderId, nextStatus);
     setOrders(Store.getOrders());
     if (nextStatus === 'out_for_delivery') {
-      showToast('অর্ডার পিকআপ সম্পন্ন! কাস্টমারের ঠিকানায় রওনা দিন।');
+      showToast('অর্ডার পিকআপ সম্পন্ন! বাইকের লাইভ ওডোমিটার সক্রিয়, কাস্টমারের ঠিকানায় রওনা দিন।');
     } else if (nextStatus === 'delivered') {
-      showToast('অভিনন্দন! ডেলিভারি সফলভাবে সম্পন্ন হয়েছে এবং আপনার আয় যোগ হয়েছে।');
+      const finalKm = Store.getOrderById(orderId)?.rider_traveled_km || targetOrder?.rider_traveled_km || targetOrder?.distance_km || 1.5;
+      showToast(`অভিনন্দন! ডেলিভারি সম্পন্ন হয়েছে (মোট বাইক দূরত্ব: ${finalKm} কিমি) এবং আপনার আয় যোগ হয়েছে।`);
     }
   };
 
@@ -1004,7 +1053,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           </div>
         )}
         {/* Metrics Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
             <span className="text-[11px] font-bold text-slate-500 block">মোট ডেলিভারি</span>
             <span className="text-xl font-extrabold text-slate-900 font-mono mt-0.5 block">
@@ -1030,6 +1079,17 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-500 block">আজকের দূরত্ব (Bike KM)</span>
+              <Gauge className="w-3.5 h-3.5 text-blue-600" />
+            </div>
+            <span className="text-xl font-extrabold text-blue-600 font-mono mt-0.5 block">
+              {(currentRider.today_distance_km || 0).toFixed(2)} কিমি
+            </span>
+            <span className="text-[10px] text-slate-400">মোট: {(currentRider.total_distance_km || 0).toFixed(1)} কিমি</span>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs col-span-2 sm:col-span-1">
             <span className="text-[11px] font-bold text-slate-500 block">পার ডেলিভারি ফি</span>
             <span className="text-xl font-extrabold text-slate-800 font-mono mt-0.5 block">
               {formatPrice(currentRider.per_delivery_fee || 35)}
@@ -1245,6 +1305,40 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             ? 'ডেলিভারিতে পথে (On the Way)'
                             : order.status}
                         </span>
+                      </div>
+                    </div>
+
+                    {/* Live Bike Odometer Counter */}
+                    <div className="p-3.5 rounded-2xl bg-gradient-to-r from-blue-950 via-slate-900 to-indigo-950 text-white shadow-sm border border-blue-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center shrink-0">
+                          <Gauge className={`w-5 h-5 text-blue-400 ${order.status === 'out_for_delivery' ? 'animate-pulse' : ''}`} />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-blue-200 uppercase tracking-wider">
+                              বাইক ওডোমিটার (Bike Odometer)
+                            </span>
+                            {order.status === 'out_for_delivery' ? (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black border border-emerald-500/40 animate-pulse flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> লাইভ কাউন্ট হচ্ছে 📡
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] font-medium">
+                                {order.status === 'delivered' ? 'ডেলিভারি সম্পন্ন' : 'কাস্টমারের পথে রওনা হলে কাউন্ট হবে'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-blue-300/80 mt-0.5">
+                            এই অর্ডারের জন্য বাইক চালিয়েছেন (GPS লাইভ দূরত্ব):
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-baseline gap-1.5 self-end sm:self-auto bg-black/40 px-3.5 py-1.5 rounded-xl border border-white/10">
+                        <span className="text-2xl font-black font-mono text-emerald-300 tracking-tight">
+                          {(order.rider_traveled_km || 0).toFixed(2)}
+                        </span>
+                        <span className="text-xs font-bold text-slate-300">কিমি (KM)</span>
                       </div>
                     </div>
 

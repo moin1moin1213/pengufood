@@ -418,6 +418,7 @@ export const AdminRidersPage: React.FC = () => {
                   <th className="py-2.5 px-3">যানবাহন ও শহর</th>
                   <th className="py-2.5 px-3 text-center">স্ট্যাটাস</th>
                   <th className="py-2.5 px-3 text-right">ডেলিভারি</th>
+                  <th className="py-2.5 px-3 text-right">বাইক দূরত্ব</th>
                   <th className="py-2.5 px-3 text-right">মোট আয় (Earned)</th>
                   <th className="py-2.5 px-3 text-right">বকেয়া পে-আউট</th>
                   <th className="py-2.5 px-3 text-right">হাতে জমা COD</th>
@@ -536,6 +537,16 @@ export const AdminRidersPage: React.FC = () => {
                               চলমান: {activeRiderOrders.length} টি
                             </span>
                           )}
+                        </td>
+
+                        {/* Bike Distance */}
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                          <span className="font-bold text-blue-700">
+                            {(rider.today_distance_km || 0).toFixed(1)} কিমি
+                          </span>
+                          <span className="block text-[10px] text-slate-400">
+                            মোট: {(rider.total_distance_km || 0).toFixed(1)} কিমি
+                          </span>
                         </td>
 
                         {/* Total Earnings */}
@@ -705,11 +716,17 @@ export const AdminRidersPage: React.FC = () => {
                 </div>
 
                 {/* Compact single-row metrics with hairline divider */}
-                <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100 text-[11px]">
+                <div className="grid grid-cols-5 gap-1 pt-2 border-t border-slate-100 text-[11px]">
                   <div>
                     <span className="text-slate-400 block text-[10px]">ডেলিভারি</span>
                     <span className="font-mono font-bold text-slate-900 tabular-nums">
                       {rider.total_deliveries} টি
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px]">দূরত্ব (KM)</span>
+                    <span className="font-mono font-bold text-blue-700 tabular-nums">
+                      {(rider.today_distance_km || 0).toFixed(1)} <span className="text-[9px]">কিমি</span>
                     </span>
                   </div>
                   <div>

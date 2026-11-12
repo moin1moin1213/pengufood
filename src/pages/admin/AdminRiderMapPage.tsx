@@ -501,11 +501,22 @@ export const AdminRiderMapPage: React.FC = () => {
                       </div>
                     </div>
 
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-slate-500 font-medium">
+                      <span>আজকের মোট রান:</span>
+                      <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100">
+                        🛵 {(rider.today_distance_km || 0).toFixed(1)} KM
+                      </span>
+                    </div>
+
                     {assignedOrder && (
-                      <div className="mt-2 p-2 rounded-lg bg-orange-100/60 border border-orange-200 text-[10px] text-orange-950 font-semibold flex items-center justify-between">
+                      <div className="mt-1.5 p-2 rounded-lg bg-orange-100/60 border border-orange-200 text-[10px] text-orange-950 font-semibold flex items-center justify-between">
                         <span>অর্ডার #{assignedOrder.order_code} ডেলিভারিতে আছে</span>
                         <span className="font-mono bg-orange-200/80 px-1.5 py-0.5 rounded">
-                          {assignedOrder.distance_km ? `${assignedOrder.distance_km} KM` : 'Active'}
+                          {assignedOrder.rider_traveled_km
+                            ? `${assignedOrder.rider_traveled_km.toFixed(1)} KM চালিত`
+                            : assignedOrder.distance_km
+                            ? `${assignedOrder.distance_km} KM`
+                            : 'Active'}
                         </span>
                       </div>
                     )}

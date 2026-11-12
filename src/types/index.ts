@@ -185,6 +185,7 @@ export interface Order {
   restaurant_lat?: number;
   restaurant_lng?: number;
   distance_km?: number;
+  rider_traveled_km?: number; // Actual cumulative GPS distance traveled by rider for this order
   live_location_url?: string; // Optional Google Maps / WhatsApp live location shared by customer
   special_instructions?: string;
   subtotal: number;
@@ -231,6 +232,8 @@ export interface Rider {
   paid_earnings?: number;
   cod_collected: number;
   cod_settled: number;
+  total_distance_km?: number; // Lifetime bike distance traveled by rider (KM)
+  today_distance_km?: number; // Distance traveled today (KM)
   created_at: string;
   updated_at?: string;
 }

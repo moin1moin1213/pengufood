@@ -24,7 +24,118 @@
     />
   </head>
   <body class="bg-slate-50 text-[#202124] antialiased selection:bg-[#FF6B1A]/20 selection:text-[#FF6B1A]">
-    <div id="root"></div>
+    <div id="root">
+      <style>
+        #partner-preloader {
+          position: fixed;
+          inset: 0;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          background: radial-gradient(circle at center, #ffffff 0%, #fff7ed 60%, #ffedd5 100%);
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+          z-index: 99999;
+          text-align: center;
+          padding: 24px;
+        }
+        @keyframes partnerFloat {
+          0%, 100% { transform: translateY(0) scale(1); }
+          50% { transform: translateY(-7px) scale(1.02); }
+        }
+        @keyframes partnerSpinRing {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+        }
+        @keyframes partnerBounceDot {
+          0%, 80%, 100% { transform: translateY(0); opacity: 0.6; }
+          40% { transform: translateY(-6px); opacity: 1; }
+        }
+        @keyframes partnerShimmer {
+          0% { background-position: -200% 0; }
+          100% { background-position: 200% 0; }
+        }
+        .partner-mascot-box {
+          position: relative;
+          width: 100px;
+          height: 100px;
+          border-radius: 9999px;
+          background: #ffffff;
+          padding: 6px;
+          box-shadow: 0 16px 30px -8px rgba(255, 107, 26, 0.35);
+          border: 3px solid rgba(255, 107, 26, 0.25);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          animation: partnerFloat 2.6s ease-in-out infinite;
+        }
+        .partner-mascot-ring {
+          position: absolute;
+          width: 130px;
+          height: 130px;
+          border-radius: 9999px;
+          border: 2px dashed rgba(255, 107, 26, 0.45);
+          animation: partnerSpinRing 10s linear infinite;
+        }
+        .partner-food-icon {
+          position: absolute;
+          font-size: 18px;
+          animation: partnerFloat 2.2s ease-in-out infinite;
+        }
+        .partner-dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          display: inline-block;
+          animation: partnerBounceDot 1.2s infinite ease-in-out both;
+        }
+        .partner-bar {
+          width: 170px;
+          height: 6px;
+          border-radius: 9999px;
+          background: #fed7aa;
+          overflow: hidden;
+          position: relative;
+          margin-top: 18px;
+        }
+        .partner-bar-fill {
+          width: 100%;
+          height: 100%;
+          border-radius: 9999px;
+          background: linear-gradient(90deg, #FF6B1A 0%, #f59e0b 50%, #FF6B1A 100%);
+          background-size: 200% 100%;
+          animation: partnerShimmer 1.6s infinite linear;
+        }
+      </style>
+      <div id="partner-preloader">
+        <div style="position: relative; display: flex; align-items: center; justify-content: center; margin-bottom: 18px;">
+          <div class="partner-mascot-ring"></div>
+          <div class="partner-food-icon" style="top: -10px; right: -4px;">🍳</div>
+          <div class="partner-food-icon" style="bottom: -8px; left: -4px;">🧾</div>
+          <div class="partner-food-icon" style="top: -6px; left: -8px;">🏪</div>
+          <div class="partner-mascot-box">
+            <img src="/icon-partner-192.png" alt="PenguFood Partner" style="width: 100%; height: 100%; object-fit: contain; border-radius: 50%;" />
+          </div>
+        </div>
+        <div style="font-size: 24px; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">
+          Pengu<span style="color: #FF6B1A;">Partner</span>
+        </div>
+        <div style="font-size: 12px; font-weight: 700; color: #ea580c; text-transform: uppercase; letter-spacing: 0.8px; margin-top: 3px;">
+          রেস্তোরাঁ কন্ট্রোল প্যানেল
+        </div>
+        <div style="font-size: 11px; color: #64748b; font-weight: 500; margin-top: 5px;">
+          মেনু ও পিওএস প্রিন্টিং সিস্টেম প্রস্তুত হচ্ছে...
+        </div>
+        <div class="partner-bar">
+          <div class="partner-bar-fill"></div>
+        </div>
+        <div style="margin-top: 12px; display: flex; gap: 6px; align-items: center; justify-content: center;">
+          <span class="partner-dot" style="background-color: #FF6B1A; animation-delay: -0.32s;"></span>
+          <span class="partner-dot" style="background-color: #f59e0b; animation-delay: -0.16s;"></span>
+          <span class="partner-dot" style="background-color: #ea580c;"></span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

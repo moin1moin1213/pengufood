@@ -673,9 +673,23 @@ export const AdminPromotionsPage: React.FC = () => {
         {/* Sent Notifications History */}
         {customNotifications.length > 0 && (
           <div className="pt-4 border-t border-slate-100 space-y-2.5">
-            <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-              পাঠানো নোটিফিকেশন তালিকা ({customNotifications.length})
-            </h4>
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                পাঠানো নোটিফিকেশন তালিকা ({customNotifications.length})
+              </h4>
+              <button
+                type="button"
+                onClick={() => {
+                  Store.clearAllCustomNotifications();
+                  setCustomNotifications([]);
+                }}
+                className="text-[11px] font-bold text-red-600 hover:text-red-700 hover:bg-red-50 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer border border-red-200/80"
+                title="সকল পাঠানো নোটিফিকেশন মুছে ফেলুন"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>সব মুছুন (Clear All)</span>
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto pr-1">
               {customNotifications.map((item) => (
                 <div

@@ -50,6 +50,24 @@ interface InAppNotificationItem {
 }
 
 const READ_NOTIFS_STORAGE_KEY = 'pengufood_read_notifications_v1';
+const DELETED_NOTIFS_STORAGE_KEY = 'pengufood_deleted_notifications_v1';
+const FIRST_VISIT_TIME_KEY = 'pengufood_first_visit_time_v1';
+
+function getOrInitFirstVisitTime(): number {
+  if (typeof window === 'undefined') return Date.now();
+  try {
+    const saved = localStorage.getItem(FIRST_VISIT_TIME_KEY);
+    if (saved) {
+      const parsed = parseInt(saved, 10);
+      if (!isNaN(parsed) && parsed > 0) return parsed;
+    }
+    const now = Date.now();
+    localStorage.setItem(FIRST_VISIT_TIME_KEY, String(now));
+    return now;
+  } catch {
+    return Date.now();
+  }
+}
 
 export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
   const { lang, toggleLang, t, formatPrice } = useLanguage();
@@ -117,6 +135,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     return [];
   });
 
+  const [deletedIds, setDeletedIds] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(DELETED_NOTIFS_STORAGE_KEY);
+        if (saved) return JSON.parse(saved);
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  });
+
   useEffect(() => {
     const unsub = subscribeToStore(() => {
       setTick((prev) => prev + 1);
@@ -145,16 +175,32 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     // 0. Custom Notifications Sent by Admin
     const customNotifs = Store.getCustomNotifications();
     const myPhones = new Set<string>();
-    if (currentUser?.phone) myPhones.add(currentUser.phone.replace(/[^0-9]/g, ''));
+    if (currentUser?.phone) {
+      const cleanP = currentUser.phone.replace(/[^0-9]/g, '');
+      if (cleanP) myPhones.add(cleanP);
+    }
     myOrders.forEach((o) => {
-      if (o.customer_phone) myPhones.add(o.customer_phone.replace(/[^0-9]/g, ''));
+      if (o.customer_phone) {
+        const cleanP = o.customer_phone.replace(/[^0-9]/g, '');
+        if (cleanP) myPhones.add(cleanP);
+      }
     });
 
+    const firstVisitTime = getOrInitFirstVisitTime();
+    // Allow seeing broadcasts from the last 24 hours, but NEVER ancient ones sent days before first visit
+    const minBroadcastTime = Math.max(firstVisitTime - 24 * 60 * 60 * 1000, Date.now() - 48 * 60 * 60 * 1000);
+
     customNotifs.forEach((cn) => {
+      if (deletedIds.includes(cn.id)) return;
+
       const targetClean = (cn.target_phone || '').replace(/[^0-9]/g, '');
-      // Show if broadcast to everyone (empty target_phone) or matches customer's phone
-      if (!targetClean || myPhones.has(targetClean)) {
-        const createdTime = new Date(cn.created_at).getTime();
+      const isTargetedToMe = Boolean(targetClean && myPhones.has(targetClean));
+      const createdTime = new Date(cn.created_at).getTime();
+
+      // Show if targeted specifically to this customer, or if general broadcast sent recently
+      const isRelevantBroadcast = !targetClean && (isNaN(createdTime) || createdTime >= minBroadcastTime);
+
+      if (isTargetedToMe || isRelevantBroadcast) {
         const timeStr = new Date(createdTime).toLocaleTimeString([], {
           hour: '2-digit',
           minute: '2-digit',
@@ -190,10 +236,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         hour: '2-digit',
         minute: '2-digit',
       });
+      const notifId = `notif-order-${order.id}-${order.status}`;
+      if (deletedIds.includes(notifId)) return;
 
       if (order.status === 'delivered') {
         list.push({
-          id: `notif-order-${order.id}-delivered`,
+          id: notifId,
           type: 'order_delivered',
           titleBn: `ডেলিভারি সম্পন্ন হয়েছে (${order.order_code})`,
           titleEn: `Delivery Completed (${order.order_code})`,
@@ -206,7 +254,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         });
       } else if (order.status === 'confirmed') {
         list.push({
-          id: `notif-order-${order.id}-confirmed`,
+          id: notifId,
           type: 'order_confirmed',
           titleBn: `অর্ডার কনফার্ম হয়েছে (${order.order_code})`,
           titleEn: `Order Confirmed (${order.order_code})`,
@@ -219,7 +267,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         });
       } else if (order.status === 'preparing' || order.status === 'ready') {
         list.push({
-          id: `notif-order-${order.id}-${order.status}`,
+          id: notifId,
           type: 'order_active',
           titleBn:
             order.status === 'preparing'
@@ -238,7 +286,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         });
       } else if (order.status === 'out_for_delivery') {
         list.push({
-          id: `notif-order-${order.id}-out`,
+          id: notifId,
           type: 'order_active',
           titleBn: `রাইডার খাবার নিয়ে আসছেন (${order.order_code})`,
           titleEn: `Rider is on the way (${order.order_code})`,
@@ -251,7 +299,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         });
       } else if (order.status === 'pending') {
         list.push({
-          id: `notif-order-${order.id}-pending`,
+          id: notifId,
           type: 'order_active',
           titleBn: `অর্ডার গ্রহণ করা হয়েছে (${order.order_code})`,
           titleEn: `Order Placed (${order.order_code})`,
@@ -268,8 +316,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     // Active Promo Codes & Offers
     const promos = Store.getPromotions().filter((p) => p.is_active);
     promos.forEach((p) => {
+      const notifId = `notif-promo-${p.id}`;
+      if (deletedIds.includes(notifId)) return;
       list.push({
-        id: `notif-promo-${p.id}`,
+        id: notifId,
         type: 'offer',
         titleBn: `🎁 স্পেশাল অফার: ${p.title_bn}`,
         titleEn: `🎁 Special Offer: ${p.title}`,
@@ -285,8 +335,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     // Active Campaigns
     const campaigns = Store.getCampaigns().filter((c) => c.is_active);
     campaigns.forEach((c) => {
+      const notifId = `notif-camp-${c.id}`;
+      if (deletedIds.includes(notifId)) return;
       list.push({
-        id: `notif-camp-${c.id}`,
+        id: notifId,
         type: 'offer',
         titleBn: c.title_bn,
         titleEn: c.title,
@@ -300,10 +352,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     });
 
     return list.sort((a, b) => b.timestamp - a.timestamp);
-  }, [currentUser, formatPrice, lang, tick]);
+  }, [currentUser, deletedIds, formatPrice, lang, tick]);
 
   const unreadCount = useMemo(
-    () => notifications.filter((n) => !readIds.includes(n.id)).length,
+    () =>
+      notifications.filter((n) => {
+        if (readIds.includes(n.id)) return false;
+        // System wide coupons/promotions don't trigger the red badge unless they are explicit order/broadcast updates
+        if (n.id.startsWith('notif-promo-') || n.id.startsWith('notif-camp-')) {
+          return false;
+        }
+        return true;
+      }).length,
     [notifications, readIds]
   );
 
@@ -328,6 +388,36 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     } catch {
       // ignore
     }
+  };
+
+  const handleDeleteNotification = (id: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setDeletedIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      try {
+        localStorage.setItem(DELETED_NOTIFS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    setReadIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  };
+
+  const handleClearAllNotifications = (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const allCurrentIds = notifications.map((n) => n.id);
+    setDeletedIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...allCurrentIds]));
+      try {
+        localStorage.setItem(DELETED_NOTIFS_STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore
+      }
+      return merged;
+    });
+    setReadIds((prev) => Array.from(new Set([...prev, ...allCurrentIds])));
   };
 
   return (
@@ -474,28 +564,41 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
               {/* In-App Notifications Dropdown Panel */}
               {showNotifications && (
                 <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-                  <div className="px-4 py-3 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Bell className="w-4 h-4 text-[#FF6B1A]" />
-                      <h3 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                  <div className="px-4 py-3 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Bell className="w-4 h-4 text-[#FF6B1A] shrink-0" />
+                      <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
                         {lang === 'bn' ? 'নোটিফিকেশন ও অফার' : 'Notifications & Offers'}
                       </h3>
                       {unreadCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#FF6B1A] text-[10px] font-bold">
-                          {unreadCount} নতুন
+                        <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#FF6B1A] text-[10px] font-bold shrink-0">
+                          {unreadCount} {lang === 'bn' ? 'নতুন' : 'New'}
                         </span>
                       )}
                     </div>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllAsRead}
-                        className="text-[11px] font-bold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        <span>{lang === 'bn' ? 'সব পড়া হয়েছে' : 'Mark all read'}</span>
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllAsRead}
+                          className="text-[11px] font-bold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'পড়া হয়েছে' : 'Mark read'}</span>
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllNotifications}
+                          className="text-[11px] font-bold text-slate-500 hover:text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                          title={lang === 'bn' ? 'সব নোটিফিকেশন মুছে ফেলুন' : 'Clear all notifications'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'bn' ? 'সব মুছুন' : 'Clear all'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
@@ -510,7 +613,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                               setShowNotifications(false);
                               navigate(notif.targetRoute);
                             }}
-                            className={`p-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3 ${
+                            className={`p-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3 group relative ${
                               isUnread ? 'bg-orange-50/40' : 'bg-white'
                             }`}
                           >
@@ -528,7 +631,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                               )}
                             </div>
 
-                            <div className="flex-1 min-w-0">
+                            <div className="flex-1 min-w-0 pr-2">
                               <div className="flex items-start justify-between gap-2">
                                 <h4 className="text-xs font-extrabold text-slate-900 leading-snug">
                                   {lang === 'bn' ? notif.titleBn : notif.titleEn}
@@ -544,6 +647,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                                 {notif.timeLabel}
                               </span>
                             </div>
+
+                            {/* Delete single notification button */}
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteNotification(notif.id, e)}
+                              className="p-1.5 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 transition-all shrink-0 cursor-pointer self-start"
+                              title={lang === 'bn' ? 'মুছে ফেলুন' : 'Delete'}
+                              aria-label="Delete notification"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         );
                       })
@@ -551,7 +665,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
                       <div className="p-8 text-center text-slate-500">
                         <Bell className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="text-xs font-bold text-slate-700">
-                          {lang === 'bn' ? 'কোনো নতুন নোটিফিকেশন নেই' : 'No notifications yet'}
+                          {lang === 'bn' ? 'কোনো নোটিফিকেশন নেই' : 'No notifications'}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {lang === 'bn' ? 'নতুন অফার বা অর্ডারের আপডেট এলে এখানে দেখতে পাবেন' : 'Order updates and new offers will appear here'}
                         </p>
                       </div>
                     )}

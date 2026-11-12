@@ -2834,6 +2834,72 @@ export const Store = {
 
     return order;
   },
+  updateOrderRiderTraveledKm(
+    orderIdOrCode: string,
+    traveledKm: number
+  ): Order | undefined {
+    if (!orderIdOrCode || typeof traveledKm !== 'number' || isNaN(traveledKm)) return undefined;
+    const data = getLocalData();
+    const order = (data.orders || []).find(
+      (o) => o.id === orderIdOrCode || o.order_code === orderIdOrCode
+    );
+    if (!order) return undefined;
+
+    const roundedKm = Number(Math.max(0, traveledKm).toFixed(2));
+    if (order.rider_traveled_km === roundedKm) return order;
+
+    order.rider_traveled_km = roundedKm;
+    order.updated_at = new Date().toISOString();
+
+    saveLocalData(data);
+    notifyStoreChange('ORDER_DISTANCE_UPDATED', order);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('orders')
+          .update({
+            rider_traveled_km: roundedKm,
+            updated_at: order.updated_at,
+          })
+          .or(`id.eq.${order.id},order_code.eq.${order.order_code}`)
+          .then();
+      }
+    }
+
+    return order;
+  },
+  updateRiderTotalDistance(riderId: string, addedKm: number): Rider | undefined {
+    if (!riderId || typeof addedKm !== 'number' || isNaN(addedKm) || addedKm <= 0) return undefined;
+    const data = getLocalData();
+    const rider = (data.riders || []).find((r) => r.id === riderId);
+    if (!rider) return undefined;
+
+    rider.total_distance_km = Number(((rider.total_distance_km || 0) + addedKm).toFixed(2));
+    rider.today_distance_km = Number(((rider.today_distance_km || 0) + addedKm).toFixed(2));
+    rider.updated_at = new Date().toISOString();
+
+    saveLocalData(data);
+    notifyStoreChange('RIDER_DISTANCE_UPDATED', rider);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('riders')
+          .update({
+            total_distance_km: rider.total_distance_km,
+            today_distance_km: rider.today_distance_km,
+            updated_at: rider.updated_at,
+          })
+          .eq('id', rider.id)
+          .then();
+      }
+    }
+
+    return rider;
+  },
   updateRestaurantLocation(
     restaurantId: string,
     latitude: number,
@@ -3100,7 +3166,13 @@ export const Store = {
 
   // Custom In-App Notifications Broadcast by Admin
   getCustomNotifications(): CustomNotification[] {
-    return getLocalData().custom_notifications || [];
+    const list = getLocalData().custom_notifications || [];
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return list.filter((n) => {
+      if (!n.created_at) return true;
+      const t = new Date(n.created_at).getTime();
+      return isNaN(t) || t > sevenDaysAgo;
+    });
   },
   sendCustomNotification(
     notif: Omit<CustomNotification, 'id' | 'created_at'>
@@ -3125,6 +3197,12 @@ export const Store = {
     saveLocalData(data);
     notifyStoreChange('CUSTOM_NOTIFICATION_DELETED', { id });
     return true;
+  },
+  clearAllCustomNotifications(): void {
+    const data = getLocalData();
+    data.custom_notifications = [];
+    saveLocalData(data);
+    notifyStoreChange('CUSTOM_NOTIFICATIONS_CLEARED');
   },
 
   clearAllOrders(): void {

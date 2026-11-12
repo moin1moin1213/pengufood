@@ -77,6 +77,46 @@ export function calculateHaversineDistanceKm(
 }
 
 /**
+ * Calculates raw, unrounded distance in KM between two geographic coordinates (Haversine formula).
+ * Useful for high-resolution live trip odometer tracking and breadcrumbs.
+ */
+export function calculatePreciseDistanceKm(
+  lat1?: number | null,
+  lon1?: number | null,
+  lat2?: number | null,
+  lon2?: number | null
+): number {
+  if (
+    lat1 === undefined ||
+    lat1 === null ||
+    lon1 === undefined ||
+    lon1 === null ||
+    lat2 === undefined ||
+    lat2 === null ||
+    lon2 === undefined ||
+    lon2 === null ||
+    isNaN(lat1) ||
+    isNaN(lon1) ||
+    isNaN(lat2) ||
+    isNaN(lon2)
+  ) {
+    return 0;
+  }
+
+  const R = 6371; // Earth's radius in KM
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+/**
  * Calculates dynamic delivery fee based on real GPS distance in KM.
  * Model:
  *  - Up to 1.5 KM: Base fee (30 Tk)

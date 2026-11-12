@@ -1082,6 +1082,17 @@ export const AdminOrdersPage: React.FC = () => {
                           : 'রাইডার দিন'}
                       </span>
                     </div>
+
+                    {selectedOrder.rider_traveled_km !== undefined && selectedOrder.rider_traveled_km > 0 && (
+                      <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-950 flex items-center justify-between sm:col-span-2">
+                        <span className="font-bold flex items-center gap-1.5">
+                          <span>🛵 বাইক ওডোমিটার (প্রকৃত রাইড দূরত্ব):</span>
+                        </span>
+                        <span className="font-black text-sm font-mono text-blue-700">
+                          {selectedOrder.rider_traveled_km.toFixed(2)} কিমি (KM)
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Interactive Map inside Admin Modal */}

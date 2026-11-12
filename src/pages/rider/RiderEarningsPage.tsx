@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { TrendingUp, Award, CheckCircle2, FileText, Wallet, Receipt } from 'lucide-react';
+import { TrendingUp, Award, CheckCircle2, FileText, Wallet, Receipt, Gauge } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Order, Rider } from '../../types';
 import { Store } from '../../services/store';
@@ -52,9 +52,13 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       (sum, o) => sum + ((o as any).tip_amount || 15),
       0
     );
+    const totalDistanceKm = filteredOrders.reduce(
+      (sum, o) => sum + (o.rider_traveled_km || o.distance_km || 0),
+      0
+    );
     const grossEarnings = baseEarnings + totalTips;
 
-    return { totalDeliveries, baseEarnings, totalTips, grossEarnings };
+    return { totalDeliveries, baseEarnings, totalTips, totalDistanceKm, grossEarnings };
   }, [filteredOrders, rider.per_delivery_fee]);
 
   // Weekly daily earnings chart data (last 7 days)
@@ -135,7 +139,7 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       </div>
 
       {/* Summary Metrics Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-bold">সম্পন্ন ডেলিভারি</span>
@@ -164,6 +168,19 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
         </div>
 
         <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1">
+          <div className="flex items-center justify-between text-slate-500">
+            <span className="text-xs font-bold">বাইক দূরত্ব (Bike KM)</span>
+            <Gauge className="w-4 h-4 text-indigo-600" />
+          </div>
+          <p className="text-xl sm:text-2xl font-extrabold text-indigo-600 font-mono">
+            {stats.totalDistanceKm.toFixed(1)} <span className="text-xs font-sans">কিমি</span>
+          </p>
+          <span className="text-[11px] text-slate-400">
+            মোট রান: {(rider.total_distance_km || stats.totalDistanceKm).toFixed(1)} কিমি
+          </span>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-1 col-span-2 sm:col-span-1">
           <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-bold">জমা দেওয়া COD</span>
             <Wallet className="w-4 h-4 text-blue-600" />
@@ -261,6 +278,10 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-mono font-bold text-slate-900">অর্ডার #{order.order_code}</span>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">সফল</span>
+                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold font-mono flex items-center gap-1 border border-blue-100">
+                      <Gauge className="w-2.5 h-2.5" />
+                      {(order.rider_traveled_km || order.distance_km || 0).toFixed(1)} KM
+                    </span>
                   </div>
                   <p className="text-xs text-slate-600">
                     {order.restaurant_name || 'Restaurant'} → {order.customer_name}

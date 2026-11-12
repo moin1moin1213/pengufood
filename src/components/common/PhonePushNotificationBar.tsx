@@ -230,25 +230,52 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
         }
       }
 
+      // Read guest session order IDs from sessionStorage
+      let guestOrderKeys = new Set<string>();
+      if (typeof window !== 'undefined') {
+        try {
+          const rawSession = sessionStorage.getItem('pengufood_guest_session_orders_v1');
+          if (rawSession) {
+            const parsed = JSON.parse(rawSession);
+            if (Array.isArray(parsed)) {
+              guestOrderKeys = new Set(parsed.map(String));
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const cleanCustomerPhone = (loggedCustomerPhone || '').replace(/\D/g, '');
+
       if (triggerNotifications && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         // 1. Check Order Events
         for (const order of orders) {
           const prev = prevOrdersMapRef.current.get(order.id);
           const distText = order.distance_km ? ` • দূরত্ব: ${order.distance_km.toFixed(1)} কি.মি.` : '';
+          const cleanOrderPhone = (order.customer_phone || '').replace(/\D/g, '');
+          const isCustomerOrder =
+            cleanCustomerPhone && cleanCustomerPhone.length >= 10
+              ? cleanOrderPhone === cleanCustomerPhone
+              : guestOrderKeys.has(order.id) || guestOrderKeys.has(order.order_code);
 
           if (!prev) {
             // Brand new order arrived
+            const orderAgeMs = Date.now() - new Date(order.created_at).getTime();
+
             if (role === 'admin') {
-              showBrowserNotification(`🚨 নতুন অর্ডার এসেছে! (#${order.order_code})`, {
-                body: `${order.customer_name} • মোট ৳${order.total_amount}${distText}`,
-                tag: `admin-new-order-${order.id}`,
-                url: '/admin/orders',
-              });
+              if (orderAgeMs < 180000) {
+                showBrowserNotification(`🚨 নতুন অর্ডার এসেছে! (#${order.order_code})`, {
+                  body: `${order.customer_name} • মোট ৳${order.total_amount}${distText}`,
+                  tag: `admin-new-order-${order.id}`,
+                  url: '/admin/orders',
+                });
+              }
             } else if (role === 'partner') {
               const belongsToPartner =
                 !loggedRestaurantId ||
                 order.items?.some((it) => it.restaurant_id === loggedRestaurantId);
-              if (belongsToPartner) {
+              if (belongsToPartner && orderAgeMs < 180000) {
                 showBrowserNotification(`🍽️ নতুন অর্ডার এসেছে! (#${order.order_code})`, {
                   body: `কাস্টমার: ${order.customer_name} • মোট ৳${order.total_amount}`,
                   tag: `partner-new-order-${order.id}`,
@@ -256,13 +283,13 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
                 });
               }
             } else if (role === 'rider') {
-              if (loggedRiderId && order.assigned_rider_id === loggedRiderId) {
+              if (loggedRiderId && order.assigned_rider_id === loggedRiderId && orderAgeMs < 180000) {
                 showBrowserNotification(`🛵 আপনাকে নতুন ডেলিভারি দেওয়া হয়েছে! (#${order.order_code})`, {
                   body: `${order.delivery_address} • বিল ৳${order.total_amount}${distText}`,
                   tag: `rider-assigned-${order.id}`,
                   url: '/',
                 });
-              } else if (!order.assigned_rider_id) {
+              } else if (!order.assigned_rider_id && orderAgeMs < 180000) {
                 showBrowserNotification(`📦 নতুন ডেলিভারি অর্ডার উপলব্ধ! (#${order.order_code})`, {
                   body: `${order.delivery_area || order.delivery_address} • ৳${order.total_amount}${distText}`,
                   tag: `rider-pool-${order.id}`,
@@ -270,11 +297,8 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
                 });
               }
             } else if (role === 'customer') {
-              const isCustomerOrder =
-                !loggedCustomerPhone ||
-                order.customer_phone?.includes(loggedCustomerPhone) ||
-                loggedCustomerPhone.includes(order.customer_phone || '');
-              if (isCustomerOrder) {
+              // Only alert if this order belongs to the customer AND was placed within last 3 minutes
+              if (isCustomerOrder && orderAgeMs < 180000) {
                 showBrowserNotification(`🎉 আপনার অর্ডার সফলভাবে প্লেস হয়েছে! (#${order.order_code})`, {
                   body: `মোট বিল: ৳${order.total_amount}। অর্ডার ট্র্যাক করতে ট্যাপ করুন।`,
                   tag: `customer-new-${order.id}`,
@@ -286,10 +310,6 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
             // Existing order updated
             if (prev.status !== order.status) {
               if (role === 'customer') {
-                const isCustomerOrder =
-                  !loggedCustomerPhone ||
-                  order.customer_phone?.includes(loggedCustomerPhone) ||
-                  loggedCustomerPhone.includes(order.customer_phone || '');
                 if (isCustomerOrder) {
                   const content = getOrderStatusNotificationContent(order.status, order.order_code);
                   showBrowserNotification(content.title, {
@@ -337,16 +357,21 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
         // 2. Check Custom Broadcast Notifications (from Admin Promotions/Announcements)
         for (const notif of customNotifs) {
           if (!prevCustomNotifIdsRef.current.has(notif.id)) {
-            const matchesTarget =
-              !notif.target_phone ||
-              !loggedCustomerPhone ||
-              notif.target_phone.trim() === loggedCustomerPhone;
-            if (matchesTarget) {
-              showBrowserNotification(notif.title_bn || notif.title || '🔔 PenguFood আপডেট', {
-                body: notif.message_bn || notif.message,
-                tag: `custom-notif-${notif.id}`,
-                url: notif.target_route || '/',
-              });
+            const notifAgeMs = Date.now() - new Date(notif.created_at).getTime();
+            // Only push notify if broadcast was sent in the last 15 minutes, never for days-old broadcasts!
+            if (notifAgeMs < 900000) {
+              const targetClean = (notif.target_phone || '').replace(/\D/g, '');
+              const matchesTarget =
+                !targetClean ||
+                (cleanCustomerPhone && cleanCustomerPhone.length >= 10 && cleanCustomerPhone === targetClean);
+
+              if (matchesTarget) {
+                showBrowserNotification(notif.title_bn || notif.title || '🔔 PenguFood আপডেট', {
+                  body: notif.message_bn || notif.message,
+                  tag: `custom-notif-${notif.id}`,
+                  url: notif.target_route || '/',
+                });
+              }
             }
           }
         }
