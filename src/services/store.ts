@@ -313,8 +313,10 @@ export function initSupabaseRealtime(): void {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'riders' }, async () => {
         const { data: remoteRiders } = await client.from('riders').select('*');
         if (remoteRiders && remoteRiders.length > 0) {
+          const deletedIds = getDeletedRiderIds();
+          const cleanRemote = remoteRiders.filter((r: Rider) => !deletedIds.has(r.id));
           const data = getLocalData();
-          data.riders = mergeEntitiesByTimestamp(data.riders, remoteRiders);
+          data.riders = mergeEntitiesByTimestamp(data.riders, cleanRemote);
           saveLocalData(data);
           notifyStoreChange('RIDERS_UPDATED');
         }
@@ -823,6 +825,7 @@ const DEFAULT_SEED_DATA: InitialState = {
 };
 
 const DELETED_RESTAURANTS_STORAGE_KEY = 'pengufood_deleted_restaurant_ids_v1';
+const DELETED_RIDERS_STORAGE_KEY = 'pengufood_deleted_rider_ids_v1';
 
 function getDeletedRestaurantIds(): Set<string> {
   if (typeof window === 'undefined') return new Set();
@@ -859,11 +862,47 @@ function unmarkRestaurantIdDeleted(id: string): void {
   }
 }
 
+function getDeletedRiderIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(DELETED_RIDERS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function markRiderIdDeleted(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedRiderIds();
+    set.add(id);
+    localStorage.setItem(DELETED_RIDERS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
+}
+
+function unmarkRiderIdDeleted(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedRiderIds();
+    if (set.delete(id)) {
+      localStorage.setItem(DELETED_RIDERS_STORAGE_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function getLocalData(): InitialState {
   if (typeof window === 'undefined') return DEFAULT_SEED_DATA;
   try {
     const dedicatedOrders = readDedicatedOrders();
     const deletedRestIds = getDeletedRestaurantIds();
+    const deletedRiderIds = getDeletedRiderIds();
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const initial = {
@@ -917,9 +956,9 @@ function getLocalData(): InitialState {
     }
     if (
       parsed.riders &&
-      parsed.riders.some((r) => r.id === 'rider-1' || r.id === 'rider-2')
+      parsed.riders.some((r) => r.id === 'rider-1' || r.id === 'rider-2' || deletedRiderIds.has(r.id))
     ) {
-      parsed.riders = parsed.riders.filter((r) => r.id !== 'rider-1' && r.id !== 'rider-2');
+      parsed.riders = parsed.riders.filter((r) => r.id !== 'rider-1' && r.id !== 'rider-2' && !deletedRiderIds.has(r.id));
       modified = true;
     }
     if (
@@ -1075,7 +1114,10 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
         ? mergeOrdersList(local.orders || [], remoteState.orders)
         : local.orders,
       riders: Array.isArray(remoteState.riders) && remoteState.riders.length > 0
-        ? mergeEntitiesByTimestamp(local.riders, remoteState.riders)
+        ? mergeEntitiesByTimestamp(
+            local.riders,
+            remoteState.riders.filter((r: Rider) => !getDeletedRiderIds().has(r.id))
+          )
         : local.riders,
       restaurants: Array.isArray(remoteState.restaurants) && remoteState.restaurants.length > 0
         ? mergeEntitiesByTimestamp(local.restaurants, remoteState.restaurants)
@@ -2682,6 +2724,7 @@ export const Store = {
       password: rider.password || '123456',
       updated_at: new Date().toISOString(),
     };
+    unmarkRiderIdDeleted(normalizedRider.id);
     const data = getLocalData();
     if (!Array.isArray(data.riders)) data.riders = [];
     const idx = data.riders.findIndex((r) => r.id === normalizedRider.id);
@@ -2692,6 +2735,13 @@ export const Store = {
     }
     saveLocalData(data);
     notifyStoreChange('RIDER_UPDATED', normalizedRider);
+    pushToBackendHub(data, 'RIDER_UPDATED');
+
+    fetch('/api/rider/save-admin-rider', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rider: normalizedRider }),
+    }).catch(() => {});
 
     fetch('/api/rider/update-profile', {
       method: 'POST',
@@ -3013,15 +3063,58 @@ export const Store = {
     return rider;
   },
   deleteRider(id: string): boolean {
+    if (!id) return false;
+    markRiderIdDeleted(id);
     const data = getLocalData();
     data.riders = (data.riders || []).filter((r) => r.id !== id);
+
+    // Unassign any orders assigned to this rider so active dispatch stays clean
+    let ordersUpdated = false;
+    if (Array.isArray(data.orders)) {
+      data.orders.forEach((o) => {
+        if (o.assigned_rider_id === id) {
+          o.assigned_rider_id = undefined;
+          o.assigned_rider_name = undefined;
+          o.assigned_rider_phone = undefined;
+          ordersUpdated = true;
+        }
+      });
+    }
+
     saveLocalData(data);
     notifyStoreChange('RIDER_DELETED', { id });
+    pushToBackendHub(data, 'RIDER_DELETED');
 
+    // 1. Purge from Server Hub memory and file system
+    fetch('/api/hub/delete-entity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entityType: 'riders', id }),
+    }).catch(() => {});
+
+    // 2. Purge from Supabase via backend proxy with master privileges
+    fetch('/api/rider/delete-admin-rider', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderId: id }),
+    }).catch(() => {});
+
+    // 3. Purge directly from frontend Supabase client if connected
     if (isSupabaseConnected()) {
-      const client = getSupabaseClient();
+      const client = getSupabaseClient() || supabase;
       if (client) {
-        client.from('riders').delete().eq('id', id).then();
+        if (ordersUpdated) {
+          client
+            .from('orders')
+            .update({ assigned_rider_id: null, assigned_rider_name: null, assigned_rider_phone: null })
+            .eq('assigned_rider_id', id)
+            .then(() => {
+              client.from('riders').delete().eq('id', id).then().catch(() => {});
+            })
+            .catch(() => {});
+        } else {
+          client.from('riders').delete().eq('id', id).then().catch(() => {});
+        }
       }
     }
     return true;
@@ -3702,8 +3795,10 @@ export const Store = {
       // 8. Riders
       const { data: remoteRiders, error: riderErr } = await client.from('riders').select('*');
       if (!riderErr && Array.isArray(remoteRiders) && remoteRiders.length > 0) {
+        const deletedIds = getDeletedRiderIds();
+        const validRemote = remoteRiders.filter((r: Rider) => !deletedIds.has(r.id));
         const localMap = new Map((data.riders || []).map((r) => [r.id, r]));
-        data.riders = remoteRiders.map((r: Rider) => {
+        data.riders = validRemote.map((r: Rider) => {
           const prev = localMap.get(r.id);
           return {
             ...(prev || {}),
@@ -3711,7 +3806,7 @@ export const Store = {
             password: r.password || prev?.password || '123456',
           };
         });
-        totalFetched += remoteRiders.length;
+        totalFetched += validRemote.length;
       }
 
       saveLocalData(data);

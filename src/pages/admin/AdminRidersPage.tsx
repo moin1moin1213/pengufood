@@ -148,8 +148,9 @@ export const AdminRidersPage: React.FC = () => {
 
   const confirmDeleteRider = () => {
     if (!deleteConfirmRider) return;
-    Store.deleteRider(deleteConfirmRider.id);
-    setRiders(Store.getRiders());
+    const targetId = deleteConfirmRider.id;
+    Store.deleteRider(targetId);
+    setRiders((prev) => prev.filter((r) => r.id !== targetId));
     setDeleteConfirmRider(null);
   };
 

@@ -932,6 +932,35 @@ supabaseProxyRouter.post('/rider/update-profile', async (req: Request, res: Resp
   res.json({ success: true, rider });
 });
 
+// 11b. Delete Rider Endpoint (Deletes rider from Supabase with master privileges)
+supabaseProxyRouter.post('/rider/delete-admin-rider', async (req: Request, res: Response) => {
+  const { riderId } = req.body || {};
+  if (!riderId) {
+    res.status(400).json({ success: false, message: 'Missing riderId' });
+    return;
+  }
+
+  if (serverSupabase) {
+    try {
+      // First unassign any orders to avoid foreign key restriction errors
+      await serverSupabase
+        .from('orders')
+        .update({ assigned_rider_id: null, assigned_rider_name: null, assigned_rider_phone: null })
+        .eq('assigned_rider_id', riderId);
+
+      // Now delete the rider safely from Supabase
+      const { error: delErr } = await serverSupabase.from('riders').delete().eq('id', riderId);
+      if (delErr) {
+        console.warn('Supabase rider delete notice:', delErr.message);
+      }
+    } catch (e) {
+      console.warn('Supabase delete rider exception:', e);
+    }
+  }
+
+  res.json({ success: true, riderId });
+});
+
 // 12. Rider Forgot Password SMS OTP Endpoints
 supabaseProxyRouter.post('/rider/otp/send', async (req: Request, res: Response) => {
   const { phone } = req.body || {};

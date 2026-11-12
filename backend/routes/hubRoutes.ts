@@ -305,6 +305,44 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
   });
 });
 
+// 2b. POST /api/hub/delete-entity — Explicit entity deletion from Central Hub Memory & Disk
+hubRouter.post('/delete-entity', async (req: Request, res: Response) => {
+  const { entityType, id } = req.body || {};
+  if (!entityType || !id) {
+    res.status(400).json({ success: false, message: 'Missing entityType or id' });
+    return;
+  }
+
+  if (Array.isArray(hubMemory.state[entityType])) {
+    hubMemory.state[entityType] = hubMemory.state[entityType].filter(
+      (item: any) => item && item.id !== id
+    );
+    hubMemory.version += 1;
+    hubMemory.updatedAt = new Date().toISOString();
+    hubMemory.lastActor = 'admin_delete';
+    saveHubToDisk();
+
+    if (serverSupabase) {
+      try {
+        await serverSupabase.from('admin_security_vault').upsert(
+          {
+            id: 'hub_live_state',
+            password_salt: String(hubMemory.version),
+            password_hash: JSON.stringify(hubMemory.state),
+            algorithm: 'json-hub-v1',
+            updated_at: hubMemory.updatedAt,
+          },
+          { onConflict: 'id' }
+        );
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  res.json({ success: true, entityType, id, version: hubMemory.version });
+});
+
 // 3. GET /api/hub/portals — Status overview of the 4 Separate Websites connected via Backend
 hubRouter.get('/portals', (_req: Request, res: Response) => {
   const s = hubMemory.state || {};
