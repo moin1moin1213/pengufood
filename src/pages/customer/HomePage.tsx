@@ -436,8 +436,8 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
           ) : (
             <div className="bg-white p-8 rounded-2xl border border-slate-200/80 text-center text-xs sm:text-sm text-slate-500">
               {lang === 'bn'
-                ? 'শীঘ্রই মঠবাড়িয়ার রেস্তোরাঁসমূহ যুক্ত হচ্ছে।'
-                : 'Restaurants in Mathbaria will be listed here soon.'}
+                ? `${selectedCity?.name_bn || 'আপনার এলাকা'}র রেস্তোরাঁসমূহ শীঘ্রই যুক্ত হচ্ছে।`
+                : `Restaurants in ${selectedCity?.name || 'your area'} will be listed here soon.`}
             </div>
           )}
         </section>
@@ -453,7 +453,7 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                 <p className="text-xs sm:text-sm text-slate-500">
                   {lang === 'bn'
                     ? 'সবচেয়ে বেশি অর্ডার হওয়া এবং সর্বোচ্চ রেটিংপ্রাপ্ত জনপ্রিয় খাবার'
-                    : 'Most ordered & top-rated customer favorites across Mathbaria'}
+                    : 'Most ordered & top-rated customer favorites in your city'}
                 </p>
               </div>
               <button
@@ -497,8 +497,8 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
               </div>
               <p className="text-xs text-slate-500 leading-relaxed">
                 {lang === 'bn'
-                  ? 'মঠবাড়িয়া, পিরোজপুরের সর্বপ্রথম পূর্ণাঙ্গ অনলাইন ফুড ডেলিভারি প্লাটফর্ম।'
-                  : 'Mathbaria, Pirojpur premier online food delivery service.'}
+                  ? 'আপনার শহরের সর্বপ্রথম পূর্ণাঙ্গ মাল্টি-জোন অনলাইন ফুড ডেলিভারি প্লাটফর্ম।'
+                  : 'Premier multi-zone online food delivery platform.'}
               </p>
               <div className="space-y-1.5 pt-1 text-xs">
                 <a

@@ -501,7 +501,7 @@ export const AdminRidersPage: React.FC = () => {
                               ? lang === 'bn'
                                 ? riderCityObj.name_bn
                                 : riderCityObj.name
-                              : 'মঠবাড়িয়া'}
+                              : (cities[0]?.name_bn || 'সদর জোন')}
                             {rider.vehicle_number ? ` · ${rider.vehicle_number}` : ''}
                           </div>
                         </td>

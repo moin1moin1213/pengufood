@@ -166,7 +166,7 @@ function AppContent() {
       if (rest) {
         const restNameBn = rest.name_bn || rest.name;
         const restNameEn = rest.name || rest.name_bn;
-        const restAddress = rest.address_bn || rest.address || 'মঠবাড়িয়া';
+        const restAddress = rest.address_bn || rest.address || 'সদর বাজার';
         const restFoods = allFoods.filter((f) => f.restaurant_id === rest.id);
         const topDishes = restFoods
           .slice(0, 4)
@@ -529,7 +529,7 @@ function AppContent() {
         className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-40"
       >
         <a
-          href="https://wa.me/8801813097020?text=Hello%20PenguFood%20Mathbaria"
+          href="https://wa.me/8801813097020?text=Hello%20PenguFood"
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Chat on WhatsApp 01813097020"

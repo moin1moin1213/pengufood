@@ -120,14 +120,14 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
 
   // Generator configuration states
   const [theme, setTheme] = useState<ThemePreset>('dark_luxe');
-  const [headline, setHeadline] = useState('পেঙ্গুফুড মঠবাড়িয়া');
+  const [headline, setHeadline] = useState('পেঙ্গুফুড ফুড ডেলিভারি');
   const [headlineEn, setHeadlineEn] = useState('PenguFood – Family time, Food time');
-  const [subtitle, setSubtitle] = useState('মঠবাড়িয়ার যেকোনো প্রান্তে দ্রুততম খাবার ডেলিভারি');
+  const [subtitle, setSubtitle] = useState('আপনার শহরের যেকোনো প্রান্তে দ্রুততম খাবার ডেলিভারি');
   const [badgeText, setBadgeText] = useState('Family time, Food time');
   const [hotline, setHotline] = useState('01813097020');
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>(initialRestaurantId || '');
   const [selectedFoodId, setSelectedFoodId] = useState<string>(initialFoodId || '');
-  const [areaNotice, setAreaNotice] = useState('সদর বাজার • বন্দর রোড • হাসপাতাল মোড় • মিরুখালী');
+  const [areaNotice, setAreaNotice] = useState('দ্রুততম ডেলিভারি • লাইভ ট্র্যাকিং • ক্যাশ অন ডেলিভারি');
 
   // Preview tab: 'canvas' | 'facebook' | 'whatsapp' | 'twitter'
   const [previewTab, setPreviewTab] = useState<'canvas' | 'facebook' | 'whatsapp' | 'twitter'>('canvas');
@@ -154,7 +154,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
       if (food) {
         setHeadline(food.name_bn);
         setHeadlineEn(food.name);
-        setSubtitle(`${food.price} টাকায় এখনই অর্ডার করুন মঠবাড়িয়ায়!`);
+        setSubtitle(`${food.price} টাকায় এখনই অর্ডার করুন পেঙ্গুফুডে!`);
         setBadgeText('স্পেশাল খাবার • ৳' + food.price);
       }
     }
@@ -363,7 +363,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
 
     ctx.fillStyle = '#F8FAFC';
     ctx.font = 'bold 18px "Hind Siliguri", system-ui, sans-serif';
-    ctx.fillText('মঠবাড়িয়া অনলাইন ফুড হাব', rightCardX + 68, rightCardY + 38);
+    ctx.fillText('পেঙ্গুফুড অনলাইন ফুড হাব', rightCardX + 68, rightCardY + 38);
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '13px "Hind Siliguri", system-ui, sans-serif';
@@ -466,7 +466,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '12px "Hind Siliguri", system-ui, sans-serif';
-    ctx.fillText('মঠবাড়িয়া সদর বাজার → আপনার ঠিকানা', rightCardX + 44, trackY + 80);
+    ctx.fillText('রেস্তোরাঁ কিচেন → আপনার ডেলিভারি ঠিকানা', rightCardX + 44, trackY + 80);
 
     ctx.fillStyle = '#64748B';
     ctx.font = '11px system-ui, sans-serif';
@@ -573,7 +573,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
                 Dynamic Open Graph & Social Card Generator
               </h2>
               <p className="text-xs text-slate-500">
-                মঠবাড়িয়ার জন্য ফেসবুক, হোয়াটসঅ্যাপ ও এক্স/টুইটার শেয়ারিং কার্ড জেনারেটর
+                পেঙ্গুফুডের জন্য ফেসবুক, হোয়াটসঅ্যাপ ও এক্স/টুইটার শেয়ারিং কার্ড জেনারেটর
               </p>
             </div>
           </div>
@@ -659,12 +659,12 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
                   P
                 </div>
                 <div>
-                  <h4 className="font-bold text-slate-900 text-sm">PenguFood Mathbaria</h4>
+                  <h4 className="font-bold text-slate-900 text-sm">PenguFood</h4>
                   <p className="text-[11px] text-slate-400">Just now • 🌐 Public</p>
                 </div>
               </div>
               <p className="px-3.5 py-2 text-slate-800 text-xs">
-                মঠবাড়িয়ায় ঘরে বসেই গরম গরম খাবার অর্ডার করুন! ক্যাশ অন ডেলিভারি ও দ্রুততম ডেলিভারি 🛵📞 {hotline}
+                ঘরে বসেই গরম গরম খাবার অর্ডার করুন! ক্যাশ অন ডেলিভারি ও দ্রুততম ডেলিভারি 🛵📞 {hotline}
               </p>
               <div className="border-t border-b border-slate-200">
                 {generatedDataUrl ? (
@@ -677,7 +677,7 @@ export const OpenGraphGeneratorModal: React.FC<OpenGraphGeneratorModalProps> = (
               </div>
               <div className="p-3 bg-slate-50 border-t border-slate-100">
                 <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  PENGUFOOD.MATHBARIA
+                  PENGUFOOD.COM
                 </span>
                 <h5 className="font-bold text-slate-900 text-sm truncate mt-0.5">{headline}</h5>
                 <p className="text-slate-500 text-xs line-clamp-1 mt-0.5">{subtitle}</p>

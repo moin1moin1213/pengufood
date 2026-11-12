@@ -87,7 +87,7 @@ export const SplashScreen: React.FC = () => {
         </p>
 
         <p className="text-xs text-slate-500 font-medium">
-          মঠবাড়িয়া, পিরোজপুরের এক নম্বর অনলাইন ফুড ডেলিভারি
+          আপনার শহরের নির্ভরযোগ্য অনলাইন ফুড ডেলিভারি
         </p>
       </div>
 

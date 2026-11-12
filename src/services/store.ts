@@ -691,8 +691,8 @@ const DEFAULT_SEED_DATA: InitialState = {
     contact_number: '01813097020',
     whatsapp_number: '01813097020',
     hotline_number: '01813097020',
-    service_area: 'Mathbaria Upazila, Pirojpur, Bangladesh',
-    service_area_bn: 'মঠবাড়িয়া উপজেলা, পিরোজপুর, বাংলাদেশ',
+    service_area: 'Multi-Zone Online Food Delivery, Bangladesh',
+    service_area_bn: 'আপনার শহরের নির্ভরযোগ্য অনলাইন ফুড ডেলিভারি',
     announcement: 'Fast & fresh food delivery! Hotline & WhatsApp: 01813097020',
     announcement_bn: 'দ্রুত ও গরম খাবারের নির্ভরযোগ্য ডেলিভারি • হটলাইন ও হোয়াটসঅ্যাপ: ০১৮১৩০৯৭০২০',
     is_announcement_active: true,
@@ -707,8 +707,8 @@ const DEFAULT_SEED_DATA: InitialState = {
   delivery_settings: [
     {
       id: 'tier-1',
-      tier_name: '0–2 km (Mathbaria Town / Sadar)',
-      tier_name_bn: '০–২ কিমি (মঠবাড়িয়া পৌরসভা / সদর)',
+      tier_name: '0–2 km (Town Center / Sadar)',
+      tier_name_bn: '০–২ কিমি (পৌরসভা / সদর এলাকা)',
       distance_range: '0-2 km',
       delivery_fee: 40,
       cycle_fee: 30,

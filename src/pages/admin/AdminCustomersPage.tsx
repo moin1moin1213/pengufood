@@ -49,7 +49,7 @@ export const AdminCustomersPage: React.FC = () => {
             {t('admin.customers')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Registered diner contacts, Mathbaria addresses, and total purchase history
+            Registered diner contacts, delivery addresses, and total purchase history
           </p>
         </div>
         <div className="text-xs font-mono text-slate-400">
@@ -65,7 +65,7 @@ export const AdminCustomersPage: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, phone number or Mathbaria location..."
+            placeholder="Search by name, phone number or delivery location..."
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
           />
         </div>

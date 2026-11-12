@@ -413,7 +413,7 @@ export const AdminOrdersPage: React.FC = () => {
             {t('admin.orders')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            মঠবাড়িয়া রিয়েল-টাইম অর্ডার ডিসপ্যাচার ও অটো হোয়াটসঅ্যাপ নোটিফিকেশন কন্ট্রোল
+            রিয়েল-টাইম অর্ডার ডিসপ্যাচার ও অটো হোয়াটসঅ্যাপ নোটিফিকেশন কন্ট্রোল
           </p>
         </div>
 

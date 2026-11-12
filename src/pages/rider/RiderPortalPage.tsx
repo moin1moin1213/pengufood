@@ -119,7 +119,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     if (currentRider) {
       setProfileNameBn(currentRider.name_bn || currentRider.name || '');
       setProfileNameEn(currentRider.name || '');
-      setProfileZone(currentRider.zone || 'মঠবাড়িয়া পৌরসভা');
+      setProfileZone(currentRider.zone || 'সদর জোন');
       setProfileVehicleType(currentRider.vehicle_type || 'bike');
       setProfileVehicleNumber(currentRider.vehicle_number || '');
       setProfileNid(currentRider.nid_number || '');
@@ -1181,7 +1181,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                   rest?.name_bn ||
                   rest?.name ||
                   'PenguFood Partner Restaurant';
-                const restAddress = rest?.address_bn || rest?.address || 'মঠবাড়িয়া বাজার';
+                const restAddress = rest?.address_bn || rest?.address || 'সদর বাজার';
                 const restPhone = rest?.account_phone || '';
                 const riderFee = order.rider_payment || currentRider.per_delivery_fee || 35;
 
@@ -2089,7 +2089,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       type="text"
                       value={profileZone}
                       onChange={(e) => setProfileZone(e.target.value)}
-                      placeholder="মঠবাড়িয়া পৌরসভা"
+                      placeholder="যেমন: সদর জোন / পৌরসভা"
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
                     />
                   </div>

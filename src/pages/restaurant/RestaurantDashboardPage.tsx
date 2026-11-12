@@ -2359,7 +2359,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                             bank_name: e.target.value,
                           })
                         }
-                        placeholder="যেমন: ডাচ-বাংলা ব্যাংক, মঠবাড়িয়া শাখা"
+                        placeholder="যেমন: ডাচ-বাংলা ব্যাংক, লোকাল শাখা"
                         className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
                       />
                     </div>
@@ -3361,7 +3361,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                       type="text"
                       value={payoutBranchName}
                       onChange={(e) => setPayoutBranchName(e.target.value)}
-                      placeholder="যেমন: মঠবাড়িয়া শাখা"
+                      placeholder="যেমন: লোকাল শাখা / প্রধান শাখা"
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                     />
                   </div>

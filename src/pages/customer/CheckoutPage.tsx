@@ -74,7 +74,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       : ''
   );
   const [address, setAddress] = useState(
-    isRealCustomer && currentUser.address !== 'Central Dispatch Control, Mathbaria'
+    isRealCustomer && !currentUser.address?.includes('Central Dispatch Control')
       ? currentUser.address || ''
       : ''
   );

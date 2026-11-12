@@ -98,12 +98,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     }
     return 'login';
   });
+  const allDeliveryAreas = Store.getDeliveryAreas('all');
+  const defaultAreaName = allDeliveryAreas[0]?.name_bn || 'সদর এলাকা';
+
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [address, setAddress] = useState('');
-  const [area, setArea] = useState(MATHBARIA_DELIVERY_AREAS[0].name_bn);
+  const [area, setArea] = useState(defaultAreaName);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Profile edit state when logged in
@@ -111,7 +114,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const [editPhone, setEditPhone] = useState(currentUser?.phone || '');
   const [editAddress, setEditAddress] = useState(currentUser?.address || '');
   const [editArea, setEditArea] = useState(
-    currentUser?.delivery_area || MATHBARIA_DELIVERY_AREAS[0].name_bn
+    currentUser?.delivery_area || defaultAreaName
   );
   const [editPassword, setEditPassword] = useState(currentUser?.password || '');
   const [editAvatar, setEditAvatar] = useState(currentUser?.avatar_url || '');
@@ -123,11 +126,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
       setEditName(currentUser.full_name || '');
       setEditPhone(currentUser.phone || '');
       setEditAddress(currentUser.address || '');
-      setEditArea(currentUser.delivery_area || MATHBARIA_DELIVERY_AREAS[0].name_bn);
+      setEditArea(currentUser.delivery_area || defaultAreaName);
       setEditPassword(currentUser.password || '');
       setEditAvatar(currentUser.avatar_url || '');
     }
-  }, [currentUser]);
+  }, [currentUser, defaultAreaName]);
 
   const settings = Store.getSiteSettings();
   const hotlineNumber = settings.hotline_number || '01813097020';
@@ -371,8 +374,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   {lang === 'bn'
-                    ? 'মঠবাড়িয়ার ডিফল্ট ডেলিভারি এলাকা'
-                    : 'Default Delivery Area (Mathbaria)'}
+                    ? 'ডিফল্ট ডেলিভারি এলাকা'
+                    : 'Default Delivery Area'}
                 </label>
                 <div className="relative">
                   <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
@@ -381,7 +384,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                     onChange={(e) => setEditArea(e.target.value)}
                     className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                   >
-                    {MATHBARIA_DELIVERY_AREAS.map((a) => (
+                    {allDeliveryAreas.map((a) => (
                       <option key={a.id} value={lang === 'bn' ? a.name_bn : a.name}>
                         {lang === 'bn' ? a.name_bn : a.name}
                       </option>
@@ -591,8 +594,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               </h1>
               <p className="text-xs text-slate-500">
                 {lang === 'bn'
-                  ? 'মঠবাড়িয়ার সর্বপ্রথম পূর্ণাঙ্গ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম'
-                  : "Mathbaria's first dedicated online food delivery service"}
+                  ? 'আপনার শহরের নির্ভরযোগ্য ও দ্রুততম অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম'
+                  : 'Fast & reliable multi-zone online food delivery service'}
               </p>
             </div>
           </div>
@@ -1000,7 +1003,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                       onChange={(e) => setArea(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                     >
-                      {MATHBARIA_DELIVERY_AREAS.map((a) => (
+                      {allDeliveryAreas.map((a) => (
                         <option key={a.id} value={lang === 'bn' ? a.name_bn : a.name}>
                           {lang === 'bn' ? a.name_bn : a.name}
                         </option>

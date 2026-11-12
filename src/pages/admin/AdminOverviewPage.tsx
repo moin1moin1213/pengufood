@@ -164,7 +164,7 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
             {lang === 'bn' ? 'পেঙ্গুফুড নিয়ন্ত্রণকেন্দ্র (Admin Dashboard)' : t('admin.overview')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            মঠবাড়িয়া ফুড ডেলিভারি ম্যানেজমেন্ট সিস্টেম — অর্ডার, কমিশন, রাইডার ও রেস্তোরাঁ নিয়ন্ত্রণ
+            মাল্টি-জোন ফুড ডেলিভারি ম্যানেজমেন্ট সিস্টেম — অর্ডার, কমিশন, রাইডার ও রেস্তোরাঁ নিয়ন্ত্রণ
           </p>
         </div>
 

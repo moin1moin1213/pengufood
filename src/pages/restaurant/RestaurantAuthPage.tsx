@@ -1567,7 +1567,7 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                     if (!addressBn) setAddressBn(e.target.value);
                     if (fieldErrors.address) setFieldErrors({ ...fieldErrors, address: '' });
                   }}
-                  placeholder="যেমন: বন্দর রোড, মঠবাড়িয়া সদর বাজার"
+                  placeholder="যেমন: কলেজ রোড, সদর বাজার এলাকা"
                   className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-hidden focus:ring-2 ${
                     fieldErrors.address
                       ? 'border-rose-300 focus:ring-rose-500 bg-rose-50/30'

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FoodCard } from '../../components/customer/FoodCard';
+import { useCart } from '../../context/CartContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -47,6 +48,7 @@ export const MenuPage: React.FC<MenuPageProps> = ({
   onFilterRestaurant,
 }) => {
   const { lang, t, formatPrice } = useLanguage();
+  const { selectedCity } = useCart();
   const { isFavorite, favoriteCount } = useFavorites();
   const [search, setSearch] = useState(initialSearch || '');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
@@ -618,21 +620,27 @@ export const MenuPage: React.FC<MenuPageProps> = ({
                 </div>
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#FF6B1A] bg-orange-50 px-2.5 py-1 rounded-full border border-orange-200">
-                    {lang === 'bn' ? 'মঠবাড়িয়া পেঙ্গুফুড' : 'Mathbaria PenguFood'}
+                    {lang === 'bn'
+                      ? selectedCity
+                        ? `${selectedCity.name_bn} পেঙ্গুফুড`
+                        : 'পেঙ্গুফুড'
+                      : selectedCity
+                      ? `${selectedCity.name} PenguFood`
+                      : 'PenguFood'}
                   </span>
                   <h3 className="text-lg sm:text-xl font-extrabold text-slate-800 mt-2">
                     {lang === 'bn' ? 'নতুন মেন্যু আপডেট হচ্ছে' : 'Menu Updating Soon'}
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-500 mt-1 leading-relaxed">
                     {lang === 'bn'
-                      ? 'মঠবাড়িয়ার সেরা রেস্তোরাঁগুলোর সুস্বাদু খাবার খুব শীঘ্রই যুক্ত হচ্ছে। সরাসরি অর্ডার করতে আমাদের হোয়াটসঅ্যাপ বা হটলাইনে কল করুন।'
-                      : 'Delicious dishes from Mathbaria restaurants will be listed shortly. Call our hotline or message on WhatsApp to order directly.'}
+                      ? `${selectedCity?.name_bn || 'আপনার এলাকা'}র সেরা রেস্তোরাঁগুলোর সুস্বাদু খাবার খুব শীঘ্রই যুক্ত হচ্ছে। সরাসরি অর্ডার করতে আমাদের হোয়াটসঅ্যাপ বা হটলাইনে কল করুন।`
+                      : `Delicious dishes from ${selectedCity?.name || 'your area'} restaurants will be listed shortly. Call our hotline or message on WhatsApp to order directly.`}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                   <a
-                    href={`https://wa.me/88${whatsappNumber}?text=Hi%20PenguFood%20Mathbaria,%20I%20want%20to%20order%20food`}
+                    href={`https://wa.me/88${whatsappNumber}?text=Hi%20PenguFood,%20I%20want%20to%20order%20food`}
                     target="_blank"
                     rel="noreferrer"
                     className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
