@@ -187,18 +187,25 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     });
 
     const firstVisitTime = getOrInitFirstVisitTime();
-    // Allow seeing broadcasts from the last 24 hours, but NEVER ancient ones sent days before first visit
-    const minBroadcastTime = Math.max(firstVisitTime - 24 * 60 * 60 * 1000, Date.now() - 48 * 60 * 60 * 1000);
+    const rawUserCreated = currentUser?.created_at
+      ? new Date(currentUser.created_at).getTime()
+      : 0;
+    const userCreatedTime = !isNaN(rawUserCreated) && rawUserCreated > 0 ? rawUserCreated : 0;
+    const baselineTime = Math.max(firstVisitTime, userCreatedTime);
 
     customNotifs.forEach((cn) => {
       if (deletedIds.includes(cn.id)) return;
 
       const targetClean = (cn.target_phone || '').replace(/[^0-9]/g, '');
-      const isTargetedToMe = Boolean(targetClean && myPhones.has(targetClean));
       const createdTime = new Date(cn.created_at).getTime();
+      if (isNaN(createdTime)) return;
 
-      // Show if targeted specifically to this customer, or if general broadcast sent recently
-      const isRelevantBroadcast = !targetClean && (isNaN(createdTime) || createdTime >= minBroadcastTime);
+      const isTargetedToMe =
+        Boolean(targetClean && myPhones.has(targetClean)) &&
+        (!userCreatedTime || createdTime >= userCreatedTime - 60 * 1000);
+
+      // Brand-new users should NEVER see general broadcasts sent before their first visit or registration
+      const isRelevantBroadcast = !targetClean && createdTime >= baselineTime;
 
       if (isTargetedToMe || isRelevantBroadcast) {
         const timeStr = new Date(createdTime).toLocaleTimeString([], {
@@ -231,7 +238,16 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     });
 
     myOrders.slice(0, 12).forEach((order) => {
-      const updatedTime = new Date(order.updated_at || order.created_at).getTime();
+      const createdOrUpdatedTime = new Date(order.updated_at || order.created_at).getTime();
+      if (
+        userCreatedTime > 0 &&
+        currentUser?.role === 'customer' &&
+        !isNaN(createdOrUpdatedTime) &&
+        createdOrUpdatedTime < userCreatedTime - 60 * 1000
+      ) {
+        return;
+      }
+      const updatedTime = createdOrUpdatedTime;
       const timeStr = new Date(updatedTime).toLocaleTimeString([], {
         hour: '2-digit',
         minute: '2-digit',
@@ -313,9 +329,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
       }
     });
 
-    // Active Promo Codes & Offers
+    // Active Promo Codes & Offers (only notify if created after the user's baseline visit/join time)
     const promos = Store.getPromotions().filter((p) => p.is_active);
     promos.forEach((p) => {
+      const promoTime = new Date(p.created_at || 0).getTime();
+      if (isNaN(promoTime) || promoTime < baselineTime) return;
       const notifId = `notif-promo-${p.id}`;
       if (deletedIds.includes(notifId)) return;
       list.push({
@@ -326,15 +344,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         descBn: `চেকআউটে "${p.code}" কুপন কোড ব্যবহার করে ছাড় উপভোগ করুন (ন্যূনতম অর্ডার ৳${p.min_order})।`,
         descEn: `Use promo code "${p.code}" on orders over ৳${p.min_order} to get instant discount!`,
         timeLabel: lang === 'bn' ? 'অফার চলছে' : 'Active Offer',
-        timestamp: new Date(p.created_at || Date.now()).getTime(),
+        timestamp: promoTime,
         targetRoute: '/menu',
         badgeColor: 'bg-rose-100 text-rose-700',
       });
     });
 
-    // Active Campaigns
+    // Active Campaigns (only notify if created after the user's baseline visit/join time)
     const campaigns = Store.getCampaigns().filter((c) => c.is_active);
     campaigns.forEach((c) => {
+      const campTime = new Date(c.created_at || 0).getTime();
+      if (isNaN(campTime) || campTime < baselineTime) return;
       const notifId = `notif-camp-${c.id}`;
       if (deletedIds.includes(notifId)) return;
       list.push({
@@ -345,7 +365,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
         descBn: c.subtitle_bn,
         descEn: c.subtitle,
         timeLabel: lang === 'bn' ? 'ক্যাম্পেইন' : 'Campaign',
-        timestamp: new Date(c.created_at || Date.now()).getTime() - 1000,
+        timestamp: campTime - 1000,
         targetRoute: '/menu',
         badgeColor: 'bg-orange-100 text-[#FF6B1A]',
       });

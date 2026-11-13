@@ -190,16 +190,20 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   const statusKey = `status_desc.${order.status}`;
   const statusDescription = t(statusKey);
 
-  // Rider details (either assigned rider or default active Mathbaria rider for visual preview)
+  // Rider details (only shown once a rider accepts or admin assigns one)
   const assignedRider = order.assigned_rider_id
     ? Store.getRiderById(order.assigned_rider_id)
     : undefined;
-  const riderName =
-    order.assigned_rider_name ||
-    (assignedRider ? (lang === 'bn' ? assignedRider.name_bn : assignedRider.name) : '') ||
-    (lang === 'bn' ? 'রাইডার ইমরান' : 'Rider Imran');
+  const hasAssignedRider = Boolean(order.assigned_rider_id || order.assigned_rider_name);
+  const riderName = hasAssignedRider
+    ? order.assigned_rider_name ||
+      (assignedRider ? (lang === 'bn' ? assignedRider.name_bn : assignedRider.name) : '') ||
+      (lang === 'bn' ? 'নির্ধারিত রাইডার' : 'Assigned Rider')
+    : lang === 'bn'
+    ? 'রাইডার খোঁজা হচ্ছে...'
+    : 'Finding a Rider...';
   const riderPhone =
-    order.assigned_rider_phone || assignedRider?.phone || '01813097020';
+    order.assigned_rider_phone || assignedRider?.phone || '';
   const riderRating = assignedRider?.rating || 4.9;
 
   // Rider progress along route map (0% -> 100%)
@@ -460,43 +464,47 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                     <div>
                       <div className="flex items-center gap-1.5">
                         <h4 className="text-sm font-extrabold text-slate-900">{riderName}</h4>
-                        <span className="inline-flex items-center gap-0.5 text-xs font-bold text-amber-600">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                          {riderRating}
-                        </span>
+                        {hasAssignedRider && (
+                          <span className="inline-flex items-center gap-0.5 text-xs font-bold text-amber-600">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            {riderRating}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        {order.assigned_rider_name
+                        {hasAssignedRider
                           ? lang === 'bn'
                             ? 'আপনার নির্ধারিত ডেলিভারি রাইডার'
                             : 'Your Assigned Delivery Rider'
                           : lang === 'bn'
-                          ? 'পেঙ্গুফুড এক্সপ্রেস রাইডার টিম'
-                          : 'PenguFood Express Rider Team'}
+                          ? 'নিকটস্থ রাইডার অর্ডারটি গ্রহণ করলে তথ্য দেখাবে'
+                          : 'Waiting for a nearby rider to accept'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <a
-                      href={`tel:${riderPhone}`}
-                      className="w-9 h-9 rounded-full bg-white border border-slate-200 hover:border-[#FF6B1A] text-slate-800 hover:text-[#FF6B1A] flex items-center justify-center shadow-2xs transition-colors"
-                      title="Call Rider"
-                    >
-                      <Phone className="w-4 h-4" />
-                    </a>
-                    <a
-                      href={`https://wa.me/88${riderPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
-                        `হ্যালো, আমার অর্ডার #${order.order_code} সম্পর্কে জানতে চাচ্ছি`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-9 h-9 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-2xs transition-colors"
-                      title="WhatsApp Rider"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                    </a>
-                  </div>
+                  {hasAssignedRider && riderPhone && (
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={`tel:${riderPhone}`}
+                        className="w-9 h-9 rounded-full bg-white border border-slate-200 hover:border-[#FF6B1A] text-slate-800 hover:text-[#FF6B1A] flex items-center justify-center shadow-2xs transition-colors"
+                        title="Call Rider"
+                      >
+                        <Phone className="w-4 h-4" />
+                      </a>
+                      <a
+                        href={`https://wa.me/88${riderPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                          `হ্যালো, আমার অর্ডার #${order.order_code} সম্পর্কে জানতে চাচ্ছি`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-9 h-9 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-2xs transition-colors"
+                        title="WhatsApp Rider"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

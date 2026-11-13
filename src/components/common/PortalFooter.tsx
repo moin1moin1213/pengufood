@@ -18,7 +18,7 @@ export const PortalFooter: React.FC<PortalFooterProps> = ({ portal }) => {
   const isRider = portal === 'rider';
 
   return (
-    <footer className="bg-white border-t border-slate-200/80 pt-8 pb-6 mt-auto text-slate-600">
+    <footer className="bg-white border-t border-slate-200/80 pt-8 pb-24 md:pb-6 mt-auto text-slate-600">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Brand Summary */}

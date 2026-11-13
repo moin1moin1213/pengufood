@@ -293,7 +293,7 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
                   tag: `rider-assigned-${order.id}`,
                   url: '/',
                 });
-              } else if (!order.assigned_rider_id && orderAgeMs < 180000) {
+              } else if (loggedRiderId && !order.assigned_rider_id && orderAgeMs < 180000) {
                 showBrowserNotification(`📦 নতুন ডেলিভারি অর্ডার উপলব্ধ! (#${order.order_code})`, {
                   body: `${order.delivery_area || order.delivery_address} • ৳${order.total_amount}${distText}`,
                   tag: `rider-pool-${order.id}`,
@@ -359,11 +359,33 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
         }
 
         // 2. Check Custom Broadcast Notifications (from Admin Promotions/Announcements)
+        let firstVisitBaseline = 0;
+        if (typeof window !== 'undefined') {
+          try {
+            const rawFirstVisit = localStorage.getItem('pengufood_first_visit_time_v1');
+            if (rawFirstVisit) {
+              const parsed = parseInt(rawFirstVisit, 10);
+              if (!isNaN(parsed) && parsed > 0) firstVisitBaseline = parsed;
+            } else {
+              firstVisitBaseline = Date.now();
+              localStorage.setItem('pengufood_first_visit_time_v1', String(firstVisitBaseline));
+            }
+          } catch {
+            // ignore
+          }
+        }
+
         for (const notif of customNotifs) {
           if (!prevCustomNotifIdsRef.current.has(notif.id)) {
-            const notifAgeMs = Date.now() - new Date(notif.created_at).getTime();
-            // Only push notify if broadcast was sent in the last 15 minutes, never for days-old broadcasts!
-            if (notifAgeMs < 900000) {
+            const notifTime = new Date(notif.created_at).getTime();
+            const notifAgeMs = Date.now() - notifTime;
+            // Only push notify if broadcast was created after user's first visit AND within last 5 minutes
+            if (
+              !isNaN(notifTime) &&
+              notifTime >= firstVisitBaseline &&
+              notifAgeMs >= 0 &&
+              notifAgeMs < 300000
+            ) {
               const targetClean = (notif.target_phone || '').replace(/\D/g, '');
               const matchesTarget =
                 !targetClean ||
@@ -401,8 +423,22 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
     // Initial baseline snapshot (do not fire historical notifications on page load)
     syncSnapshots(false);
     initializedRef.current = true;
+    let firstHubHydrated = false;
 
-    const unsub = subscribeToStore(() => {
+    const unsub = subscribeToStore((event) => {
+      if (
+        event?.type === 'BACKEND_HUB_SYNCED' &&
+        !firstHubHydrated &&
+        prevOrdersMapRef.current.size === 0 &&
+        prevCustomNotifIdsRef.current.size === 0
+      ) {
+        firstHubHydrated = true;
+        syncSnapshots(false);
+        return;
+      }
+      if (event?.type === 'BACKEND_HUB_SYNCED') {
+        firstHubHydrated = true;
+      }
       syncSnapshots(initializedRef.current);
     });
 

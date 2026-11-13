@@ -117,14 +117,14 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
         ? existing!.payment_status || ro.payment_status || 'pending'
         : ro.payment_status || existing?.payment_status || 'pending',
       assigned_rider_id: preferLocal
-        ? existing!.assigned_rider_id || ro.assigned_rider_id
-        : ro.assigned_rider_id || existing?.assigned_rider_id,
+        ? existing!.assigned_rider_id
+        : ro.assigned_rider_id,
       assigned_rider_name: preferLocal
-        ? existing!.assigned_rider_name || ro.assigned_rider_name
-        : ro.assigned_rider_name || existing?.assigned_rider_name,
+        ? existing!.assigned_rider_name
+        : ro.assigned_rider_name,
       assigned_rider_phone: preferLocal
-        ? existing!.assigned_rider_phone || ro.assigned_rider_phone
-        : ro.assigned_rider_phone || existing?.assigned_rider_phone,
+        ? existing!.assigned_rider_phone
+        : ro.assigned_rider_phone,
       customer_lat: preferLocal
         ? existing!.customer_lat ?? ro.customer_lat
         : ro.customer_lat ?? existing?.customer_lat,
@@ -1177,10 +1177,18 @@ function detectCurrentPortalActor(): string {
   return 'customer_website';
 }
 
-function pushToBackendHub(data: InitialState, eventType = 'STATE_SYNC'): void {
+function pushToBackendHub(
+  data: InitialState,
+  eventType = 'STATE_SYNC',
+  immediate = false
+): void {
   if (typeof window === 'undefined' || isApplyingBackendPull) return;
-  if (hubPushTimer) clearTimeout(hubPushTimer);
-  hubPushTimer = setTimeout(() => {
+  if (hubPushTimer) {
+    clearTimeout(hubPushTimer);
+    hubPushTimer = null;
+  }
+
+  const executePush = () => {
     fetch('/api/hub/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1197,7 +1205,13 @@ function pushToBackendHub(data: InitialState, eventType = 'STATE_SYNC'): void {
         }
       })
       .catch(() => {});
-  }, 120);
+  };
+
+  if (immediate) {
+    executePush();
+  } else {
+    hubPushTimer = setTimeout(executePush, 120);
+  }
 }
 
 async function pullFromBackendHub(initialPull = false): Promise<void> {
@@ -2710,6 +2724,7 @@ export const Store = {
     data.orders.unshift(newOrder);
     data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
     saveLocalData(data);
+    pushToBackendHub(data, 'ORDER_CREATED', true);
 
     // Record in sessionStorage so guest users can see this order until they close the app
     if (typeof window !== 'undefined') {
@@ -2828,7 +2843,26 @@ export const Store = {
     }
     order.updated_at = new Date().toISOString();
     saveLocalData(data);
+    pushToBackendHub(data, 'ORDER_RIDER_ASSIGNED', true);
     notifyStoreChange('ORDER_RIDER_ASSIGNED', order);
+
+    fetch('/api/hub/assign-rider', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId,
+        riderId: riderId || '',
+        rider: rider || null,
+        mode: 'admin_assign',
+      }),
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.version && res.version > lastKnownHubVersion) {
+          lastKnownHubVersion = res.version;
+        }
+      })
+      .catch(() => {});
 
     if (isSupabaseConnected()) {
       try {
@@ -2853,6 +2887,101 @@ export const Store = {
     }
 
     return order;
+  },
+  async acceptOrderByRider(
+    orderId: string,
+    rider: Rider
+  ): Promise<{ success: boolean; order?: Order; message?: string }> {
+    try {
+      const res = await fetch('/api/hub/assign-rider', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          riderId: rider.id,
+          rider,
+          mode: 'rider_accept',
+        }),
+      });
+
+      const payload = await res.json().catch(() => ({}));
+
+      if (res.status === 409) {
+        await pullFromBackendHub(false);
+        return {
+          success: false,
+          message:
+            payload?.message ||
+            'দুঃখিত! এই অর্ডারটি ইতিমধ্যে অন্য রাইডার বা অ্যাডমিন অ্যাসাইন করে দিয়েছে।',
+        };
+      }
+
+      if (res.ok && payload?.success && payload?.order) {
+        if (payload.version && payload.version > lastKnownHubVersion) {
+          lastKnownHubVersion = payload.version;
+        }
+        const acceptedOrder = payload.order as Order;
+        const data = getLocalData();
+        const idx = data.orders.findIndex(
+          (o) => o.id === acceptedOrder.id || o.order_code === acceptedOrder.order_code
+        );
+        if (idx >= 0) {
+          data.orders[idx] = { ...data.orders[idx], ...acceptedOrder };
+        } else {
+          data.orders.unshift(acceptedOrder);
+        }
+        isApplyingBackendPull = true;
+        saveLocalData(data);
+        isApplyingBackendPull = false;
+        notifyStoreChange('ORDER_RIDER_ASSIGNED', acceptedOrder);
+
+        if (isSupabaseConnected()) {
+          try {
+            const client = getSupabaseClient();
+            if (client) {
+              client
+                .from('orders')
+                .update({
+                  assigned_rider_id: acceptedOrder.assigned_rider_id || null,
+                  assigned_rider_name: acceptedOrder.assigned_rider_name || null,
+                  assigned_rider_phone: acceptedOrder.assigned_rider_phone || null,
+                  rider_payment: acceptedOrder.rider_payment || null,
+                  status: acceptedOrder.status,
+                  updated_at: acceptedOrder.updated_at,
+                })
+                .or(`id.eq.${acceptedOrder.id},order_code.eq.${acceptedOrder.order_code}`)
+                .then();
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        return { success: true, order: acceptedOrder };
+      }
+    } catch {
+      // Fallback to local assignment if server is temporarily unreachable
+    }
+
+    const existingLocal = getLocalData().orders.find(
+      (o) => o.id === orderId || o.order_code === orderId
+    );
+    if (
+      existingLocal &&
+      existingLocal.assigned_rider_id &&
+      existingLocal.assigned_rider_id !== rider.id
+    ) {
+      return {
+        success: false,
+        message: 'দুঃখিত! অর্ডারটি ইতিমধ্যে অন্য রাইডার গ্রহণ করেছেন।',
+      };
+    }
+
+    const assigned = this.assignRiderToOrder(orderId, rider.id);
+    if (!assigned) {
+      return { success: false, message: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
+    }
+    return { success: true, order: assigned };
   },
   updateOrderPaymentStatus(orderId: string, paymentStatus: PaymentStatus): Order | undefined {
     const data = getLocalData();

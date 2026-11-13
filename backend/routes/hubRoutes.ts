@@ -343,6 +343,131 @@ hubRouter.post('/delete-entity', async (req: Request, res: Response) => {
   res.json({ success: true, entityType, id, version: hubMemory.version });
 });
 
+// 2c. POST /api/hub/assign-rider — Atomic Rider Acceptance & Admin Rider Assignment
+hubRouter.post('/assign-rider', async (req: Request, res: Response) => {
+  const { orderId, riderId, rider: incomingRider, mode = 'rider_accept' } = req.body || {};
+
+  if (!orderId) {
+    res.status(400).json({ success: false, message: 'Missing orderId' });
+    return;
+  }
+
+  // Pull latest remote state if Supabase vault is newer
+  if (serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+
+      if (vaultRow && vaultRow.password_hash) {
+        const remoteVersion = Number(vaultRow.password_salt) || 1;
+        if (remoteVersion > hubMemory.version || Object.keys(hubMemory.state).length === 0) {
+          const parsedState = JSON.parse(vaultRow.password_hash);
+          if (parsedState && typeof parsedState === 'object') {
+            hubMemory.version = remoteVersion;
+            hubMemory.state = parsedState;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!Array.isArray(hubMemory.state.orders)) {
+    res.status(404).json({ success: false, message: 'অর্ডার পাওয়া যায়নি।' });
+    return;
+  }
+
+  const orderIndex = hubMemory.state.orders.findIndex(
+    (o: any) => o && (o.id === orderId || o.order_code === orderId)
+  );
+
+  if (orderIndex < 0) {
+    res.status(404).json({ success: false, message: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' });
+    return;
+  }
+
+  const targetOrder = { ...hubMemory.state.orders[orderIndex] };
+
+  if (mode === 'rider_accept') {
+    if (!riderId) {
+      res.status(400).json({ success: false, message: 'Missing riderId' });
+      return;
+    }
+
+    if (targetOrder.status === 'cancelled' || targetOrder.status === 'delivered') {
+      res.status(409).json({
+        success: false,
+        alreadyAssigned: true,
+        message: 'এই অর্ডারটি ইতিমধ্যে সম্পন্ন বা বাতিল হয়ে গেছে।',
+      });
+      return;
+    }
+
+    if (targetOrder.assigned_rider_id && targetOrder.assigned_rider_id !== riderId) {
+      res.status(409).json({
+        success: false,
+        alreadyAssigned: true,
+        assignedRiderName: targetOrder.assigned_rider_name || '',
+        message: `দুঃখিত! অর্ডারটি ইতিমধ্যে ${targetOrder.assigned_rider_name || 'অন্য রাইডার'} গ্রহণ করেছেন।`,
+      });
+      return;
+    }
+  }
+
+  const ridersList = Array.isArray(hubMemory.state.riders) ? hubMemory.state.riders : [];
+  const matchedRider =
+    ridersList.find((r: any) => r && r.id === riderId) ||
+    (incomingRider && incomingRider.id === riderId ? incomingRider : null);
+
+  if (!riderId || !matchedRider) {
+    targetOrder.assigned_rider_id = undefined;
+    targetOrder.assigned_rider_name = undefined;
+    targetOrder.assigned_rider_phone = undefined;
+  } else {
+    targetOrder.assigned_rider_id = matchedRider.id;
+    targetOrder.assigned_rider_name = matchedRider.name_bn || matchedRider.name;
+    targetOrder.assigned_rider_phone = matchedRider.phone;
+    targetOrder.rider_payment = targetOrder.rider_payment || matchedRider.per_delivery_fee || 35;
+    if (targetOrder.status === 'pending') {
+      targetOrder.status = 'confirmed';
+    }
+  }
+
+  targetOrder.updated_at = new Date().toISOString();
+  hubMemory.state.orders[orderIndex] = targetOrder;
+  hubMemory.version += 1;
+  hubMemory.updatedAt = targetOrder.updated_at;
+  hubMemory.lastActor = mode === 'admin_assign' ? 'admin_assign_rider' : 'rider_accept_order';
+  saveHubToDisk();
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'hub_live_state',
+          password_salt: String(hubMemory.version),
+          password_hash: JSON.stringify(hubMemory.state),
+          algorithm: 'json-hub-v1',
+          updated_at: hubMemory.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    order: targetOrder,
+    version: hubMemory.version,
+  });
+});
+
 // 3. GET /api/hub/portals — Status overview of the 4 Separate Websites connected via Backend
 hubRouter.get('/portals', (_req: Request, res: Response) => {
   const s = hubMemory.state || {};

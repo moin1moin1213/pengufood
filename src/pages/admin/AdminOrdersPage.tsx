@@ -80,6 +80,12 @@ export const AdminOrdersPage: React.FC = () => {
     () => Store.getSiteSettings().auto_whatsapp_admin_status ?? true
   );
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const handleCopyOrderCoords = (orderId: string, coordsText: string) => {
     if (!coordsText) return;
@@ -305,11 +311,37 @@ export const AdminOrdersPage: React.FC = () => {
         order.customer_name.toLowerCase().includes(q) ||
         order.delivery_area.toLowerCase().includes(q);
 
-      const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
+      const matchesStatus =
+        statusFilter === 'all'
+          ? true
+          : statusFilter === 'unassigned'
+          ? !order.assigned_rider_id &&
+            order.status !== 'delivered' &&
+            order.status !== 'cancelled'
+          : order.status === statusFilter;
 
       return matchesSearch && matchesStatus;
     });
   }, [orders, search, statusFilter]);
+
+  const sortedRiders = useMemo(() => {
+    const orderRank = (st: string) => (st === 'online' ? 0 : st === 'busy' ? 1 : 2);
+    return [...Store.getRiders()].sort((a, b) => orderRank(a.status) - orderRank(b.status));
+  }, [orders]);
+
+  const unassignedOrders = useMemo(() => {
+    return orders
+      .filter(
+        (o) =>
+          !o.assigned_rider_id &&
+          o.status !== 'delivered' &&
+          o.status !== 'cancelled'
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+  }, [orders]);
 
   const handleUpdateStatus = (orderId: string, status: OrderStatus) => {
     const updated = Store.updateOrderStatus(orderId, status);
@@ -598,6 +630,19 @@ export const AdminOrdersPage: React.FC = () => {
           >
             All Orders ({orders.length})
           </button>
+          <button
+            onClick={() => setStatusFilter('unassigned')}
+            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+              statusFilter === 'unassigned'
+                ? 'bg-rose-600 text-white shadow-2xs'
+                : unassignedOrders.length > 0
+                ? 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <span>রাইডার বাকি</span>
+            <span className="font-mono text-[10px] opacity-90">({unassignedOrders.length})</span>
+          </button>
           {statusOptions.map((status) => {
             const count = orders.filter((o) => o.status === status).length;
             const isSelected = statusFilter === status;
@@ -618,6 +663,97 @@ export const AdminOrdersPage: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* Unassigned Orders / Admin Fallback Rider Dispatch Panel */}
+      {unassignedOrders.length > 0 && (
+        <div className="bg-amber-50/90 border border-amber-300 rounded-2xl p-4 space-y-3 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#FF6B1A]" />
+                <span>
+                  রাইডার অপেক্ষমান অর্ডার ({unassignedOrders.length}টি) — রাইডার Accept না করলে অ্যাডমিন সিলেক্ট করুন
+                </span>
+              </h2>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                অর্ডার হওয়ার সাথে সাথে সব রাইডারের পোর্টালে গেছে; কেউ Accept না করলে নিচে থেকে রাইডার সিলেক্ট করে দিন।
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {unassignedOrders.map((ord) => {
+              const waitSec = Math.max(
+                0,
+                Math.floor((nowMs - new Date(ord.created_at).getTime()) / 1000)
+              );
+              const needsAdminPick = waitSec >= 60;
+              const waitLabel =
+                waitSec < 60
+                  ? `${waitSec} সে. অপেক্ষমান`
+                  : `${Math.floor(waitSec / 60)} মি. ধরে কেউ Accept করেনি`;
+
+              return (
+                <div
+                  key={`unassigned-${ord.id}`}
+                  className={`bg-white p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${
+                    needsAdminPick
+                      ? 'border-rose-300 ring-1 ring-rose-200'
+                      : 'border-amber-200'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-extrabold text-xs text-[#FF6B1A]">
+                        #{ord.order_code}
+                      </span>
+                      <span
+                        className={`text-[10px] font-extrabold ${
+                          needsAdminPick ? 'text-rose-600' : 'text-amber-700'
+                        }`}
+                      >
+                        {waitLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 truncate">
+                      {ord.customer_name} • {formatPrice(ord.total_amount)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">{ord.delivery_area}</p>
+                  </div>
+
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        Store.assignRiderToOrder(ord.id, e.target.value);
+                        setOrders(Store.getOrders());
+                      }
+                    }}
+                    className="w-full text-xs font-bold rounded-lg px-2.5 py-2 border border-slate-300 bg-slate-50 text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
+                  >
+                    <option value="">
+                      {needsAdminPick
+                        ? 'কেউ Accept করেনি — রাইডার দিন'
+                        : '+ অ্যাডমিন রাইডার সিলেক্ট করুন'}
+                    </option>
+                    {sortedRiders.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name_bn} (
+                        {r.status === 'online'
+                          ? 'অনলাইন'
+                          : r.status === 'busy'
+                          ? 'ব্যস্ত'
+                          : 'অফলাইন'}{' '}
+                        · {r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Orders Table */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
@@ -755,33 +891,59 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-1.5">
-                          <select
-                            value={order.assigned_rider_id || ''}
-                            onChange={(e) => Store.assignRiderToOrder(order.id, e.target.value)}
-                            className="text-xs font-semibold rounded-lg px-2 py-1 border border-slate-200 bg-white text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
-                          >
-                            <option value="">-- রাইডার দিন --</option>
-                            {ridersList.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.name_bn} ({r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
-                              </option>
-                            ))}
-                          </select>
-                          {order.assigned_rider_phone && (
-                            <a
-                              href={getWhatsAppBusinessUrl(
-                                order.assigned_rider_phone,
-                                buildRiderOrderAssignmentMessage(order, order.assigned_rider_name)
-                              )}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="p-1 rounded-md bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 transition-colors shrink-0"
-                              title="রাইডারকে WhatsApp Business-এ অর্ডারের সকল বিবরণ পাঠান"
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={order.assigned_rider_id || ''}
+                              onChange={(e) => {
+                                Store.assignRiderToOrder(order.id, e.target.value);
+                                setOrders(Store.getOrders());
+                              }}
+                              className={`text-xs font-semibold rounded-lg px-2 py-1 border bg-white text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden ${
+                                !order.assigned_rider_id &&
+                                order.status !== 'delivered' &&
+                                order.status !== 'cancelled'
+                                  ? 'border-amber-400 bg-amber-50/70'
+                                  : 'border-slate-200'
+                              }`}
                             >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                            </a>
-                          )}
+                              <option value="">-- রাইডার দিন --</option>
+                              {sortedRiders.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.name_bn} (
+                                  {r.status === 'online'
+                                    ? 'অনলাইন'
+                                    : r.status === 'busy'
+                                    ? 'ব্যস্ত'
+                                    : 'অফলাইন'}{' '}
+                                  · {r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
+                                </option>
+                              ))}
+                            </select>
+                            {order.assigned_rider_phone && (
+                              <a
+                                href={getWhatsAppBusinessUrl(
+                                  order.assigned_rider_phone,
+                                  buildRiderOrderAssignmentMessage(order, order.assigned_rider_name)
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-1 rounded-md bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 transition-colors shrink-0"
+                                title="রাইডারকে WhatsApp Business-এ অর্ডারের সকল বিবরণ পাঠান"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+                          {!order.assigned_rider_id &&
+                            order.status !== 'delivered' &&
+                            order.status !== 'cancelled' && (
+                              <span className="block text-[10px] font-bold text-amber-700">
+                                {nowMs - new Date(order.created_at).getTime() >= 60000
+                                  ? 'কেউ Accept করেনি · সিলেক্ট করুন'
+                                  : 'রাইডার Accept-এর অপেক্ষায়'}
+                              </span>
+                            )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
@@ -925,13 +1087,22 @@ export const AdminOrdersPage: React.FC = () => {
                 </span>
                 <select
                   value={selectedOrder.assigned_rider_id || ''}
-                  onChange={(e) => Store.assignRiderToOrder(selectedOrder.id, e.target.value)}
+                  onChange={(e) => {
+                    Store.assignRiderToOrder(selectedOrder.id, e.target.value);
+                    setOrders(Store.getOrders());
+                  }}
                   className="w-full bg-white border border-orange-300 text-slate-800 text-xs font-bold rounded-lg px-3 py-2 focus:outline-hidden cursor-pointer"
                 >
                   <option value="">-- রাইডার সিলেক্ট করুন --</option>
-                  {Store.getRiders().map((r) => (
+                  {sortedRiders.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.name_bn} ({r.phone})
+                      {r.name_bn} (
+                      {r.status === 'online'
+                        ? 'অনলাইন'
+                        : r.status === 'busy'
+                        ? 'ব্যস্ত'
+                        : 'অফলাইন'}{' '}
+                      · {r.phone})
                     </option>
                   ))}
                 </select>

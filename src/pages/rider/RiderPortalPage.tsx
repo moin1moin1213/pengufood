@@ -133,25 +133,61 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     }, 3500);
   };
 
-  // Helper to play notification sound & safe ServiceWorker browser push notification
-  const playNewOrderAlert = (orderCode: string) => {
+  // Play subtle Web Audio chime when a new customer order or assigned delivery arrives
+  const playRiderChime = () => {
     try {
-      void showBrowserNotification('নতুন ডেলিভারি অর্ডার!', {
-        body: `অর্ডার #${orderCode} আপনার জন্য অ্যাসাইন করা হয়েছে।`,
-        icon: '/icon-rider-192.png',
-        tag: `rider-portal-assigned-${orderCode}`,
-        url: '/',
-      });
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(740, now);
+      osc.frequency.setValueAtTime(987.77, now + 0.12);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.5);
+    } catch {
+      // ignore audio restrictions
+    }
+  };
+
+  // Helper to play notification sound & safe ServiceWorker browser push notification
+  const playNewOrderAlert = (orderCode: string, isPoolOrder = false) => {
+    playRiderChime();
+    try {
+      void showBrowserNotification(
+        isPoolOrder ? 'নতুন কাস্টমার অর্ডার এসেছে!' : 'নতুন ডেলিভারি অর্ডার!',
+        {
+          body: isPoolOrder
+            ? `অর্ডার #${orderCode} ডেলিভারির জন্য অপেক্ষমান — দ্রুত Accept করুন!`
+            : `অর্ডার #${orderCode} আপনার জন্য অ্যাসাইন করা হয়েছে।`,
+          icon: '/icon-rider-192.png',
+          tag: isPoolOrder
+            ? `rider-portal-pool-${orderCode}`
+            : `rider-portal-assigned-${orderCode}`,
+          url: '/',
+        }
+      );
     } catch {
       // Never crash Rider UI if browser restricts notifications
     }
   };
 
   const seenAssignedIdsRef = React.useRef<Set<string> | null>(null);
+  const seenPoolIdsRef = React.useRef<Set<string> | null>(null);
+  const [acceptingOrderId, setAcceptingOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!currentRider) {
       seenAssignedIdsRef.current = null;
+      seenPoolIdsRef.current = null;
       return;
     }
     const assigned = orders.filter(
@@ -163,13 +199,33 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     const currentIds = new Set(assigned.map((o) => o.id));
     if (seenAssignedIdsRef.current === null) {
       seenAssignedIdsRef.current = currentIds;
-      return;
+    } else {
+      const newlyAssigned = assigned.filter((o) => !seenAssignedIdsRef.current!.has(o.id));
+      if (newlyAssigned.length > 0) {
+        playNewOrderAlert(newlyAssigned[0].order_code, false);
+        showToast(`অ্যাডমিন নতুন অর্ডার #${newlyAssigned[0].order_code} অ্যাসাইন করেছেন!`);
+      }
+      seenAssignedIdsRef.current = currentIds;
     }
-    const newlyAssigned = assigned.filter((o) => !seenAssignedIdsRef.current!.has(o.id));
-    if (newlyAssigned.length > 0) {
-      playNewOrderAlert(newlyAssigned[0].order_code);
+
+    const riderLoc = (currentRider.location_id || currentRider.city_id || '').trim().toLowerCase();
+    const pool = orders.filter((o) => {
+      if (o.assigned_rider_id) return false;
+      if (!['pending', 'confirmed', 'preparing', 'ready'].includes(o.status)) return false;
+      const orderLoc = (o.location_id || o.city_id || '').trim().toLowerCase();
+      return !riderLoc || !orderLoc || riderLoc === orderLoc;
+    });
+    const currentPoolIds = new Set(pool.map((o) => o.id));
+    if (seenPoolIdsRef.current === null) {
+      seenPoolIdsRef.current = currentPoolIds;
+    } else {
+      const newPoolOrders = pool.filter((o) => !seenPoolIdsRef.current!.has(o.id));
+      if (newPoolOrders.length > 0) {
+        playNewOrderAlert(newPoolOrders[0].order_code, true);
+        showToast(`নতুন কাস্টমার অর্ডার #${newPoolOrders[0].order_code} এসেছে! দ্রুত Accept করুন।`);
+      }
+      seenPoolIdsRef.current = currentPoolIds;
     }
-    seenAssignedIdsRef.current = currentIds;
   }, [orders, currentRider?.id]);
 
   useEffect(() => {
@@ -531,14 +587,27 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     }
   };
 
-  const handleAcceptOpenOrder = (orderId: string) => {
-    if (!currentRider) return;
-    if (currentRider.status === 'offline') {
-      handleStatusChange('online');
+  const handleAcceptOpenOrder = async (orderId: string) => {
+    if (!currentRider || acceptingOrderId) return;
+    setAcceptingOrderId(orderId);
+    try {
+      let activeRider = currentRider;
+      if (currentRider.status === 'offline') {
+        activeRider = { ...currentRider, status: 'online' };
+        Store.saveRider(activeRider);
+        setCurrentRider(activeRider);
+      }
+
+      const result = await Store.acceptOrderByRider(orderId, activeRider);
+      setOrders(Store.getOrders());
+      if (result.success) {
+        showToast('অর্ডারটি সফলভাবে Accept হয়েছে! রেস্তোরাঁ থেকে খাবার পিকআপ করুন।');
+      } else {
+        showToast(result.message || 'দুঃখিত! অর্ডারটি অন্য কেউ গ্রহণ করে নিয়েছেন।');
+      }
+    } finally {
+      setAcceptingOrderId(null);
     }
-    Store.assignRiderToOrder(orderId, currentRider.id);
-    setOrders(Store.getOrders());
-    showToast('অর্ডারটি আপনার নামে অ্যাসাইন করা হয়েছে!');
   };
 
   const handleChangePasswordSubmit = async (e: React.FormEvent) => {
@@ -858,14 +927,15 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   );
 
   // Open unassigned orders in the same city/location that an online rider can claim
-  const availablePoolOrders = orders.filter(
-    (o) =>
-      !o.assigned_rider_id &&
-      ['pending', 'confirmed', 'preparing', 'ready'].includes(o.status) &&
-      (!currentRider.location_id ||
-        !o.location_id ||
-        o.location_id === currentRider.location_id)
-  );
+  const riderLocKey = (currentRider.location_id || currentRider.city_id || '').trim().toLowerCase();
+  const availablePoolOrders = orders
+    .filter((o) => {
+      if (o.assigned_rider_id) return false;
+      if (!['pending', 'confirmed', 'preparing', 'ready'].includes(o.status)) return false;
+      const orderLocKey = (o.location_id || o.city_id || '').trim().toLowerCase();
+      return !riderLocKey || !orderLocKey || riderLocKey === orderLocKey;
+    })
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
   const completedOrders = orders.filter(
     (o) => o.assigned_rider_id === currentRider.id && o.status === 'delivered'
@@ -1035,8 +1105,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex overflow-x-auto border-b border-slate-200 gap-2 sm:gap-6 no-scrollbar">
+        {/* Navigation Tabs (Desktop & Tablet) */}
+        <div className="hidden md:flex overflow-x-auto border-b border-slate-200 gap-2 sm:gap-6 no-scrollbar">
           <button
             onClick={() => setActiveTab('orders')}
             className={`pb-3 px-2 text-xs sm:text-sm font-extrabold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
@@ -1096,6 +1166,105 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         {/* ===================================================================== */}
         {activeTab === 'orders' && (
           <div className="space-y-6">
+            {/* Incoming Open Pool Priority Section when rider has unassigned orders waiting */}
+            {availablePoolOrders.length > 0 && (
+              <div className="bg-gradient-to-br from-orange-50 via-white to-amber-50/70 border-2 border-[#FF6B1A]/60 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#FF6B1A]" />
+                      <span>নতুন কাস্টমার অর্ডার ({availablePoolOrders.length}টি ডেলিভারির জন্য অপেক্ষমান)</span>
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      প্রথমে যে রাইডার Accept করবেন অর্ডারটি তার হবে; কেউ Accept না করলে অ্যাডমিন রাইডার দেবেন।
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {availablePoolOrders.map((order) => {
+                    const rest = restaurants.find(
+                      (r) =>
+                        r.id === (order as any).restaurant_id ||
+                        r.id === order.items?.[0]?.restaurant_id ||
+                        r.name === order.restaurant_name ||
+                        r.name_bn === order.restaurant_name
+                    );
+                    const restName =
+                      order.restaurant_name ||
+                      order.items?.[0]?.restaurant_name ||
+                      rest?.name_bn ||
+                      rest?.name ||
+                      'Restaurant';
+                    const deliveryCharge = order.delivery_charge || 0;
+                    const geo = resolveOrderGeoSummary(order, rest, {
+                      latitude: riderLat,
+                      longitude: riderLng,
+                    });
+                    const ageSec = Math.max(
+                      0,
+                      Math.floor((Date.now() - new Date(order.created_at).getTime()) / 1000)
+                    );
+                    const ageLabel =
+                      ageSec < 60
+                        ? 'এইমাত্র এসেছে'
+                        : `${Math.floor(ageSec / 60)} মি. আগে`;
+
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-white p-4 rounded-2xl border border-orange-200/90 shadow-2xs flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-mono font-extrabold text-[#FF6B1A]">
+                                অর্ডার #{order.order_code}
+                              </span>
+                              <span className="text-[10px] font-bold text-amber-700">
+                                · {ageLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 text-xs font-mono font-extrabold">
+                              <span className="text-slate-700">{geo.restaurantToCustomerKm} KM</span>
+                              <span className="text-emerald-700">
+                                চার্জ: {formatPrice(deliveryCharge)}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-xs font-bold text-slate-800">
+                            পিকআপ: {restName}
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            কাস্টমার: {order.customer_name} • {order.delivery_address}
+                          </p>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
+                            <span>রেস্তোরাঁ → কাস্টমার: {geo.restaurantToCustomerKm} KM</span>
+                            <span>আপনার থেকে: {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM</span>
+                          </div>
+                          <p className="text-[11px] text-slate-700 font-mono font-semibold">
+                            COD আদায়যোগ্য: {formatPrice(order.total_amount)} • ডেলিভারি চার্জ:{' '}
+                            {formatPrice(deliveryCharge)} • {order.items?.length || 1} আইটেম
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={acceptingOrderId === order.id}
+                          onClick={() => handleAcceptOpenOrder(order.id)}
+                          className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-colors shadow-xs cursor-pointer"
+                        >
+                          {acceptingOrderId === order.id
+                            ? 'অর্ডার গ্রহণ করা হচ্ছে...'
+                            : 'অর্ডার Accept করুন (Accept Delivery)'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Active Assigned Deliveries */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -1544,101 +1713,16 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
               })}
 
               {assignedOrders.length === 0 && (
-                <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
-                  <Bike className="w-12 h-12 text-slate-300 mx-auto" />
+                <div className="text-center py-10 bg-white rounded-2xl border border-slate-200 p-6 space-y-2">
+                  <Bike className="w-10 h-10 text-slate-300 mx-auto" />
                   <h3 className="text-sm font-bold text-slate-700">
                     বর্তমানে আপনার কোনো চলমান অ্যাসাইনড অর্ডার নেই
                   </h3>
                   <p className="text-xs text-slate-400">
-                    নিচে ওপেন ডেলিভারি পুল থেকে অর্ডার গ্রহণ করুন অথবা অ্যাডমিন অ্যাসাইন করার জন্য অপেক্ষা করুন।
+                    {availablePoolOrders.length > 0
+                      ? 'উপরে নতুন কাস্টমার অর্ডার রয়েছে — যেকোনো একটি Accept করুন!'
+                      : 'কাস্টমার নতুন অর্ডার করলে এখানে দেখতে ও Accept করতে পারবেন।'}
                   </p>
-                </div>
-              )}
-            </div>
-
-            {/* Open Delivery Pool (Unassigned Orders) */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#FF6B1A]" />
-                    <span>ওপেন ডেলিভারি পুল - আন-অ্যাসাইনড অর্ডার ({availablePoolOrders.length})</span>
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    আপনার এরিয়ার যেসব অর্ডারে এখনো রাইডার যুক্ত হয়নি, সেগুলো দূরত্ব (KM) দেখে নিজে গ্রহণ করতে পারেন
-                  </p>
-                </div>
-              </div>
-
-              {availablePoolOrders.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {availablePoolOrders.map((order) => {
-                    const rest = restaurants.find(
-                      (r) =>
-                        r.id === (order as any).restaurant_id ||
-                        r.id === order.items?.[0]?.restaurant_id ||
-                        r.name === order.restaurant_name ||
-                        r.name_bn === order.restaurant_name
-                    );
-                    const restName =
-                      order.restaurant_name ||
-                      order.items?.[0]?.restaurant_name ||
-                      rest?.name_bn ||
-                      rest?.name ||
-                      'Restaurant';
-                    const deliveryCharge = order.delivery_charge || 0;
-                    const geo = resolveOrderGeoSummary(order, rest, {
-                      latitude: riderLat,
-                      longitude: riderLng,
-                    });
-
-                    return (
-                      <div
-                        key={order.id}
-                        className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col justify-between gap-3 hover:border-[#FF6B1A]/50 transition-all"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="text-xs font-mono font-extrabold text-slate-900">
-                              অর্ডার #{order.order_code}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#FF6B1A] text-[11px] font-extrabold font-mono border border-orange-200">
-                                📏 {geo.restaurantToCustomerKm} KM
-                              </span>
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold font-mono">
-                                ডেলিভারি চার্জ: {formatPrice(deliveryCharge)}
-                              </span>
-                            </div>
-                          </div>
-                          <p className="text-xs font-bold text-slate-800">
-                            🏪 রেস্তোরাঁ: {restName}
-                          </p>
-                          <p className="text-xs text-slate-600">
-                            📍 কাস্টমার: {order.customer_name} • {order.delivery_address}
-                          </p>
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
-                            <span>রেস্তোরাঁ → কাস্টমার: {geo.restaurantToCustomerKm} KM</span>
-                            <span>আপনার থেকে: {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM</span>
-                          </div>
-                          <p className="text-[11px] text-slate-600 font-mono font-semibold">
-                            COD মূল্য: {formatPrice(order.total_amount)} • ডেলিভারি চার্জ: {formatPrice(deliveryCharge)} • {order.items?.length || 1} আইটেম
-                          </p>
-                        </div>
-
-                        <button
-                          onClick={() => handleAcceptOpenOrder(order.id)}
-                          className="w-full py-2.5 rounded-xl bg-[#202124] hover:bg-[#FF6B1A] text-white text-xs font-extrabold transition-colors cursor-pointer"
-                        >
-                          অর্ডারটি গ্রহণ করুন (Accept Delivery)
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center text-xs text-slate-400">
-                  এই মুহূর্তে ওপেন পুলে কোনো আন-অ্যাসাইনড অর্ডার নেই।
                 </div>
               )}
             </div>
@@ -2098,6 +2182,81 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           </div>
         )}
       </main>
+
+      {/* Mobile Fixed Bottom Navigation */}
+      <nav
+        aria-label={lang === 'bn' ? 'রাইডার নেভিগেশন' : 'Rider Navigation'}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-4 h-15 max-w-md mx-auto">
+          {[
+            {
+              id: 'orders' as const,
+              label: lang === 'bn' ? 'অর্ডার' : 'Orders',
+              icon: Package,
+              badge:
+                assignedOrders.length > 0
+                  ? assignedOrders.length
+                  : availablePoolOrders.length > 0
+                  ? availablePoolOrders.length
+                  : null,
+            },
+            {
+              id: 'map' as const,
+              label: lang === 'bn' ? 'লাইভ ম্যাপ' : 'Map',
+              icon: MapPin,
+              badge: null,
+            },
+            {
+              id: 'earnings-report' as const,
+              label: lang === 'bn' ? 'হিস্ট্রি ও COD' : 'History',
+              icon: Wallet,
+              badge: completedOrders.length > 0 ? completedOrders.length : null,
+            },
+            {
+              id: 'profile' as const,
+              label: lang === 'bn' ? 'প্রোফাইল' : 'Profile',
+              icon: User,
+              badge: null,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative focus-visible:outline-2 focus-visible:outline-[#FF6B1A] ${
+                  isActive
+                    ? 'text-[#FF6B1A] font-bold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {isActive && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-[#FF6B1A] rounded-b-full" />
+                )}
+                <div className="relative">
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-2'}`} />
+                  {typeof tab.badge === 'number' && (
+                    <span className="absolute -top-1.5 -right-2.5 bg-[#FF6B1A] text-white text-[10px] font-bold font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                      {tab.badge > 99 ? '99+' : tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] leading-none whitespace-nowrap shrink-0">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 };

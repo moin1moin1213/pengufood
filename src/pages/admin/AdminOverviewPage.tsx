@@ -304,18 +304,44 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <select
-                          value={order.assigned_rider_id || ''}
-                          onChange={(e) => Store.assignRiderToOrder(order.id, e.target.value)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#FF6B1A] cursor-pointer"
-                        >
-                          <option value="">-- রাইডার দিন --</option>
-                          {riders.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name_bn} ({r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
-                            </option>
-                          ))}
-                        </select>
+                        <div className="space-y-1">
+                          <select
+                            value={order.assigned_rider_id || ''}
+                            onChange={(e) => Store.assignRiderToOrder(order.id, e.target.value)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#FF6B1A] cursor-pointer ${
+                              !order.assigned_rider_id &&
+                              order.status !== 'delivered' &&
+                              order.status !== 'cancelled'
+                                ? 'border-amber-400 bg-amber-50/70'
+                                : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <option value="">-- রাইডার দিন --</option>
+                            {[...riders]
+                              .sort((a, b) => {
+                                const r = (s: string) => (s === 'online' ? 0 : s === 'busy' ? 1 : 2);
+                                return r(a.status) - r(b.status);
+                              })
+                              .map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.name_bn} (
+                                  {r.status === 'online'
+                                    ? 'অনলাইন'
+                                    : r.status === 'busy'
+                                    ? 'ব্যস্ত'
+                                    : 'অফলাইন'}{' '}
+                                  · {r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
+                                </option>
+                              ))}
+                          </select>
+                          {!order.assigned_rider_id &&
+                            order.status !== 'delivered' &&
+                            order.status !== 'cancelled' && (
+                              <span className="block text-[10px] font-bold text-amber-700">
+                                রাইডার Accept-এর অপেক্ষায়
+                              </span>
+                            )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <select

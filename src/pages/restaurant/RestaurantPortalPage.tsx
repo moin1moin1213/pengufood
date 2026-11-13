@@ -302,7 +302,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
   ).length;
 
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-20">
+    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-12">
       {/* Top Partner Navbar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
@@ -502,8 +502,8 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex border-b border-slate-200 gap-4 sm:gap-8">
+        {/* Navigation Tabs (Desktop & Tablet) */}
+        <div className="hidden md:flex border-b border-slate-200 gap-4 sm:gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
@@ -1169,6 +1169,69 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
           </div>
         </div>
       )}
+      {/* Mobile Fixed Bottom Navigation */}
+      <nav
+        aria-label={lang === 'bn' ? 'রেস্তোরাঁ নেভিগেশন' : 'Restaurant Navigation'}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-3 h-15 max-w-md mx-auto">
+          {[
+            {
+              id: 'orders' as const,
+              label: lang === 'bn' ? 'অর্ডার' : 'Orders',
+              icon: ShoppingBag,
+              badge: pendingCount > 0 ? pendingCount : null,
+            },
+            {
+              id: 'menu' as const,
+              label: lang === 'bn' ? 'মেন্যু' : 'Menu',
+              icon: UtensilsCrossed,
+              badge: foods.length > 0 ? foods.length : null,
+            },
+            {
+              id: 'profile' as const,
+              label: lang === 'bn' ? 'প্রোফাইল' : 'Profile',
+              icon: MapPin,
+              badge: null,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative focus-visible:outline-2 focus-visible:outline-[#FF6B1A] ${
+                  isActive
+                    ? 'text-[#FF6B1A] font-bold'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {isActive && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-[#FF6B1A] rounded-b-full" />
+                )}
+                <div className="relative">
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-2'}`} />
+                  {typeof tab.badge === 'number' && (
+                    <span className="absolute -top-1.5 -right-2 bg-[#FF6B1A] text-white text-[10px] font-bold font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                      {tab.badge > 99 ? '99+' : tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] leading-none whitespace-nowrap shrink-0">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 };
