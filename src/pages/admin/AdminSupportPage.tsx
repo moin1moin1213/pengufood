@@ -3,6 +3,7 @@ import {
   Headphones,
   MessageCircle,
   Phone,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -55,6 +56,29 @@ export const AdminSupportPage: React.FC = () => {
     );
   };
 
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const syncConversationsHttp = async (showSpinner = false) => {
+    if (showSpinner) setIsRefreshing(true);
+    try {
+      const list = await fetchAllSupportConversations();
+      setConversations((prev) => {
+        if (list.length === 0) return prev;
+        let next = [...prev];
+        for (const conv of list) {
+          next = upsertConversationInList(next, conv);
+        }
+        return next;
+      });
+      if (list.length > 0 && !selectedRoomRef.current) {
+        setSelectedRoomId(list[0].roomId);
+      }
+      window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
+    } finally {
+      if (showSpinner) setIsRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     let closedByCleanup = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -69,6 +93,24 @@ export const AdminSupportPage: React.FC = () => {
       }
     });
 
+    const pollTimer = setInterval(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+      fetchAllSupportConversations().then((list) => {
+        if (closedByCleanup || list.length === 0) return;
+        setConversations((prev) => {
+          let next = [...prev];
+          for (const conv of list) {
+            next = upsertConversationInList(next, conv);
+          }
+          return next;
+        });
+        if (!selectedRoomRef.current && list.length > 0) {
+          setSelectedRoomId(list[0].roomId);
+        }
+        window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
+      });
+    }, 2500);
+
     const handleFrame = (data: any) => {
       if (!data || typeof data !== 'object') return;
       if (data.type === 'init_all' && Array.isArray(data.conversations)) {
@@ -78,6 +120,7 @@ export const AdminSupportPage: React.FC = () => {
         }
       } else if (data.type === 'message:created' && data.conversation) {
         setConversations((prev) => upsertConversationInList(prev, data.conversation));
+        window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
         if (
           data.message?.senderRole === 'customer' &&
           selectedRoomRef.current === data.roomId
@@ -86,36 +129,14 @@ export const AdminSupportPage: React.FC = () => {
         }
       } else if (data.type === 'conversation:updated' && data.conversation) {
         setConversations((prev) => upsertConversationInList(prev, data.conversation));
+        window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
       }
-    };
-
-    const connectSseFallback = () => {
-      if (closedByCleanup || typeof EventSource === 'undefined') return;
-      if (sseRef.current) sseRef.current.close();
-      const es = new EventSource('/api/support/stream?role=admin');
-      sseRef.current = es;
-      es.onopen = () => {
-        if (!closedByCleanup) setIsConnected(true);
-      };
-      es.onmessage = (ev) => {
-        try {
-          handleFrame(JSON.parse(ev.data));
-        } catch {
-          // ignore
-        }
-      };
-      es.onerror = () => {
-        if (!closedByCleanup) setIsConnected(false);
-      };
     };
 
     const connectWebSocket = () => {
       if (closedByCleanup) return;
       const wsUrl = resolveSupportWebSocketUrl('admin');
-      if (!wsUrl) {
-        connectSseFallback();
-        return;
-      }
+      if (!wsUrl) return;
       try {
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
@@ -143,14 +164,12 @@ export const AdminSupportPage: React.FC = () => {
           if (closedByCleanup) return;
           setIsConnected(false);
           wsRef.current = null;
-          if (wsFailedCount >= 2) {
-            connectSseFallback();
-          } else {
-            reconnectTimer = setTimeout(connectWebSocket, 2500);
+          if (wsFailedCount < 2) {
+            reconnectTimer = setTimeout(connectWebSocket, 3000);
           }
         };
       } catch {
-        connectSseFallback();
+        // HTTP polling fallback handles synchronization cleanly
       }
     };
 
@@ -158,6 +177,7 @@ export const AdminSupportPage: React.FC = () => {
 
     return () => {
       closedByCleanup = true;
+      clearInterval(pollTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) {
         wsRef.current.close();
@@ -301,21 +321,32 @@ export const AdminSupportPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 self-start">
-          <span
-            className={`w-2.5 h-2.5 rounded-full ${
-              isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-            }`}
-          />
-          <span>
-            {isConnected
-              ? lang === 'bn'
-                ? 'রিয়েল-টাইম সংযুক্ত'
-                : 'Real-time Connected'
-              : lang === 'bn'
-              ? 'সংযোগ পুনঃস্থাপন হচ্ছে...'
-              : 'Reconnecting...'}
-          </span>
+        <div className="flex items-center gap-2 self-start">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700">
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500'
+              }`}
+            />
+            <span>
+              {isConnected
+                ? lang === 'bn'
+                  ? 'রিয়েল-টাইম সংযুক্ত'
+                  : 'Real-time Connected'
+                : lang === 'bn'
+                ? 'লাইভ অটো-সিঙ্ক চালু'
+                : 'Live Auto-Sync Active'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => syncConversationsHttp(true)}
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+          </button>
         </div>
       </div>
 

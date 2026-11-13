@@ -42,6 +42,7 @@ export const LiveSupportWidget: React.FC = () => {
   const [isConnected, setIsConnected] = useState(false);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState('');
 
   const [guestName, setGuestName] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -52,10 +53,7 @@ export const LiveSupportWidget: React.FC = () => {
     return localStorage.getItem('pengufood_support_phone') || '';
   });
 
-  const roomId = getOrCreateSupportRoomId(
-    currentUser?.phone || guestPhone,
-    currentUser?.id
-  );
+  const roomId = getOrCreateSupportRoomId(currentUser?.phone, currentUser?.id);
   const customerName =
     currentUser?.full_name || guestName.trim() || (lang === 'bn' ? 'গ্রাহক' : 'Customer');
   const customerPhone = currentUser?.phone || guestPhone.trim();
@@ -127,49 +125,25 @@ export const LiveSupportWidget: React.FC = () => {
       }
     };
 
-    // Initial authoritative load
-    fetchSupportConversation(roomId).then((conv) => {
-      if (!closedByCleanup && conv) {
-        applyIncomingConversation(conv);
-      }
-    });
-
-    const connectSseFallback = () => {
-      if (closedByCleanup || typeof EventSource === 'undefined') return;
-      if (sseRef.current) sseRef.current.close();
-      const es = new EventSource(
-        `/api/support/stream?role=customer&roomId=${encodeURIComponent(roomId)}`
-      );
-      sseRef.current = es;
-      es.onopen = () => {
-        if (!closedByCleanup) setIsConnected(true);
-      };
-      es.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(ev.data);
-          if (data.type === 'init') {
-            applyIncomingConversation(data.conversation);
-          } else if (data.type === 'message:created' && data.message) {
-            applyIncomingMessage(data.message, data.conversation);
-          } else if (data.type === 'conversation:updated' && data.conversation) {
-            applyIncomingConversation(data.conversation);
-          }
-        } catch {
-          // ignore
+    // Initial authoritative load & HTTP polling fallback for serverless deployments
+    const syncViaHttp = () => {
+      fetchSupportConversation(roomId).then((conv) => {
+        if (!closedByCleanup && conv) {
+          applyIncomingConversation(conv);
         }
-      };
-      es.onerror = () => {
-        if (!closedByCleanup) setIsConnected(false);
-      };
+      });
     };
+
+    syncViaHttp();
+    const pollTimer = setInterval(() => {
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
+      syncViaHttp();
+    }, 3000);
 
     const connectWebSocket = () => {
       if (closedByCleanup) return;
       const wsUrl = resolveSupportWebSocketUrl('customer', roomId);
-      if (!wsUrl) {
-        connectSseFallback();
-        return;
-      }
+      if (!wsUrl) return;
 
       try {
         const ws = new WebSocket(wsUrl);
@@ -211,14 +185,12 @@ export const LiveSupportWidget: React.FC = () => {
           if (closedByCleanup) return;
           setIsConnected(false);
           wsRef.current = null;
-          if (wsFailedCount >= 2) {
-            connectSseFallback();
-          } else {
-            reconnectTimer = setTimeout(connectWebSocket, 2500);
+          if (wsFailedCount < 2) {
+            reconnectTimer = setTimeout(connectWebSocket, 3000);
           }
         };
       } catch {
-        connectSseFallback();
+        // HTTP polling fallback handles synchronization cleanly
       }
     };
 
@@ -226,6 +198,7 @@ export const LiveSupportWidget: React.FC = () => {
 
     return () => {
       closedByCleanup = true;
+      clearInterval(pollTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) {
         wsRef.current.close();
@@ -258,6 +231,7 @@ export const LiveSupportWidget: React.FC = () => {
     };
 
     if (!customText) setInputText('');
+    setSendError('');
     setMessages((prev) => mergeSupportMessages(prev, [optimisticMsg]));
     scrollToBottom();
 
@@ -286,6 +260,12 @@ export const LiveSupportWidget: React.FC = () => {
         if (res?.conversation) {
           setConversation(res.conversation);
           setMessages((prev) => mergeSupportMessages(prev, res.conversation?.messages || []));
+        } else {
+          setSendError(
+            lang === 'bn'
+              ? 'সার্ভারে মেসেজ পৌঁছাতে সমস্যা হয়েছে, অনুগ্রহ করে আবার চেষ্টা করুন।'
+              : 'Failed to send message to server. Please try again.'
+          );
         }
       }
     } finally {
@@ -508,6 +488,12 @@ export const LiveSupportWidget: React.FC = () => {
                     ? 'সাপোর্ট সেশন সম্পন্ন হয়েছে — নতুন প্রশ্ন করতে নিচে লিখুন'
                     : 'Ticket resolved — type below to reopen'}
                 </span>
+              </div>
+            )}
+
+            {sendError && (
+              <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold">
+                {sendError}
               </div>
             )}
 

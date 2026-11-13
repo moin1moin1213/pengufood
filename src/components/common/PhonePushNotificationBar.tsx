@@ -93,9 +93,11 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
         try {
           const riderRaw = localStorage.getItem('pengufood_rider_session');
           if (riderRaw) {
-            const parsed = JSON.parse(riderRaw);
-            if (parsed?.id) {
-              Store.updateRiderLocation(String(parsed.id), lat, lng, true);
+            const riderId = riderRaw.trim().startsWith('{')
+              ? JSON.parse(riderRaw)?.id
+              : riderRaw.trim();
+            if (riderId) {
+              Store.updateRiderLocation(String(riderId), lat, lng, true);
             }
           }
         } catch {
@@ -211,8 +213,10 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
         try {
           const riderRaw = localStorage.getItem('pengufood_rider_session');
           if (riderRaw) {
-            const parsed = JSON.parse(riderRaw);
-            if (parsed?.id) loggedRiderId = String(parsed.id);
+            const parsedId = riderRaw.trim().startsWith('{')
+              ? JSON.parse(riderRaw)?.id
+              : riderRaw.trim();
+            if (parsedId) loggedRiderId = String(parsedId);
           }
         } catch {
           // ignore
@@ -365,7 +369,7 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
                 !targetClean ||
                 (cleanCustomerPhone && cleanCustomerPhone.length >= 10 && cleanCustomerPhone === targetClean);
 
-              if (matchesTarget) {
+              if (matchesTarget && role === 'customer') {
                 showBrowserNotification(notif.title_bn || notif.title || '🔔 PenguFood আপডেট', {
                   body: notif.message_bn || notif.message,
                   tag: `custom-notif-${notif.id}`,

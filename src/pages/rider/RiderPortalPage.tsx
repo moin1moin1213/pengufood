@@ -45,6 +45,7 @@ import {
   getOsmViewUrl,
   resolveOrderGeoSummary,
 } from '../../services/geo';
+import { showBrowserNotification } from '../../utils/notifications';
 
 interface RiderPortalPageProps {
   navigate: (route: string) => void;
@@ -134,55 +135,43 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     }, 3500);
   };
 
-  // Helper to play notification sound & browser push notification
+  // Helper to play notification sound & safe ServiceWorker browser push notification
   const playNewOrderAlert = (orderCode: string) => {
     try {
-      const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
-      if (AudioContext) {
-        const ctx = new AudioContext();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.15); // A5
-        gain.gain.setValueAtTime(0.3, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.6);
-      }
+      void showBrowserNotification('নতুন ডেলিভারি অর্ডার!', {
+        body: `অর্ডার #${orderCode} আপনার জন্য অ্যাসাইন করা হয়েছে।`,
+        icon: '/icon-rider-192.png',
+        tag: `rider-portal-assigned-${orderCode}`,
+        url: '/',
+      });
     } catch {
-      // ignore
-    }
-
-    if ('Notification' in window) {
-      if (Notification.permission === 'granted') {
-        new Notification('নতুন ডেলিভারি অর্ডার!', {
-          body: `অর্ডার #${orderCode} আপনার জন্য অ্যাসাইন করা হয়েছে।`,
-          icon: '/favicon.ico',
-        });
-      } else if (Notification.permission !== 'denied') {
-        Notification.requestPermission();
-      }
+      // Never crash Rider UI if browser restricts notifications
     }
   };
 
-  const prevAssignedCountRef = React.useRef<number>(0);
+  const seenAssignedIdsRef = React.useRef<Set<string> | null>(null);
 
   useEffect(() => {
-    if (!currentRider) return;
+    if (!currentRider) {
+      seenAssignedIdsRef.current = null;
+      return;
+    }
     const assigned = orders.filter(
       (o) =>
         o.assigned_rider_id === currentRider.id &&
         o.status !== 'delivered' &&
         o.status !== 'cancelled'
     );
-    if (assigned.length > prevAssignedCountRef.current && prevAssignedCountRef.current >= 0) {
-      const latest = assigned[assigned.length - 1];
-      playNewOrderAlert(latest.order_code);
+    const currentIds = new Set(assigned.map((o) => o.id));
+    if (seenAssignedIdsRef.current === null) {
+      seenAssignedIdsRef.current = currentIds;
+      return;
     }
-    prevAssignedCountRef.current = assigned.length;
+    const newlyAssigned = assigned.filter((o) => !seenAssignedIdsRef.current!.has(o.id));
+    if (newlyAssigned.length > 0) {
+      playNewOrderAlert(newlyAssigned[0].order_code);
+    }
+    seenAssignedIdsRef.current = currentIds;
   }, [orders, currentRider?.id]);
 
   useEffect(() => {
@@ -195,9 +184,18 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         if (fresh) setCurrentRider(fresh);
       }
     };
+    const handleNotifClick = () => {
+      setActiveTab('orders');
+      Store.syncNow();
+      refresh();
+    };
     refresh();
     const unsub = subscribeToStore(refresh);
-    return () => unsub();
+    window.addEventListener('pengufood:rider-notification-click', handleNotifClick);
+    return () => {
+      unsub();
+      window.removeEventListener('pengufood:rider-notification-click', handleNotifClick);
+    };
   }, [currentRider?.id]);
 
   // Determine if this rider has an active delivery in progress

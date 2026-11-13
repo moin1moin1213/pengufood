@@ -30,7 +30,7 @@ export function getOrCreateSupportRoomId(userPhone?: string, userId?: string): s
   }
   if (userPhone && userPhone.trim()) {
     const digits = userPhone.replace(/\D/g, '').slice(-11);
-    if (digits.length >= 6) return `phone-${digits}`;
+    if (digits.length >= 10) return `phone-${digits}`;
   }
   const STORAGE_KEY = 'pengufood_support_room_id_v1';
   let existing = localStorage.getItem(STORAGE_KEY);

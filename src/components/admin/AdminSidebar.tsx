@@ -50,10 +50,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       });
     };
     refreshUnread();
-    const timer = setInterval(refreshUnread, 10000);
+    const timer = setInterval(refreshUnread, 6000);
+    window.addEventListener('pengufood:support-updated', refreshUnread);
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener('pengufood:support-updated', refreshUnread);
     };
   }, [currentRoute]);
 

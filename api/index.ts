@@ -1784,39 +1784,89 @@ interface ServerlessSupportConv {
   messages: ServerlessSupportMsg[];
 }
 
-async function loadVercelSupportChats(): Promise<ServerlessSupportConv[]> {
-  if (!serverSupabase) return [];
-  try {
-    const { data } = await serverSupabase
-      .from('admin_security_vault')
-      .select('password_hash')
-      .eq('id', 'support_live_chats')
-      .maybeSingle();
-    if (data?.password_hash) {
-      const parsed = JSON.parse(data.password_hash);
-      if (Array.isArray(parsed)) return parsed;
+let vercelSupportMemory: ServerlessSupportConv[] = [];
+
+function mergeVercelSupportLists(
+  a: ServerlessSupportConv[],
+  b: ServerlessSupportConv[]
+): ServerlessSupportConv[] {
+  const convMap = new Map<string, ServerlessSupportConv>();
+  for (const list of [a, b]) {
+    for (const c of list || []) {
+      if (!c?.roomId) continue;
+      const existing = convMap.get(c.roomId);
+      if (!existing) {
+        convMap.set(c.roomId, { ...c, messages: [...(c.messages || [])] });
+        continue;
+      }
+      const msgMap = new Map<string, ServerlessSupportMsg>();
+      for (const m of existing.messages || []) {
+        if (m?.id) msgMap.set(m.id, m);
+      }
+      for (const m of c.messages || []) {
+        if (m?.id) msgMap.set(m.id, m);
+      }
+      const mergedMsgs = Array.from(msgMap.values()).sort(
+        (x, y) => new Date(x.createdAt).getTime() - new Date(y.createdAt).getTime()
+      );
+      const newer =
+        new Date(c.updatedAt || 0).getTime() >= new Date(existing.updatedAt || 0).getTime()
+          ? c
+          : existing;
+      convMap.set(c.roomId, {
+        ...existing,
+        ...newer,
+        messages: mergedMsgs,
+      });
     }
-  } catch {
-    // ignore
   }
-  return [];
+  return Array.from(convMap.values()).sort(
+    (x, y) => new Date(y.updatedAt).getTime() - new Date(x.updatedAt).getTime()
+  );
+}
+
+async function loadVercelSupportChats(): Promise<ServerlessSupportConv[]> {
+  let merged = [...vercelSupportMemory];
+  if (serverSupabase) {
+    try {
+      const { data, error } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_hash')
+        .eq('id', 'support_live_chats')
+        .maybeSingle();
+      if (!error && data?.password_hash) {
+        const parsed = JSON.parse(data.password_hash);
+        if (Array.isArray(parsed)) {
+          merged = mergeVercelSupportLists(merged, parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  vercelSupportMemory = merged;
+  return merged;
 }
 
 async function saveVercelSupportChats(convs: ServerlessSupportConv[]): Promise<void> {
+  vercelSupportMemory = mergeVercelSupportLists(vercelSupportMemory, convs);
   if (!serverSupabase) return;
   try {
-    await serverSupabase.from('admin_security_vault').upsert(
+    const { error } = await serverSupabase.from('admin_security_vault').upsert(
       {
         id: 'support_live_chats',
         password_salt: String(Date.now()),
-        password_hash: JSON.stringify(convs),
+        password_hash: JSON.stringify(vercelSupportMemory),
         algorithm: 'json-support-v1',
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'id' }
     );
-  } catch {
-    // ignore
+    if (error) {
+      console.warn('[Support] vault upsert warning:', error.message);
+    }
+  } catch (err) {
+    console.warn('[Support] vault save failed:', err);
   }
 }
 

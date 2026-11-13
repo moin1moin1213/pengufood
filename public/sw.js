@@ -2,7 +2,7 @@
 
 const ICON_URL = '/icon-192.png';
 const BADGE_URL = '/badge-96.png';
-const CACHE_NAME = 'pengufood-pwa-v5';
+const CACHE_NAME = 'pengufood-pwa-v6';
 
 function resolveNotificationUrl(urlPath) {
   if (!urlPath) return undefined;
@@ -126,31 +126,40 @@ self.addEventListener('message', (event) => {
 // Focus or open the app when the user taps the notification on their phone
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const rawUrl = (event.notification.data && event.notification.data.url) || '/';
+  const resolvedUrl = resolveNotificationUrl(rawUrl) || `${self.location.origin}/`;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
-        for (const client of clientList) {
-          if ('focus' in client) {
-            client.focus();
-            client.postMessage({
-              type: 'NOTIFICATION_CLICK_NAVIGATE',
-              url: targetUrl,
-            });
-            if ('navigate' in client && targetUrl) {
-              try {
-                client.navigate(targetUrl);
-              } catch {
-                // Handled via postMessage SPA router above
-              }
-            }
-            return;
+      .then(async (clientList) => {
+        const sameOriginClients = clientList.filter(
+          (c) => typeof c.url === 'string' && c.url.startsWith(self.location.origin)
+        );
+        const preferredClient =
+          sameOriginClients.find((c) => c.visibilityState === 'visible') ||
+          sameOriginClients[0] ||
+          clientList[0];
+
+        if (preferredClient && 'focus' in preferredClient) {
+          try {
+            await preferredClient.focus();
+          } catch {
+            // ignore focus rejection on some mobile browsers
           }
+          try {
+            preferredClient.postMessage({
+              type: 'NOTIFICATION_CLICK_NAVIGATE',
+              url: rawUrl,
+            });
+          } catch {
+            // ignore postMessage errors
+          }
+          return;
         }
+
         if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
+          return self.clients.openWindow(resolvedUrl);
         }
       })
   );

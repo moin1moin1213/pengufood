@@ -46,6 +46,21 @@ function AdminWebsiteContent() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'NOTIFICATION_CLICK_NAVIGATE' && event.data.url) {
+        Store.syncNow();
+        const url = String(event.data.url);
+        const target = url === '/' ? '/admin' : url;
+        window.history.pushState({}, '', target);
+        setCurrentRoute(target);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+  }, []);
+
   const navigate = (to: string) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const target = to === '/' ? '/admin' : to;
