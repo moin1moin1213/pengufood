@@ -20,7 +20,6 @@ import {
   MessageCircle,
   AlertCircle,
   Sparkles,
-  TrendingUp,
   ExternalLink,
   Copy,
   Check,
@@ -528,7 +527,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       showToast('অর্ডার পিকআপ সম্পন্ন! বাইকের লাইভ ওডোমিটার সক্রিয়, কাস্টমারের ঠিকানায় রওনা দিন।');
     } else if (nextStatus === 'delivered') {
       const finalKm = Store.getOrderById(orderId)?.rider_traveled_km || targetOrder?.rider_traveled_km || targetOrder?.distance_km || 1.5;
-      showToast(`অভিনন্দন! ডেলিভারি সম্পন্ন হয়েছে (মোট বাইক দূরত্ব: ${finalKm} কিমি) এবং আপনার আয় যোগ হয়েছে।`);
+      showToast(`অভিনন্দন! ডেলিভারি সম্পন্ন হয়েছে (মোট বাইক দূরত্ব: ${finalKm} কিমি)।`);
     }
   };
 
@@ -995,21 +994,13 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       {/* Main Content Area */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-5">
         {/* Metrics Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
             <span className="text-[11px] font-bold text-slate-500 block">মোট ডেলিভারি</span>
             <span className="text-xl font-extrabold text-slate-900 font-mono mt-0.5 block">
               {currentRider.total_deliveries || completedOrders.length} টি
             </span>
             <span className="text-[10px] text-slate-400">রেটিং: ★ {currentRider.rating || 5.0}</span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-            <span className="text-[11px] font-bold text-slate-500 block">মোট আয় (Earnings)</span>
-            <span className="text-xl font-extrabold text-emerald-600 font-mono mt-0.5 block">
-              {formatPrice(currentRider.total_earnings || 0)}
-            </span>
-            <span className="text-[10px] text-slate-400">কমিশন: {currentRider.commission_percent ?? 85}%</span>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
@@ -1021,6 +1012,18 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           </div>
 
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+            <span className="text-[11px] font-bold text-slate-500 block">মোট ডেলিভারি চার্জ</span>
+            <span className="text-xl font-extrabold text-emerald-600 font-mono mt-0.5 block">
+              {formatPrice(
+                completedOrders.reduce((sum, o) => sum + (o.delivery_charge || 0), 0)
+              )}
+            </span>
+            <span className="text-[10px] text-slate-400">
+              সম্পন্ন {completedOrders.length} টি অর্ডার
+            </span>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-slate-500 block">আজকের দূরত্ব (Bike KM)</span>
               <Gauge className="w-3.5 h-3.5 text-blue-600" />
@@ -1029,14 +1032,6 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
               {(currentRider.today_distance_km || 0).toFixed(2)} কিমি
             </span>
             <span className="text-[10px] text-slate-400">মোট: {(currentRider.total_distance_km || 0).toFixed(1)} কিমি</span>
-          </div>
-
-          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs col-span-2 sm:col-span-1">
-            <span className="text-[11px] font-bold text-slate-500 block">পার ডেলিভারি ফি</span>
-            <span className="text-xl font-extrabold text-slate-800 font-mono mt-0.5 block">
-              {formatPrice(currentRider.per_delivery_fee || 35)}
-            </span>
-            <span className="text-[10px] text-emerald-600 font-bold">ন্যূনতম গ্যারান্টি</span>
           </div>
         </div>
 
@@ -1079,8 +1074,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <TrendingUp className="w-4 h-4" />
-            <span>আয়, টিপস ও পে-আউট ({completedOrders.length})</span>
+            <Wallet className="w-4 h-4" />
+            <span>ডেলিভারি হিস্ট্রি ও COD ({completedOrders.length})</span>
           </button>
 
           <button
@@ -1125,7 +1120,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                   'PenguFood Partner Restaurant';
                 const restAddress = rest?.address_bn || rest?.address || 'সদর বাজার';
                 const restPhone = rest?.account_phone || '';
-                const riderFee = order.rider_payment || currentRider.per_delivery_fee || 35;
+                const deliveryCharge = order.delivery_charge || 0;
 
                 const geo = resolveOrderGeoSummary(order, rest, {
                   latitude: riderLat,
@@ -1520,9 +1515,9 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                           </span>
                         </div>
                         <div className="pl-4 border-l border-slate-200">
-                          <span className="text-[11px] text-slate-500 block">আপনার ডেলিভারি আয়:</span>
+                          <span className="text-[11px] text-slate-500 block">ডেলিভারি চার্জ:</span>
                           <span className="text-sm font-extrabold font-mono text-emerald-600">
-                            +{formatPrice(riderFee)}
+                            {formatPrice(deliveryCharge)}
                           </span>
                         </div>
                       </div>
@@ -1591,7 +1586,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       rest?.name_bn ||
                       rest?.name ||
                       'Restaurant';
-                    const estFee = order.rider_payment || currentRider.per_delivery_fee || 35;
+                    const deliveryCharge = order.delivery_charge || 0;
                     const geo = resolveOrderGeoSummary(order, rest, {
                       latitude: riderLat,
                       longitude: riderLng,
@@ -1612,7 +1607,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                                 📏 {geo.restaurantToCustomerKm} KM
                               </span>
                               <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold font-mono">
-                                আয়: +{formatPrice(estFee)}
+                                ডেলিভারি চার্জ: {formatPrice(deliveryCharge)}
                               </span>
                             </div>
                           </div>
@@ -1626,8 +1621,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             <span>রেস্তোরাঁ → কাস্টমার: {geo.restaurantToCustomerKm} KM</span>
                             <span>আপনার থেকে: {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM</span>
                           </div>
-                          <p className="text-[11px] text-slate-500 font-mono">
-                            মোট বিল (COD): {formatPrice(order.total_amount)} • {order.items?.length || 1} আইটেম
+                          <p className="text-[11px] text-slate-600 font-mono font-semibold">
+                            COD মূল্য: {formatPrice(order.total_amount)} • ডেলিভারি চার্জ: {formatPrice(deliveryCharge)} • {order.items?.length || 1} আইটেম
                           </p>
                         </div>
 
