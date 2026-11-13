@@ -1,6 +1,6 @@
 {
   "name": "PenguFood - Mathbaria Food Delivery",
-  "description": "Premium online food delivery platform for Mathbaria, Bangladesh, featuring customer storefront and real-time admin dispatch dashboard.",
+  "description": "PenguFood (পেঙ্গুফুড) অফিশিয়াল ওয়েবসাইট – অনলাইন ফুড ডেলিভারি সার্ভিস (Online Food Delivery Service)। প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে। Family time, Food time.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

@@ -133,15 +133,15 @@ function AppContent() {
     }
     const canonicalUrl = `${origin}${canonicalPath}`;
 
-    let seoTitle = 'PenguFood – Online Food Delivery | Family time, Food time';
+    let seoTitle = 'PenguFood (পেঙ্গুফুড) – Official Online Food Delivery Service | Family time, Food time';
     let seoDesc =
-      'PenguFood – নম্বর ১ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম। আপনার প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে।';
+      'PenguFood (পেঙ্গুফুড) অফিশিয়াল ওয়েবসাইট – অনলাইন ফুড ডেলিভারি সার্ভিস (Online Food Delivery Service)। প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে। Family time, Food time.';
     let seoKeywords =
-      'PenguFood, pengufood, Pengu Food, online food delivery Bangladesh, Biryani, Kacchi, Burger, Fast Food';
+      'PenguFood, pengufood, Pengu Food, পেঙ্গুফুড, pengufood.com, Online Food Delivery Service, অনলাইন ফুড ডেলিভারি সার্ভিস, Family time Food time, Biryani, Kacchi, Burger, Fast Food';
     let seoImage = resolveStoreOgImage(
       allRestaurants[0]?.banner_url || allRestaurants[0]?.image_url || allFoods[0]?.image_url
     );
-    let seoImageAlt = 'PenguFood – Family time, Food time';
+    let seoImageAlt = 'PenguFood (পেঙ্গুফুড) – Online Food Delivery Service';
     let ogType = 'website';
     let routeJsonLd: Record<string, unknown> | null = null;
 
@@ -166,7 +166,6 @@ function AppContent() {
       if (rest) {
         const restNameBn = rest.name_bn || rest.name;
         const restNameEn = rest.name || rest.name_bn;
-        const restAddress = rest.address_bn || rest.address || 'সদর বাজার';
         const restFoods = allFoods.filter((f) => f.restaurant_id === rest.id);
         const topDishes = restFoods
           .slice(0, 4)
@@ -180,9 +179,9 @@ function AppContent() {
 
         seoTitle = `${restNameBn} (${restNameEn}) – ★${rest.rating} | মেন্যু ও অনলাইন অর্ডার | PenguFood`;
         seoDesc = topDishes
-          ? `${restNameBn} (${restAddress}) থেকে অনলাইনে খাবার অর্ডার করুন PenguFood-এ! জনপ্রিয় মেন্যু: ${topDishes} সহ মোট ${restFoods.length}টি খাবার। ডেলিভারি সময়: ${rest.delivery_time}, মিনিমাম অর্ডার ৳${rest.min_order}।`
-          : `${restNameBn} (${restAddress})-এর সম্পূর্ণ খাবারের মেন্যু দেখুন ও অর্ডার করুন PenguFood-এ। ডেলিভারি সময়: ${rest.delivery_time}।`;
-        seoKeywords = `${restNameBn}, ${restNameEn}, ${topDishes}, PenguFood, ${restAddress}`;
+          ? `${restNameBn} থেকে অনলাইনে খাবার অর্ডার করুন PenguFood-এ! জনপ্রিয় মেন্যু: ${topDishes} সহ মোট ${restFoods.length}টি খাবার। ডেলিভারি সময়: ${rest.delivery_time}, মিনিমাম অর্ডার ৳${rest.min_order}।`
+          : `${restNameBn}-এর সম্পূর্ণ খাবারের মেন্যু দেখুন ও অর্ডার করুন PenguFood অনলাইন ফুড ডেলিভারি সার্ভিসে। ডেলিভারি সময়: ${rest.delivery_time}।`;
+        seoKeywords = `${restNameBn}, ${restNameEn}, ${topDishes}, PenguFood, Online Food Delivery Service`;
         seoImage = resolveStoreOgImage(
           rawRestImg,
           `/api/og-media/restaurant/${encodeURIComponent(rest.id)}`
@@ -200,17 +199,12 @@ function AppContent() {
           logo: resolveStoreOgImage(rest.image_url),
           url: `${origin}/restaurant/${encodeURIComponent(rest.id)}`,
           description: seoDesc,
-          address: {
-            '@type': 'PostalAddress',
-            streetAddress: restAddress,
-            addressCountry: 'BD',
-          },
           aggregateRating: {
             '@type': 'AggregateRating',
             ratingValue: String(rest.rating || 4.8),
             reviewCount: String(rest.review_count || 25),
           },
-          servesCuisine: rest.tags && rest.tags.length > 0 ? rest.tags : ['Bangladeshi', 'Fast Food'],
+          servesCuisine: rest.tags && rest.tags.length > 0 ? rest.tags : ['Biryani', 'Fast Food'],
         };
       }
     } else if (categoryIdFromRoute || pathname === '/categories' || pathname.startsWith('/categories/')) {

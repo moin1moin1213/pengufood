@@ -272,9 +272,9 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
   const origin = getRequestOrigin(req);
   const urlPath = (req.originalUrl || '/').split('?')[0];
 
-  let ogTitle = 'PenguFood (পেঙ্গুফুড) – Online Food Delivery | Family time, Food time';
+  let ogTitle = 'PenguFood (পেঙ্গুফুড) – Official Online Food Delivery Service | Family time, Food time';
   let ogDesc =
-    'PenguFood (পেঙ্গুফুড) – নম্বর ১ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম। আপনার প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে।';
+    'PenguFood (পেঙ্গুফুড) অফিশিয়াল ওয়েবসাইট – অনলাইন ফুড ডেলিভারি সার্ভিস (Online Food Delivery Service)। প্রিয় রেস্তোরাঁর বিরিয়ানি, কাচ্চি, বার্গার ও ফাস্টফুড অর্ডার করুন দ্রুত হোম ডেলিভারিতে। Family time, Food time.';
   let ogImage = `${origin}/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png`;
   const ogUrl = `${origin}${urlPath}`;
   let dynamicEntityJsonLd = '';
@@ -380,10 +380,7 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
     if (rest) {
       const rName = rest.name_bn || rest.name || 'Restaurant';
       ogTitle = `${rName} – মেন্যু ও অনলাইন অর্ডার | PenguFood (পেঙ্গুফুড)`;
-      ogDesc =
-        rest.address_bn ||
-        rest.address ||
-        `${rName}-এর সকল খাবার দেখুন ও অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ!`;
+      ogDesc = `${rName}-এর সকল খাবার দেখুন ও অর্ডার করুন PenguFood (পেঙ্গুফুড) অনলাইন ফুড ডেলিভারি সার্ভিসে!`;
       ogImage = `${origin}/api/og-media/restaurant/${encodeURIComponent(rest.id)}`;
 
       dynamicEntityJsonLd = JSON.stringify({
@@ -392,12 +389,7 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
         name: rName,
         image: ogImage,
         url: ogUrl,
-        address: {
-          '@type': 'PostalAddress',
-          streetAddress: rest.address_bn || rest.address || 'Mathbaria',
-          addressCountry: 'BD',
-        },
-        servesCuisine: ['Bangladeshi', 'Fast Food', 'Biryani'],
+        servesCuisine: ['Biryani', 'Fast Food', 'Burger'],
       });
     }
   }

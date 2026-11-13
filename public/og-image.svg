@@ -75,8 +75,8 @@
 
     <!-- Bengali Subtitle Banner -->
     <g transform="translate(0, 160)">
-      <text x="0" y="32" fill="#FFFFFF" font-family="'Hind Siliguri', system-ui, sans-serif" font-size="34" font-weight="700">পেঙ্গুফুড মঠবাড়িয়া</text>
-      <text x="0" y="70" fill="#E2E8F0" font-family="'Hind Siliguri', system-ui, sans-serif" font-size="22" font-weight="500">মঠবাড়িয়ার যেকোনো প্রান্তে দ্রুততম খাবার ডেলিভারি</text>
+      <text x="0" y="32" fill="#FFFFFF" font-family="'Hind Siliguri', system-ui, sans-serif" font-size="34" font-weight="700">পেঙ্গুফুড অনলাইন ডেলিভারি</text>
+      <text x="0" y="70" fill="#E2E8F0" font-family="'Hind Siliguri', system-ui, sans-serif" font-size="22" font-weight="500">প্রিয় রেস্তোরাঁ থেকে দ্রুততম অনলাইন ফুড ডেলিভারি সার্ভিস</text>
     </g>
 
     <!-- Feature Highlights -->
@@ -104,7 +104,7 @@
       <rect width="515" height="56" rx="14" fill="#FF6B1A" fill-opacity="0.12" stroke="#FF6B1A" stroke-opacity="0.3" stroke-width="1.5" />
       <text x="24" y="34" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="14" font-weight="600">Hotline &amp; WhatsApp:</text>
       <text x="185" y="35" fill="#FFA133" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="800">01813097020</text>
-      <text x="355" y="34" fill="#64748B" font-family="system-ui, sans-serif" font-size="13">| Mathbaria, BD</text>
+      <text x="355" y="34" fill="#64748B" font-family="system-ui, sans-serif" font-size="13">| pengufood.com</text>
     </g>
   </g>
 
@@ -117,8 +117,8 @@
     <path d="M0 28C0 12.536 12.536 0 28 0H372C387.464 0 400 12.536 400 28V80H0V28Z" fill="#1E293B" />
     <circle cx="36" cy="40" r="14" fill="#FF6B1A" />
     <path d="M31 40L35 44L42 36" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-    <text x="62" y="37" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="14" font-weight="800">মঠবাড়িয়া এক্সপ্রেস ডেলিভারি</text>
-    <text x="62" y="55" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">সদর বাজার • বন্দর রোড • হাসপাতাল মোড়</text>
+    <text x="62" y="37" fill="#F8FAFC" font-family="system-ui, sans-serif" font-size="14" font-weight="800">পেঙ্গুফুড এক্সপ্রেস ডেলিভারি</text>
+    <text x="62" y="55" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">ফাস্ট ডেলিভারি • লাইভ ট্র্যাকিং • ক্যাশ অন ডেলিভারি</text>
 
     <!-- Food Item Card 1 -->
     <g transform="translate(24, 105)">
@@ -157,7 +157,7 @@
       <rect x="20" y="52" width="220" height="6" rx="3" fill="url(#primaryGrad)" />
       <circle cx="240" cy="55" r="9" fill="#FF6B1A" stroke="#FFFFFF" stroke-width="2.5" />
 
-      <text x="20" y="85" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">মঠবাড়িয়া সদর বাজার → বন্দর রোড</text>
+      <text x="20" y="85" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="11">রেস্তোরাঁ কিচেন → আপনার ঠিকানায়</text>
       <text x="20" y="103" fill="#64748B" font-family="system-ui, sans-serif" font-size="10">অনুমানিক সময়: ১৫ মিনিট</text>
     </g>
   </g>
