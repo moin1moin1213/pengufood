@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { ENV } from './backend/config/env.ts';
@@ -12,6 +13,7 @@ import {
   serveRobotsTxt,
   serveSitemapXml,
 } from './backend/routes/seoMediaRoutes.ts';
+import { attachSupportWebSocketServer } from './backend/services/supportChatService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,6 +27,7 @@ const __dirname = path.dirname(__filename);
  */
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
 
   app.use(express.json({ limit: '15mb' }));
   app.use(applySecurityHeaders);
@@ -76,9 +79,12 @@ async function startServer() {
     });
   }
 
+  // Attach real-time WebSocket server for Live Customer-Admin Support on same port
+  attachSupportWebSocketServer(httpServer);
+
   const port = ENV.PORT || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`PenguFood 3-Tier Server running on http://0.0.0.0:${port}`);
+  httpServer.listen(port, '0.0.0.0', () => {
+    console.log(`PenguFood 3-Tier Server + Live Support WS running on http://0.0.0.0:${port}`);
   });
 }
 

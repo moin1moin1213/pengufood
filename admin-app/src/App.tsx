@@ -18,6 +18,7 @@ import { AdminPromotionsPage } from '../../src/pages/admin/AdminPromotionsPage';
 import { AdminRestaurantsPage } from '../../src/pages/admin/AdminRestaurantsPage';
 import { AdminRiderMapPage } from '../../src/pages/admin/AdminRiderMapPage';
 import { AdminRidersPage } from '../../src/pages/admin/AdminRidersPage';
+import { AdminSupportPage } from '../../src/pages/admin/AdminSupportPage';
 import { Store, subscribeToStore } from '../../src/services/store';
 
 function AdminWebsiteContent() {
@@ -98,6 +99,7 @@ function AdminWebsiteContent() {
           {pathname.startsWith('/admin/delivery') && <AdminDeliveryPage />}
           {pathname.startsWith('/admin/promotions') && <AdminPromotionsPage />}
           {pathname.startsWith('/admin/finance') && <AdminFinancePage />}
+          {pathname.startsWith('/admin/support') && <AdminSupportPage />}
         </main>
       </div>
     </div>

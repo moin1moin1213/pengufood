@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from '../../components/common/Logo';
+import { openLiveSupportChat } from '../../components/customer/LiveSupportWidget';
 import { useAuth } from '../../context/AuthContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -777,6 +778,29 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 ? 'অর্ডার ট্র্যাকিং, রেস্তোরাঁ পার্টনারশিপ বা যেকোনো জিজ্ঞাসায় সকাল ৯টা থেকে রাত ১০টা পর্যন্ত আমাদের কাস্টমার কেয়ারে যোগাযোগ করুন:'
                 : 'Need help with an order or want to partner with us? Reach out between 9:00 AM and 10:00 PM:'}
             </p>
+
+            <button
+              type="button"
+              onClick={() => openLiveSupportChat()}
+              className="w-full p-4 rounded-xl bg-gradient-to-r from-[#FF6B1A] to-orange-500 hover:from-[#e55a0d] hover:to-orange-600 text-white flex items-center justify-between gap-3.5 transition-all shadow-sm cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 text-left">
+                <div className="w-11 h-11 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
+                  <Headphones className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="block text-sm font-extrabold">
+                    {lang === 'bn' ? 'লাইভ চ্যাট সাপোর্ট শুরু করুন' : 'Start Live Support Chat'}
+                  </span>
+                  <span className="block text-[11px] text-orange-50">
+                    {lang === 'bn'
+                      ? 'অ্যাপের ভেতর থেকেই সরাসরি সাপোর্ট টিমের সাথে কথা বলুন'
+                      : 'Chat directly with our support team in real time'}
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 shrink-0" />
+            </button>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a

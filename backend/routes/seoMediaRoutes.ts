@@ -292,6 +292,7 @@ export async function serveLlmsTxt(req: Request, res: Response): Promise<void> {
     `- Full Food Menu: ${origin}/menu`,
     `- Popular Foods: ${origin}/popular`,
     `- Food Categories: ${origin}/categories`,
+    `- Restaurant Partner Portal: https://partner.pengufood.com`,
     '',
     topRests ? `## পার্টনার রেস্তোরাঁ সমূহ (Partner Restaurants)\n${topRests}\n` : '',
     topFoods ? `## জনপ্রিয় খাবারের মেনু ও দাম (Live Food Menu & Prices)\n${topFoods}\n` : '',
@@ -317,7 +318,6 @@ export async function serveSitemapXml(req: Request, res: Response): Promise<void
     { path: '/menu', priority: '0.9', changefreq: 'daily' },
     { path: '/popular', priority: '0.9', changefreq: 'daily' },
     { path: '/categories', priority: '0.8', changefreq: 'weekly' },
-    { path: '/restaurant-portal', priority: '0.7', changefreq: 'weekly' },
   ];
 
   const urlEntries: string[] = [];

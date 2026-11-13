@@ -4,6 +4,7 @@ import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
 import { hubRouter } from './routes/hubRoutes.ts';
 import { seoMediaRouter } from './routes/seoMediaRoutes.ts';
 import { supabaseProxyRouter } from './routes/supabaseProxyRoutes.ts';
+import { supportRouter } from './routes/supportRoutes.ts';
 import { syncVaultWithDatabase } from './services/adminVault.ts';
 
 /**
@@ -27,9 +28,12 @@ backendApiRouter.use('/admin', adminAuthRouter);
 // 2. Central 4-Website Synchronization Hub (/api/hub/*)
 backendApiRouter.use('/hub', hubRouter);
 
-// 3. Supabase RBAC Database & Storage Proxy Routes (/api/supabase/*, /api/v1/catalog, /api/security/*)
+// 3. Real-Time Live Support Chat Routes (/api/support/*)
+backendApiRouter.use('/support', supportRouter);
+
+// 4. Supabase RBAC Database & Storage Proxy Routes (/api/supabase/*, /api/v1/catalog, /api/security/*)
 backendApiRouter.use('/', supabaseProxyRouter);
 
-// 4. Dynamic Social OpenGraph & SEO Media Routes (/api/seo-sync, /api/og-media/*)
+// 5. Dynamic Social OpenGraph & SEO Media Routes (/api/seo-sync, /api/og-media/*)
 backendApiRouter.use('/', seoMediaRouter);
 

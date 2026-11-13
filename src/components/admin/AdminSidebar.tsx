@@ -2,6 +2,7 @@ import {
   BarChart3,
   Bike,
   ExternalLink,
+  Headphones,
   Layers,
   LayoutDashboard,
   LogOut,
@@ -15,10 +16,11 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store } from '../../services/store';
+import { fetchAllSupportConversations } from '../../services/supportChatClient';
 import { Logo } from '../common/Logo';
 
 interface AdminSidebarProps {
@@ -36,6 +38,24 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 }) => {
   const { lang, t } = useLanguage();
   const { logout, currentUser } = useAuth();
+  const [unreadSupportCount, setUnreadSupportCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const refreshUnread = () => {
+      fetchAllSupportConversations().then((list) => {
+        if (!active) return;
+        const count = list.reduce((sum, c) => sum + (c.unreadAdmin || 0), 0);
+        setUnreadSupportCount(count);
+      });
+    };
+    refreshUnread();
+    const timer = setInterval(refreshUnread, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [currentRoute]);
 
   const orders = Store.getOrders();
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
@@ -128,6 +148,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: Users,
       badge: null,
       badgeColor: '',
+    },
+    {
+      id: 'support',
+      label: lang === 'bn' ? 'লাইভ সাপোর্ট' : 'Live Support',
+      route: '/admin/support',
+      icon: Headphones,
+      badge: unreadSupportCount > 0 ? unreadSupportCount : null,
+      badgeColor: 'bg-emerald-500',
     },
   ];
 

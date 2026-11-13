@@ -1760,6 +1760,161 @@ router.post('/rider/reset-password', async (req: Request, res: Response) => {
   });
 });
 
+// =========================================================================
+// LIVE SUPPORT CHAT ENDPOINTS FOR VERCEL SERVERLESS (SUPABASE BACKED)
+// =========================================================================
+interface ServerlessSupportMsg {
+  id: string;
+  roomId: string;
+  senderRole: 'customer' | 'admin';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+interface ServerlessSupportConv {
+  roomId: string;
+  customerName: string;
+  customerPhone: string;
+  status: 'open' | 'resolved';
+  unreadAdmin: number;
+  unreadCustomer: number;
+  createdAt: string;
+  updatedAt: string;
+  messages: ServerlessSupportMsg[];
+}
+
+async function loadVercelSupportChats(): Promise<ServerlessSupportConv[]> {
+  if (!serverSupabase) return [];
+  try {
+    const { data } = await serverSupabase
+      .from('admin_security_vault')
+      .select('password_hash')
+      .eq('id', 'support_live_chats')
+      .maybeSingle();
+    if (data?.password_hash) {
+      const parsed = JSON.parse(data.password_hash);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+async function saveVercelSupportChats(convs: ServerlessSupportConv[]): Promise<void> {
+  if (!serverSupabase) return;
+  try {
+    await serverSupabase.from('admin_security_vault').upsert(
+      {
+        id: 'support_live_chats',
+        password_salt: String(Date.now()),
+        password_hash: JSON.stringify(convs),
+        algorithm: 'json-support-v1',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+router.get('/support/conversations', async (req: Request, res: Response) => {
+  const convs = await loadVercelSupportChats();
+  const roomId = typeof req.query.roomId === 'string' ? req.query.roomId.trim() : '';
+  if (roomId) {
+    res.json({
+      success: true,
+      conversation: convs.find((c) => c.roomId === roomId) || null,
+    });
+    return;
+  }
+  convs.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  res.json({ success: true, conversations: convs });
+});
+
+router.post('/support/messages', async (req: Request, res: Response) => {
+  const { id, roomId, senderRole, senderName, customerPhone, text } = req.body || {};
+  if (!roomId || typeof roomId !== 'string' || !text || typeof text !== 'string' || !text.trim()) {
+    res.status(400).json({ success: false, message: 'Missing roomId or text' });
+    return;
+  }
+  const cleanRoom = roomId.trim();
+  const role: 'customer' | 'admin' = senderRole === 'admin' ? 'admin' : 'customer';
+  const nowIso = new Date().toISOString();
+  const msgId = id ? String(id) : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const convs = await loadVercelSupportChats();
+  let conv = convs.find((c) => c.roomId === cleanRoom);
+  if (!conv) {
+    conv = {
+      roomId: cleanRoom,
+      customerName: role === 'customer' ? String(senderName || 'গ্রাহক') : 'গ্রাহক',
+      customerPhone: String(customerPhone || ''),
+      status: 'open',
+      unreadAdmin: 0,
+      unreadCustomer: 0,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      messages: [],
+    };
+    convs.push(conv);
+  }
+
+  const existing = conv.messages.find((m) => m.id === msgId);
+  if (existing) {
+    res.json({ success: true, conversation: conv, message: existing, duplicate: true });
+    return;
+  }
+
+  if (role === 'customer') {
+    if (senderName) conv.customerName = String(senderName);
+    if (customerPhone) conv.customerPhone = String(customerPhone);
+  }
+
+  const newMsg: ServerlessSupportMsg = {
+    id: msgId,
+    roomId: cleanRoom,
+    senderRole: role,
+    senderName: role === 'admin' ? String(senderName || 'PenguFood Support') : conv.customerName,
+    text: text.trim(),
+    createdAt: nowIso,
+  };
+  conv.messages.push(newMsg);
+  conv.updatedAt = nowIso;
+  conv.status = 'open';
+  if (role === 'customer') conv.unreadAdmin = (conv.unreadAdmin || 0) + 1;
+  else conv.unreadCustomer = (conv.unreadCustomer || 0) + 1;
+
+  await saveVercelSupportChats(convs);
+  res.json({ success: true, conversation: conv, message: newMsg, duplicate: false });
+});
+
+router.post('/support/read', async (req: Request, res: Response) => {
+  const { roomId, readerRole } = req.body || {};
+  const convs = await loadVercelSupportChats();
+  const conv = convs.find((c) => c.roomId === String(roomId || '').trim()) || null;
+  if (conv) {
+    if (readerRole === 'admin') conv.unreadAdmin = 0;
+    else conv.unreadCustomer = 0;
+    await saveVercelSupportChats(convs);
+  }
+  res.json({ success: true, conversation: conv });
+});
+
+router.post('/support/status', async (req: Request, res: Response) => {
+  const { roomId, status } = req.body || {};
+  const convs = await loadVercelSupportChats();
+  const conv = convs.find((c) => c.roomId === String(roomId || '').trim()) || null;
+  if (conv) {
+    conv.status = status === 'resolved' ? 'resolved' : 'open';
+    conv.updatedAt = new Date().toISOString();
+    await saveVercelSupportChats(convs);
+  }
+  res.json({ success: true, conversation: conv });
+});
+
 router.post('/seo-sync', (_req: Request, res: Response) => {
   res.json({ success: true });
 });

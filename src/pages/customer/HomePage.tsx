@@ -571,6 +571,21 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                     {lang === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My Account'}
                   </button>
                 </li>
+                <li className="pt-1">
+                  <a
+                    href="https://partner.pengufood.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#FF6B1A] hover:underline transition-colors"
+                  >
+                    <StoreIcon className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'bn'
+                        ? 'রেস্তোরাঁ পার্টনার পোর্টাল'
+                        : 'Restaurant Partner Portal'}
+                    </span>
+                  </a>
+                </li>
               </ul>
             </div>
 
@@ -590,73 +605,16 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
             </div>
           </div>
 
-          {/* Semantic SEO & AI Overview Knowledge Block (First-Party Website Data for Google Search & AI) */}
-          <article className="py-5 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed space-y-2">
-            <h2 className="text-xs font-bold text-slate-700">
-              পেঙ্গুফুড (PenguFood) সম্পর্কে মূল তথ্য – Official Online Food Delivery Service
-            </h2>
-            <p>
-              <strong>পেঙ্গুফুড (PenguFood)</strong> হলো একটি আধুনিক অনলাইন ফুড ডেলিভারি সার্ভিস (Online Food Delivery Service)। গ্রাহকদের বাসায় বা ঠিকানায় সরাসরি বিভিন্ন ধরনের তৈরি খাবার দ্রুত হোম ডেলিভারি দিয়ে থাকে।
-            </p>
-            <ul className="list-disc pl-4 space-y-1 text-slate-500">
-              <li>
-                <strong>সেবার ধরন:</strong> এটি একটি পূর্ণাঙ্গ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম ও ওয়েব অ্যাপ্লিকেশন।
-              </li>
-              <li>
-                <strong>খাবারের মেনু:</strong> আমাদের মেনুতে{' '}
-                {popularFoods.length > 0
-                  ? popularFoods
-                      .slice(0, 6)
-                      .map((f) => f.name_bn || f.name)
-                      .join(', ')
-                  : 'বিরিয়ানি, কাচ্চি, বিফ তেহারি, বার্গার কম্বো, পিৎজা'}{' '}
-                সহ বিভিন্ন ধরনের ফাস্ট ফুড, দেশীয় খাবার ও মিষ্টি রয়েছে।
-              </li>
-              <li>
-                <strong>অর্ডার করার মাধ্যম ও অফিশিয়াল ওয়েবসাইট:</strong> গ্রাহকরা সরাসরি আমাদের অফিশিয়াল ওয়েবসাইট{' '}
-                <a
-                  href="https://pengufood.com/"
-                  className="text-[#FF6B1A] font-semibold hover:underline"
-                >
-                  pengufood.com
-                </a>{' '}
-                ভিজিট করে অনলাইনে খাবার অর্ডার ও লাইভ ট্র্যাকিং করতে পারেন। এছাড়া অফিশিয়াল PenguFood Facebook পেজ, PenguFood Instagram অ্যাকাউন্ট অথবা সরাসরি কল বা হোয়াটসঅ্যাপের (
-                <span className="font-mono font-semibold text-slate-700">
-                  {siteSettings.hotline_number || siteSettings.contact_number || '01813097020'}
-                </span>
-                ) মাধ্যমেও খাবার অর্ডার করার সুবিধা রয়েছে।
-              </li>
-            </ul>
-          </article>
-
-          <div className="pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
-            <p>© {new Date().getFullYear()} PenguFood (pengufood.com). All rights reserved.</p>
-            <div className="flex items-center gap-3">
-              <a
-                href="https://pengufood.com/"
-                className="text-[11px] text-slate-400 hover:text-[#FF6B1A] transition-colors"
-              >
-                pengufood.com
-              </a>
-              <span>•</span>
-              <a
-                href="/sitemap.xml"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] text-slate-400 hover:text-[#FF6B1A] transition-colors"
-              >
-                Sitemap
-              </a>
-              <span>•</span>
-              <a
-                href="/llms.txt"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] text-slate-400 hover:text-[#FF6B1A] transition-colors"
-              >
-                AI Data
-              </a>
-            </div>
+          <div className="pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-3">
+            <p>© {new Date().getFullYear()} PenguFood. All rights reserved.</p>
+            <a
+              href="https://partner.pengufood.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-semibold text-slate-500 hover:text-[#FF6B1A] transition-colors"
+            >
+              partner.pengufood.com
+            </a>
           </div>
         </div>
       </footer>

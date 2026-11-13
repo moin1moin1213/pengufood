@@ -1,7 +1,8 @@
-import { Heart, MessageCircle } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { PhonePushNotificationBar } from './components/common/PhonePushNotificationBar';
 import { FoodModal } from './components/customer/FoodModal';
+import { LiveSupportWidget } from './components/customer/LiveSupportWidget';
 import { MobileBottomNav } from './components/customer/MobileBottomNav';
 import { Navbar } from './components/customer/Navbar';
 import { SplashScreen } from './components/customer/SplashScreen';
@@ -517,24 +518,8 @@ function AppContent() {
       {/* Quick Details Modal for food clicks */}
       <FoodModal food={selectedFood} onClose={() => setSelectedFood(null)} />
 
-      {/* Floating WhatsApp Help Button */}
-      <aside
-        aria-label="WhatsApp Support"
-        className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-40"
-      >
-        <a
-          href="https://wa.me/8801813097020?text=Hello%20PenguFood"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Chat on WhatsApp 01813097020"
-          className="flex items-center gap-2 px-3.5 py-2.5 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 group focus:outline-hidden focus:ring-2 focus:ring-[#25D366] focus:ring-offset-2"
-        >
-          <MessageCircle className="w-5 h-5 fill-white text-[#25D366] shrink-0" />
-          <span className="hidden sm:inline text-xs font-bold tracking-tight">
-            WhatsApp: <span className="font-mono">01813097020</span>
-          </span>
-        </a>
-      </aside>
+      {/* Real-Time Live Support Chat Widget */}
+      <LiveSupportWidget />
 
       {/* Floating Favorites Action Feedback Toast */}
       {toast && (
