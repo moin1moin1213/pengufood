@@ -5,7 +5,23 @@ Allow: /popular
 Allow: /categories
 Allow: /restaurant/
 Allow: /food/
+Allow: /llms.txt
 Disallow: /admin
 Disallow: /api/
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
 
 Sitemap: https://pengufood.com/sitemap.xml

@@ -190,6 +190,40 @@ function getRequestOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
+async function ensureLiveCatalogLoaded(): Promise<{
+  foods: SeoFoodItem[];
+  restaurants: SeoRestaurantItem[];
+  categories: SeoCategoryItem[];
+}> {
+  if (
+    serverSupabase &&
+    (seoCatalog.restaurants.length === 0 || seoCatalog.foods.length === 0)
+  ) {
+    try {
+      const [restRes, foodRes, catRes] = await Promise.all([
+        serverSupabase
+          .from('restaurants')
+          .select('id,name,name_bn,address,address_bn,delivery_time,rating,min_order,image_url')
+          .limit(100),
+        serverSupabase
+          .from('foods')
+          .select('id,name,name_bn,description,description_bn,price,image_url')
+          .limit(300),
+        serverSupabase
+          .from('categories')
+          .select('id,name,name_bn,icon,image_url')
+          .limit(50),
+      ]);
+      if (restRes.data && restRes.data.length > 0) seoCatalog.restaurants = restRes.data;
+      if (foodRes.data && foodRes.data.length > 0) seoCatalog.foods = foodRes.data;
+      if (catRes.data && catRes.data.length > 0) seoCatalog.categories = catRes.data;
+    } catch {
+      // fallback to cached catalog
+    }
+  }
+  return seoCatalog;
+}
+
 export function serveRobotsTxt(req: Request, res: Response): void {
   const origin = getRequestOrigin(req);
   const robotsTxt = [
@@ -200,8 +234,24 @@ export function serveRobotsTxt(req: Request, res: Response): void {
     'Allow: /categories',
     'Allow: /restaurant/',
     'Allow: /food/',
+    'Allow: /llms.txt',
     'Disallow: /admin',
     'Disallow: /api/',
+    '',
+    'User-agent: Googlebot',
+    'Allow: /',
+    '',
+    'User-agent: Google-Extended',
+    'Allow: /',
+    '',
+    'User-agent: OAI-SearchBot',
+    'Allow: /',
+    '',
+    'User-agent: GPTBot',
+    'Allow: /',
+    '',
+    'User-agent: PerplexityBot',
+    'Allow: /',
     '',
     `Sitemap: ${origin}/sitemap.xml`,
   ].join('\n');
@@ -211,25 +261,56 @@ export function serveRobotsTxt(req: Request, res: Response): void {
   res.send(robotsTxt);
 }
 
+export async function serveLlmsTxt(req: Request, res: Response): Promise<void> {
+  const origin = getRequestOrigin(req);
+  const catalog = await ensureLiveCatalogLoaded();
+
+  const topFoods = catalog.foods
+    .slice(0, 20)
+    .map((f) => `- ${f.name_bn || f.name}${f.price ? ` (৳${f.price})` : ''} — ${origin}/food/${encodeURIComponent(f.id)}`)
+    .join('\n');
+
+  const topRests = catalog.restaurants
+    .slice(0, 15)
+    .map((r) => `- ${r.name_bn || r.name} — ${origin}/restaurant/${encodeURIComponent(r.id)}`)
+    .join('\n');
+
+  const content = [
+    '# পেঙ্গুফুড (PenguFood) – Official Online Food Delivery Service',
+    '',
+    '> পেঙ্গুফুড (PenguFood) হলো একটি আধুনিক অনলাইন ফুড ডেলিভারি সার্ভিস (Online Food Delivery Service)। গ্রাহকদের বাসায় বা ঠিকানায় সরাসরি বিভিন্ন ধরনের তৈরি খাবার দ্রুত হোম ডেলিভারি দিয়ে থাকে। অফিশিয়াল ওয়েবসাইট: https://pengufood.com/',
+    '',
+    '## পেঙ্গুফুড সম্পর্কে মূল তথ্য (Key Information)',
+    '- **সেবার ধরন (Service Type)**: এটি একটি পূর্ণাঙ্গ অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম ও ওয়েব অ্যাপ্লিকেশন (Online Food Delivery Service)।',
+    '- **অফিশিয়াল ওয়েবসাইট (Official Website)**: https://pengufood.com/ (সরাসরি অনলাইনে খাবার অর্ডার ও লাইভ ডেলিভারি ট্র্যাকিং সুবিধা)।',
+    '- **অর্ডার করার মাধ্যম (How to Order)**: গ্রাহকরা সরাসরি অফিশিয়াল ওয়েবসাইট https://pengufood.com ভিজিট করে অনলাইনে অর্ডার করতে পারেন। এছাড়া অফিশিয়াল PenguFood Facebook পেজ, PenguFood Instagram অ্যাকাউন্ট অথবা সরাসরি কল বা হোয়াটসঅ্যাপের (01813097020) মাধ্যমেও খাবার অর্ডার করার সুবিধা রয়েছে।',
+    '- **খাবারের মেনু (Food Menu)**: বিরিয়ানি, কাচ্চি, বিফ তেহারি, বার্গার কম্বো, পিৎজা, ফাস্ট ফুড, দেশীয় খাবার ও মিষ্টি।',
+    '- **পেমেন্ট সুবিধা (Payment Methods)**: ক্যাশ অন ডেলিভারি (Cash on Delivery), বিকাশ (bKash), নগদ (Nagad)।',
+    '',
+    '## গুরুত্বপূর্ণ ওয়েবসাইট লিংক (Primary Links)',
+    `- Home / Official Website: ${origin}/`,
+    `- Full Food Menu: ${origin}/menu`,
+    `- Popular Foods: ${origin}/popular`,
+    `- Food Categories: ${origin}/categories`,
+    '',
+    topRests ? `## পার্টনার রেস্তোরাঁ সমূহ (Partner Restaurants)\n${topRests}\n` : '',
+    topFoods ? `## জনপ্রিয় খাবারের মেনু ও দাম (Live Food Menu & Prices)\n${topFoods}\n` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=1800');
+  res.send(content);
+}
+
 export async function serveSitemapXml(req: Request, res: Response): Promise<void> {
   const origin = getRequestOrigin(req);
   const nowIso = new Date().toISOString().split('T')[0];
 
-  let restaurants = seoCatalog.restaurants || [];
-  let foods = seoCatalog.foods || [];
-
-  if (serverSupabase && (restaurants.length === 0 || foods.length === 0)) {
-    try {
-      const [restRes, foodRes] = await Promise.all([
-        serverSupabase.from('restaurants').select('id,name,name_bn').limit(100),
-        serverSupabase.from('foods').select('id,name,name_bn').limit(300),
-      ]);
-      if (restRes.data && restRes.data.length > 0) restaurants = restRes.data;
-      if (foodRes.data && foodRes.data.length > 0) foods = foodRes.data;
-    } catch {
-      // fallback to cached catalog
-    }
-  }
+  const catalog = await ensureLiveCatalogLoaded();
+  const restaurants = catalog.restaurants || [];
+  const foods = catalog.foods || [];
 
   const staticRoutes = [
     { path: '/', priority: '1.0', changefreq: 'daily' },
@@ -271,6 +352,7 @@ export async function serveSitemapXml(req: Request, res: Response): Promise<void
 export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise<string> {
   const origin = getRequestOrigin(req);
   const urlPath = (req.originalUrl || '/').split('?')[0];
+  const catalog = await ensureLiveCatalogLoaded();
 
   let ogTitle = 'PenguFood (পেঙ্গুফুড) – Official Online Food Delivery Service | Family time, Food time';
   let ogDesc =
@@ -293,7 +375,7 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
       : '';
     const catIdParam = String(req.query?.id || req.query?.category || catIdFromPath || '').trim();
     const matchedCat = catIdParam
-      ? seoCatalog.categories.find((c) => c.id === catIdParam)
+      ? catalog.categories.find((c) => c.id === catIdParam)
       : undefined;
 
     if (matchedCat) {
@@ -305,7 +387,7 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
         : `${cName} ক্যাটাগরির সকল সুস্বাদু খাবার দেখুন ও অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ।`;
       ogImage = `${origin}/api/og-media/category/${encodeURIComponent(matchedCat.id)}`;
     } else {
-      const catNames = seoCatalog.categories
+      const catNames = catalog.categories
         .slice(0, 6)
         .map((c) => c.name_bn || c.name)
         .filter(Boolean)
@@ -314,25 +396,13 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
       ogDesc = catNames
         ? `${catNames} সহ আপনার পছন্দের ক্যাটাগরি থেকে খাবার অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ দ্রুত হোম ডেলিভারিতে।`
         : 'বিরিয়ানি, ফাস্টফুড, বার্গার, মিষ্টি ও পানীয়—আপনার পছন্দের ক্যাটাগরি থেকে খাবার অর্ডার করুন PenguFood (পেঙ্গুফুড)-এ।';
-      if (seoCatalog.categories[0]?.id) {
-        ogImage = `${origin}/api/og-media/category/${encodeURIComponent(seoCatalog.categories[0].id)}`;
+      if (catalog.categories[0]?.id) {
+        ogImage = `${origin}/api/og-media/category/${encodeURIComponent(catalog.categories[0].id)}`;
       }
     }
   } else if (urlPath.startsWith('/food/')) {
     const foodId = decodeURIComponent(urlPath.replace('/food/', '').trim());
-    let food = seoCatalog.foods.find((f) => f.id === foodId);
-    if (!food && serverSupabase) {
-      try {
-        const { data } = await serverSupabase
-          .from('foods')
-          .select('id,name,name_bn,description,description_bn,price,image_url')
-          .eq('id', foodId)
-          .maybeSingle();
-        if (data) food = data;
-      } catch {
-        // ignore
-      }
-    }
+    const food = catalog.foods.find((f) => f.id === foodId);
     if (food) {
       const fName = food.name_bn || food.name || 'Food Item';
       const priceTag = food.price ? ` – ৳${food.price}` : '';
@@ -364,19 +434,7 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
     }
   } else if (urlPath.startsWith('/restaurant/')) {
     const restId = decodeURIComponent(urlPath.replace('/restaurant/', '').trim());
-    let rest = seoCatalog.restaurants.find((r) => r.id === restId);
-    if (!rest && serverSupabase) {
-      try {
-        const { data } = await serverSupabase
-          .from('restaurants')
-          .select('id,name,name_bn,address,address_bn,image_url')
-          .eq('id', restId)
-          .maybeSingle();
-        if (data) rest = data;
-      } catch {
-        // ignore
-      }
-    }
+    const rest = catalog.restaurants.find((r) => r.id === restId);
     if (rest) {
       const rName = rest.name_bn || rest.name || 'Restaurant';
       ogTitle = `${rName} – মেন্যু ও অনলাইন অর্ডার | PenguFood (পেঙ্গুফুড)`;
@@ -390,6 +448,34 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
         image: ogImage,
         url: ogUrl,
         servesCuisine: ['Biryani', 'Fast Food', 'Burger'],
+      });
+    }
+  } else if (urlPath === '/' || urlPath === '') {
+    // Inject live menu ItemList into homepage JSON-LD so Google reads live website items directly
+    if (catalog.foods.length > 0) {
+      dynamicEntityJsonLd = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: 'PenguFood (পেঙ্গুফুড) অনলাইন খাবারের মেনু',
+        description:
+          'পেঙ্গুফুড (PenguFood) অফিশিয়াল ওয়েবসাইট https://pengufood.com-এর জনপ্রিয় খাবারের মেনু ও দাম।',
+        url: 'https://pengufood.com/menu',
+        numberOfItems: Math.min(catalog.foods.length, 16),
+        itemListElement: catalog.foods.slice(0, 16).map((f, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          item: {
+            '@type': 'Product',
+            name: f.name_bn || f.name || 'Food Item',
+            url: `https://pengufood.com/food/${encodeURIComponent(f.id)}`,
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'BDT',
+              price: String(f.price || 0),
+              availability: 'https://schema.org/InStock',
+            },
+          },
+        })),
       });
     }
   }
@@ -449,5 +535,28 @@ export async function buildDynamicOgHtml(rawHtml: string, req: Request): Promise
     );
   }
 
+  // Inject live database food & restaurant items into the server-rendered HTML so Googlebot & AI Crawlers read live data from the website
+  const liveFoodSummary = catalog.foods
+    .slice(0, 12)
+    .map((f) => `${escapeHtmlAttr(f.name_bn || f.name || '')}${f.price ? ` (৳${f.price})` : ''}`)
+    .filter(Boolean)
+    .join(', ');
+
+  const liveRestSummary = catalog.restaurants
+    .slice(0, 8)
+    .map((r) => escapeHtmlAttr(r.name_bn || r.name || ''))
+    .filter(Boolean)
+    .join(', ');
+
+  if (liveFoodSummary || liveRestSummary) {
+    const dynamicCatalogHtml = `
+        <section id="pengu-live-catalog-seo">
+          ${liveFoodSummary ? `<p><strong>লাইভ খাবারের মেনু ও দাম:</strong> ${liveFoodSummary}।</p>` : ''}
+          ${liveRestSummary ? `<p><strong>পার্টনার রেস্তোরাঁ সমূহ:</strong> ${liveRestSummary}।</p>` : ''}
+        </section>`;
+    html = html.replace('<!-- PENGU_SSR_LIVE_CATALOG -->', dynamicCatalogHtml);
+  }
+
   return html;
 }
+

@@ -8,6 +8,7 @@ import { backendApiRouter } from './backend/index.ts';
 import { applySecurityHeaders } from './backend/middleware/security.ts';
 import {
   buildDynamicOgHtml,
+  serveLlmsTxt,
   serveRobotsTxt,
   serveSitemapXml,
 } from './backend/routes/seoMediaRoutes.ts';
@@ -28,9 +29,10 @@ async function startServer() {
   app.use(express.json({ limit: '15mb' }));
   app.use(applySecurityHeaders);
 
-  // SEO Crawling Endpoints: /robots.txt & /sitemap.xml
+  // SEO & AI Crawling Endpoints: /robots.txt, /sitemap.xml, & /llms.txt
   app.get('/robots.txt', serveRobotsTxt);
   app.get('/sitemap.xml', serveSitemapXml);
+  app.get('/llms.txt', serveLlmsTxt);
 
   // Mount the dedicated, isolated Backend API Service under /api
   app.use('/api', backendApiRouter);
