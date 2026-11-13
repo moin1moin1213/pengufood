@@ -628,7 +628,7 @@ router.post('/admin/change-password', async (req: Request, res: Response) => {
   res.json({
     success: true,
     token: createAdminSessionToken(),
-    message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়ে Server ও Supabase SQL-এ সেভ হয়েছে!',
+    message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন ও নিরাপদভাবে সংরক্ষণ করা হয়েছে!',
   });
 });
 

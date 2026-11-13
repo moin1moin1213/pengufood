@@ -169,8 +169,7 @@ adminAuthRouter.post('/change-password', async (req: Request, res: Response) => 
     success: true,
     token: freshToken,
     syncedWithSupabaseSql: Boolean(updatedVault.syncedWithSupabaseSql),
-    message:
-      'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়ে Node.js Server এবং Supabase SQL (`admin_security_vault`) ডাটাবেজে এনক্রিপ্টেড (Scrypt Hash) হিসেবে সেভ হয়েছে!',
+    message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন ও নিরাপদভাবে সংরক্ষণ করা হয়েছে!',
   });
 });
 

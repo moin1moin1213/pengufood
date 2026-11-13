@@ -322,22 +322,6 @@ export const AdminSupportPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 self-start">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500'
-              }`}
-            />
-            <span>
-              {isConnected
-                ? lang === 'bn'
-                  ? 'রিয়েল-টাইম সংযুক্ত'
-                  : 'Real-time Connected'
-                : lang === 'bn'
-                ? 'লাইভ অটো-সিঙ্ক চালু'
-                : 'Live Auto-Sync Active'}
-            </span>
-          </div>
           <button
             type="button"
             onClick={() => syncConversationsHttp(true)}

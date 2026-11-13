@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { PhonePushNotificationBar } from '../../src/components/common/PhonePushNotificationBar';
+import { PortalFooter } from '../../src/components/common/PortalFooter';
 import { AuthProvider } from '../../src/context/AuthContext';
 import { CartProvider } from '../../src/context/CartContext';
 import { FavoritesProvider } from '../../src/context/FavoritesContext';
@@ -55,11 +56,14 @@ function PartnerWebsiteContent() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-[#202124]">
       <PhonePushNotificationBar role="partner" />
-      {showDashboard || pathname === '/dashboard' || pathname === '/restaurant/dashboard' ? (
-        <RestaurantDashboardPage navigate={navigate} />
-      ) : (
-        <RestaurantAuthPage navigate={navigate} />
-      )}
+      <div className="flex-1 flex flex-col">
+        {showDashboard || pathname === '/dashboard' || pathname === '/restaurant/dashboard' ? (
+          <RestaurantDashboardPage navigate={navigate} />
+        ) : (
+          <RestaurantAuthPage navigate={navigate} />
+        )}
+      </div>
+      <PortalFooter portal="partner" />
     </div>
   );
 }

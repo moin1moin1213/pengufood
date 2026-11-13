@@ -3572,11 +3572,11 @@ export const Store = {
   // Push all local catalog and settings to Supabase
   async syncAllToSupabase(): Promise<{ success: boolean; message: string; count: number }> {
     if (!isSupabaseConnected()) {
-      return { success: false, message: 'Supabase credentials are not configured yet.', count: 0 };
+      return { success: false, message: 'ডাটাবেজ সংযোগ প্রস্তুত নয়।', count: 0 };
     }
     const client = getSupabaseClient();
     if (!client) {
-      return { success: false, message: 'Could not initialize Supabase client.', count: 0 };
+      return { success: false, message: 'সার্ভারের সাথে সংযোগ করা যায়নি।', count: 0 };
     }
 
     try {
@@ -3679,23 +3679,23 @@ export const Store = {
 
       return {
         success: true,
-        message: `Mathbaria catalog synced to Supabase! (${totalSynced} items uploaded)`,
+        message: `ক্যাটালগ সফলভাবে আপডেট হয়েছে! (${totalSynced} আইটেম)`,
         count: totalSynced,
       };
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sync to Supabase failed';
+      const msg = err instanceof Error ? err.message : 'ডেটা আপডেট করা যায়নি';
       return { success: false, message: msg, count: 0 };
     }
   },
 
-  // Pull real data from Supabase into Store
+  // Pull real data from database into Store
   async fetchFromSupabase(): Promise<{ success: boolean; message: string; count: number }> {
     if (!isSupabaseConnected()) {
-      return { success: false, message: 'Supabase credentials are not configured yet.', count: 0 };
+      return { success: false, message: 'ডাটাবেজ সংযোগ প্রস্তুত নয়।', count: 0 };
     }
     const client = getSupabaseClient();
     if (!client) {
-      return { success: false, message: 'Could not initialize Supabase client.', count: 0 };
+      return { success: false, message: 'সার্ভারের সাথে সংযোগ করা যায়নি।', count: 0 };
     }
 
     try {
@@ -3814,11 +3814,11 @@ export const Store = {
 
       return {
         success: true,
-        message: `Successfully loaded ${totalFetched} records from Supabase cloud database!`,
+        message: `সফলভাবে ${totalFetched}টি তথ্য লোড করা হয়েছে!`,
         count: totalFetched,
       };
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Fetch from Supabase failed';
+      const msg = err instanceof Error ? err.message : 'তথ্য লোড করা যায়নি';
       return { success: false, message: msg, count: 0 };
     }
   },

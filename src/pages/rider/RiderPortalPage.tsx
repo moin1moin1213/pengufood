@@ -24,7 +24,6 @@ import {
   ExternalLink,
   Copy,
   Check,
-  Radio,
   Gauge,
 } from 'lucide-react';
 import { Store, subscribeToStore } from '../../services/store';
@@ -215,11 +214,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   // every 5 seconds while an active order is being delivered
   const {
     coords: bgGpsCoords,
-    isTracking: isBgGpsTracking,
     isSyncing: isBgGpsSyncing,
-    lastSyncedAt: bgGpsLastSyncedAt,
-    syncCount: bgGpsSyncCount,
-    error: bgGpsError,
     manualSync: triggerManualBgSync,
   } = useRiderGeolocation({
     riderId: currentRider?.id,
@@ -301,7 +296,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
     try {
       await triggerManualBgSync();
-      showToast('লাইভ জিপিএস লোকেশন সফলভাবে Supabase ডাটাবেসে সিঙ্ক হয়েছে!');
+      showToast('আপনার বর্তমান লোকেশন আপডেট হয়েছে!');
     } catch {
       setLocationNotice('জিপিএস লোকেশন পাওয়া যায়নি। ব্রাউজারের Location Permission চেক করুন।');
     } finally {
@@ -913,15 +908,15 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-          {/* Manual GPS Sync Button */}
+          {/* Manual Location Refresh Button */}
           <button
             onClick={handleManualLocationSync}
             disabled={isUpdatingLocation || isBgGpsSyncing}
             className="px-3 py-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Update GPS Coordinates"
+            title="লোকেশন আপডেট করুন"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#FF6B1A] ${isUpdatingLocation || isBgGpsSyncing ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{isBgGpsSyncing ? 'সিঙ্ক হচ্ছে...' : 'GPS সিঙ্ক'}</span>
+            <MapPin className={`w-3.5 h-3.5 text-[#FF6B1A] ${isUpdatingLocation ? 'animate-pulse' : ''}`} />
+            <span className="hidden sm:inline">লোকেশন</span>
           </button>
 
           {/* Status Selector */}
@@ -999,57 +994,6 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-5">
-        {/* Background Geolocation Active Delivery Sync Card */}
-        {isDelivering && (
-          <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 border border-emerald-500/40 text-white rounded-2xl p-3.5 sm:p-4 shadow-md flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400 border border-emerald-500/40">
-                  <Radio className={`w-5 h-5 ${isBgGpsSyncing ? 'animate-spin text-amber-400' : 'animate-pulse text-emerald-400'}`} />
-                </div>
-                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-emerald-400 rounded-full animate-ping" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs sm:text-sm font-extrabold text-emerald-300">
-                    অটো ব্যাকগ্রাউন্ড GPS ট্র্যাকিং সক্রিয়
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    Supabase 5s Auto-Sync
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-300 mt-0.5">
-                  অ্যাক্টিভ ডেলিভারি চলাকালীন প্রতি ৫ সেকেন্ডে আপনার বর্তমান জিপিএস লোকেশন Supabase ডাটাবেসে সিঙ্ক হচ্ছে।
-                  {bgGpsCoords && (
-                    <span className="font-mono ml-1 text-emerald-300 font-semibold">
-                      ({bgGpsCoords.latitude.toFixed(5)}, {bgGpsCoords.longitude.toFixed(5)})
-                    </span>
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 sm:gap-3 ml-auto">
-              {bgGpsLastSyncedAt && (
-                <div className="text-[11px] text-slate-400 text-right hidden sm:block">
-                  <span className="block text-slate-500 text-[10px]">সর্বশেষ Supabase সিঙ্ক</span>
-                  <span className="font-mono text-emerald-300 font-semibold">
-                    {bgGpsLastSyncedAt.toLocaleTimeString('bn-BD')}
-                  </span>
-                  <span className="ml-1 text-[10px] text-slate-500">({bgGpsSyncCount} বার)</span>
-                </div>
-              )}
-              <button
-                onClick={handleManualLocationSync}
-                disabled={isUpdatingLocation || isBgGpsSyncing}
-                className="px-3.5 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isBgGpsSyncing || isUpdatingLocation ? 'animate-spin' : ''}`} />
-                <span>{isBgGpsSyncing ? 'সিঙ্ক হচ্ছে...' : 'এখনই সিঙ্ক'}</span>
-              </button>
-            </div>
-          </div>
-        )}
         {/* Metrics Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">

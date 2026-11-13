@@ -727,8 +727,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 mt-2 max-w-md mx-auto leading-relaxed">
                   {lang === 'bn'
-                    ? 'আপনার রেস্তোরাঁ ও যোগাযোগের তথ্য Supabase ডেটাবেজে "pending" স্ট্যাটাসে সংরক্ষণ করা হয়েছে। পেঙ্গুফুড অ্যাডমিন অনুমোদন দেওয়ার সাথে সাথেই রেস্তোরাঁটি লাইভ হবে।'
-                    : 'Your restaurant has been securely registered in Supabase with "pending" approval status. It will go live once verified by Admin.'}
+                    ? 'আপনার রেস্তোরাঁ ও যোগাযোগের তথ্য সফলভাবে জমা হয়েছে। পেঙ্গুফুড অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথেই রেস্তোরাঁটি লাইভ হবে।'
+                    : 'Your restaurant application has been received and is pending approval. It will go live once verified by Admin.'}
                 </p>
               </div>
 
@@ -1204,8 +1204,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
                   {lang === 'bn'
-                    ? 'সুপাবেস (Supabase) ডেটাবেজে সংরক্ষিত হয়ে অ্যাডমিন অনুমোদনের অপেক্ষায় থাকবে'
-                    : 'Adds a new entry to Supabase with default status of "pending" for admin approval'}
+                    ? 'তথ্য জমা দেওয়ার পর অ্যাডমিন অনুমোদনের সাথে সাথেই রেস্তোরাঁটি লাইভ হবে'
+                    : 'Submit your restaurant details for admin review and approval'}
                 </p>
               </div>
 
@@ -1715,8 +1715,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                 <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <p className="text-[11px] text-amber-900 leading-relaxed">
                   {lang === 'bn'
-                    ? 'রেজিস্ট্রেশনের পর আপনার রেস্টুরেন্টটি Supabase ডেটাবেজে "pending" স্ট্যাটাসে থাকবে। পেঙ্গুফুড অ্যাডমিন অনুমোদন দেওয়ার সাথে সাথে আপনি গ্রাহকদের কাছ থেকে লাইভ অর্ডার পাওয়া শুরু করবেন।'
-                    : 'Upon submission, your restaurant entry is saved with "pending" approval status. Once approved by Admin, customers will see your restaurant.'}
+                    ? 'আবেদন জমা দেওয়ার পর পেঙ্গুফুড অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথে আপনি গ্রাহকদের কাছ থেকে লাইভ অর্ডার পাওয়া শুরু করবেন।'
+                    : 'Upon submission, your restaurant application will be reviewed by Admin. Once approved, customers can order from your restaurant.'}
                 </p>
               </div>
 
@@ -1727,8 +1727,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
               >
                 {isRegistering
                   ? lang === 'bn'
-                    ? 'সুপাবেসে সংরক্ষণ করা হচ্ছে...'
-                    : 'Submitting to Supabase...'
+                    ? 'আবেদন জমা হচ্ছে...'
+                    : 'Submitting...'
                   : lang === 'bn'
                   ? 'রেস্টুরেন্ট অ্যাকাউন্ট তৈরি করুন'
                   : 'Register Restaurant Account'}

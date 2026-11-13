@@ -464,10 +464,10 @@ export const AdminOrdersPage: React.FC = () => {
             onClick={handleRefresh}
             disabled={isFetching}
             className="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-            title="Fetch latest orders from Supabase"
+            title="অর্ডার তালিকা রিফ্রেশ করুন"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${isFetching ? 'animate-spin text-[#FF6B1A]' : ''}`} />
-            <span>{isFetching ? 'Syncing...' : 'Sync Now'}</span>
+            <span>{isFetching ? 'লোড হচ্ছে...' : 'রিফ্রেশ'}</span>
           </button>
 
           {/* Clear Orders Button (For test maintenance) */}

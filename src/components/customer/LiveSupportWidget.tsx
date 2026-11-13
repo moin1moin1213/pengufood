@@ -303,11 +303,6 @@ export const LiveSupportWidget: React.FC = () => {
           <span className="hidden sm:inline text-xs font-bold tracking-tight">
             {lang === 'bn' ? 'লাইভ সাপোর্ট' : 'Live Support'}
           </span>
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              isConnected ? 'bg-emerald-300 animate-pulse' : 'bg-white/70'
-            }`}
-          />
           {unreadCount > 0 && (
             <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-emerald-600 text-white text-[10px] font-mono font-extrabold flex items-center justify-center border-2 border-white shadow-sm">
               {unreadCount}
@@ -333,21 +328,8 @@ export const LiveSupportWidget: React.FC = () => {
                 <h3 className="text-sm font-extrabold leading-tight truncate">
                   {lang === 'bn' ? 'পেঙ্গুফুড লাইভ সাপোর্ট' : 'PenguFood Live Support'}
                 </h3>
-                <p className="text-[11px] text-orange-50 flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      isConnected ? 'bg-emerald-300' : 'bg-amber-200'
-                    }`}
-                  />
-                  <span>
-                    {isConnected
-                      ? lang === 'bn'
-                        ? 'সাপোর্ট ডেস্ক সরাসরি যুক্ত'
-                        : 'Live connected'
-                      : lang === 'bn'
-                      ? 'সার্ভার সংযুক্ত'
-                      : 'Support Ready'}
-                  </span>
+                <p className="text-[11px] text-orange-50 truncate">
+                  {lang === 'bn' ? 'কাস্টমার কেয়ার ও সহায়তা' : 'Customer Care & Help'}
                 </p>
               </div>
             </div>
