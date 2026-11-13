@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /menu
+Allow: /popular
+Allow: /categories
+Allow: /restaurant/
+Allow: /food/
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: https://pengufood.com/sitemap.xml
