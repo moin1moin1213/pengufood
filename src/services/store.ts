@@ -1036,6 +1036,126 @@ function getLocalData(): InitialState {
   }
 }
 
+function computeFoodOrderCounts(orders: Order[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  if (!Array.isArray(orders)) return counts;
+  for (const order of orders) {
+    if (!order || order.status === 'cancelled' || !Array.isArray(order.items)) continue;
+    for (const item of order.items) {
+      if (!item?.food_id) continue;
+      const qty = Math.max(1, Number(item.quantity) || 1);
+      counts[item.food_id] = (counts[item.food_id] || 0) + qty;
+    }
+  }
+  return counts;
+}
+
+function parseFoodTagsMetadata(rawTags: unknown): {
+  parsedImages: string[];
+  popularMode?: Food['popular_mode'];
+  cleanTags: string[];
+} {
+  const tags = Array.isArray(rawTags) ? rawTags : [];
+  const imgTag = tags.find((t) => typeof t === 'string' && t.startsWith('__images__:'));
+  let parsedImages: string[] = [];
+  if (imgTag) {
+    try {
+      const parsed = JSON.parse(imgTag.slice('__images__:'.length));
+      if (Array.isArray(parsed)) {
+        parsedImages = parsed
+          .filter((u) => typeof u === 'string' && u.trim().length > 0)
+          .slice(0, 4);
+      }
+    } catch {
+      // ignore malformed tag
+    }
+  }
+
+  let popularMode: Food['popular_mode'];
+  const popTag = tags.find((t) => typeof t === 'string' && t.startsWith('__popmode__:'));
+  if (popTag) {
+    const val = popTag.slice('__popmode__:'.length);
+    if (val === 'admin_on' || val === 'admin_off' || val === 'auto') {
+      popularMode = val;
+    }
+  }
+
+  const cleanTags = tags.filter(
+    (t) =>
+      typeof t === 'string' &&
+      !t.startsWith('__images__:') &&
+      !t.startsWith('__popmode__:')
+  );
+
+  return { parsedImages, popularMode, cleanTags };
+}
+
+function buildRemoteFoodTags(food: Food): string[] {
+  const cleanTags = (Array.isArray(food.tags) ? food.tags : []).filter(
+    (t) =>
+      typeof t === 'string' &&
+      !t.startsWith('__images__:') &&
+      !t.startsWith('__popmode__:')
+  );
+  const cleanImages = (Array.isArray(food.images) ? food.images : [])
+    .map((u) => (typeof u === 'string' ? u.trim() : ''))
+    .filter(Boolean)
+    .slice(0, 4);
+  if (cleanImages.length > 0) {
+    cleanTags.push(`__images__:${JSON.stringify(cleanImages)}`);
+  }
+  if (food.popular_mode === 'admin_on' || food.popular_mode === 'admin_off') {
+    cleanTags.push(`__popmode__:${food.popular_mode}`);
+  }
+  return cleanTags;
+}
+
+function applyAutoFoodPopularity(foods: Food[], orders: Order[]): Food[] {
+  if (!Array.isArray(foods) || foods.length === 0) return foods || [];
+  const counts = computeFoodOrderCounts(orders);
+
+  // Qualify foods automatically from real non-cancelled order activity:
+  // 1) Any available food ordered 2+ units automatically becomes popular
+  // 2) Plus top ordered available foods (1+ units) up to top 6 if fewer than 6 qualify
+  const autoQualifiedIds = new Set<string>();
+  const availableOrdered = foods
+    .filter((f) => f.is_available && (counts[f.id] || 0) >= 1)
+    .sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
+
+  for (const f of availableOrdered) {
+    if ((counts[f.id] || 0) >= 2) {
+      autoQualifiedIds.add(f.id);
+    }
+  }
+  if (autoQualifiedIds.size < 6) {
+    for (const f of availableOrdered) {
+      autoQualifiedIds.add(f.id);
+      if (autoQualifiedIds.size >= 6) break;
+    }
+  }
+
+  return foods.map((food) => {
+    const mode = food.popular_mode;
+    if (mode === 'admin_on') {
+      return food.is_popular ? food : { ...food, is_popular: true };
+    }
+    if (mode === 'admin_off') {
+      return !food.is_popular ? food : { ...food, is_popular: false };
+    }
+    // Auto mode: strictly determined by order popularity (never self-marked by restaurants)
+    const shouldBePopular = food.is_available && autoQualifiedIds.has(food.id);
+    const resolvedMode: Food['popular_mode'] = mode || 'auto';
+    if (food.is_popular === shouldBePopular && food.popular_mode === resolvedMode) {
+      return food;
+    }
+    return {
+      ...food,
+      popular_mode: resolvedMode,
+      is_popular: shouldBePopular,
+    };
+  });
+}
+
 let isApplyingBackendPull = false;
 let lastKnownHubVersion = 0;
 let hubPushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1133,6 +1253,7 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
         : local.categories,
     };
 
+    merged.foods = applyAutoFoodPopularity(merged.foods || [], merged.orders || []);
     saveLocalData(merged);
     isApplyingBackendPull = false;
     notifyStoreChange('BACKEND_HUB_SYNCED');
@@ -1326,19 +1447,7 @@ export const Store = {
         const { data, error } = await client.from('foods').select('*');
         if (!error && data && data.length > 0) {
           const normalized = data.map((raw: Food) => {
-            const rawTags = Array.isArray(raw.tags) ? raw.tags : [];
-            const imgTag = rawTags.find((t) => typeof t === 'string' && t.startsWith('__images__:'));
-            let parsedImages: string[] = [];
-            if (imgTag) {
-              try {
-                const parsed = JSON.parse(imgTag.slice('__images__:'.length));
-                if (Array.isArray(parsed)) {
-                  parsedImages = parsed.filter((u) => typeof u === 'string' && u.trim().length > 0).slice(0, 4);
-                }
-              } catch {
-                // ignore malformed tag
-              }
-            }
+            const { parsedImages, popularMode, cleanTags } = parseFoodTagsMetadata(raw.tags);
             const images =
               parsedImages.length > 0
                 ? parsedImages
@@ -1349,16 +1458,17 @@ export const Store = {
                 : [];
             return {
               ...raw,
+              popular_mode: raw.popular_mode || popularMode || 'auto',
               image_url: images[0] || raw.image_url || '',
               images,
-              tags: rawTags.filter((t) => typeof t === 'string' && !t.startsWith('__images__:')),
+              tags: cleanTags,
             };
           });
           const local = getLocalData();
-          local.foods = normalized;
+          local.foods = applyAutoFoodPopularity(normalized, local.orders || []);
           saveLocalData(local);
-          notifyStoreChange('FOODS_FETCHED', normalized);
-          return normalized;
+          notifyStoreChange('FOODS_FETCHED', local.foods);
+          return local.foods;
         }
       }
     }
@@ -1415,6 +1525,7 @@ export const Store = {
         if (!error && data) {
           const local = getLocalData();
           local.orders = mergeOrdersList(local.orders, data);
+          local.foods = applyAutoFoodPopularity(local.foods || [], local.orders);
           saveLocalData(local);
           notifyStoreChange('ORDERS_FETCHED', local.orders);
           return local.orders;
@@ -1425,13 +1536,35 @@ export const Store = {
   },
 
   // Foods
+  getFoodOrderCounts(): Record<string, number> {
+    return computeFoodOrderCounts(getLocalData().orders || []);
+  },
   getFoods(): Food[] {
-    return getLocalData().foods;
+    const data = getLocalData();
+    return applyAutoFoodPopularity(data.foods || [], data.orders || []);
   },
   getFoodById(id: string): Food | undefined {
-    return getLocalData().foods.find((f) => f.id === id);
+    return this.getFoods().find((f) => f.id === id);
   },
-  saveFood(food: Food): Food {
+  setFoodPopularByAdmin(foodId: string, modeOrFlag: boolean | 'auto'): Food | undefined {
+    const data = getLocalData();
+    const existing = data.foods.find((f) => f.id === foodId);
+    if (!existing) return undefined;
+
+    const nextMode: Food['popular_mode'] =
+      modeOrFlag === 'auto' ? 'auto' : modeOrFlag ? 'admin_on' : 'admin_off';
+    const updatedFood: Food = {
+      ...existing,
+      popular_mode: nextMode,
+      is_popular: nextMode === 'admin_on' ? true : nextMode === 'admin_off' ? false : existing.is_popular,
+    };
+    return this.saveFood(updatedFood, { actor: 'admin' });
+  },
+  saveFood(food: Food, options?: { actor?: 'admin' | 'partner' | 'system' }): Food {
+    const data = getLocalData();
+    const existingIndex = data.foods.findIndex((f) => f.id === food.id);
+    const existingFood = existingIndex >= 0 ? data.foods[existingIndex] : undefined;
+
     const cleanImages = (
       Array.isArray(food.images) && food.images.length > 0
         ? food.images
@@ -1444,57 +1577,81 @@ export const Store = {
       .slice(0, 4);
 
     const cleanTags = (Array.isArray(food.tags) ? food.tags : []).filter(
-      (t) => typeof t === 'string' && !t.startsWith('__images__:')
+      (t) =>
+        typeof t === 'string' &&
+        !t.startsWith('__images__:') &&
+        !t.startsWith('__popmode__:')
     );
+
+    const actor =
+      options?.actor ||
+      (detectCurrentPortalActor() === 'partner_website' ? 'partner' : 'system');
+
+    // Restaurants can NEVER mark or unmark a food as Popular
+    let resolvedPopularMode: Food['popular_mode'] =
+      food.popular_mode || existingFood?.popular_mode || 'auto';
+    let resolvedIsPopular = Boolean(food.is_popular);
+
+    if (actor === 'partner') {
+      resolvedPopularMode = existingFood?.popular_mode || 'auto';
+      resolvedIsPopular = existingFood ? Boolean(existingFood.is_popular) : false;
+    } else if (actor === 'admin') {
+      if (food.popular_mode) {
+        resolvedPopularMode = food.popular_mode;
+      } else {
+        resolvedPopularMode = food.is_popular ? 'admin_on' : 'admin_off';
+      }
+      if (resolvedPopularMode === 'admin_on') resolvedIsPopular = true;
+      else if (resolvedPopularMode === 'admin_off') resolvedIsPopular = false;
+    }
 
     const normalizedFood: Food = {
       ...food,
       image_url: cleanImages[0] || food.image_url || '',
       images: cleanImages,
       tags: cleanTags,
+      popular_mode: resolvedPopularMode,
+      is_popular: resolvedIsPopular,
     };
 
-    const data = getLocalData();
-    const existingIndex = data.foods.findIndex((f) => f.id === normalizedFood.id);
     if (existingIndex >= 0) {
       data.foods[existingIndex] = normalizedFood;
     } else {
       data.foods.unshift(normalizedFood);
     }
+
+    data.foods = applyAutoFoodPopularity(data.foods, data.orders || []);
+    const finalFood = data.foods.find((f) => f.id === normalizedFood.id) || normalizedFood;
     saveLocalData(data);
-    notifyStoreChange('FOOD_UPDATED', normalizedFood);
+    notifyStoreChange('FOOD_UPDATED', finalFood);
 
     // Write through to Supabase if connected
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
       if (client) {
-        const remoteTags =
-          cleanImages.length > 0
-            ? [...cleanTags, `__images__:${JSON.stringify(cleanImages)}`]
-            : cleanTags;
         client
           .from('foods')
           .upsert({
-            id: normalizedFood.id,
-            restaurant_id: normalizedFood.restaurant_id,
-            category_id: normalizedFood.category_id,
-            name: normalizedFood.name,
-            name_bn: normalizedFood.name_bn,
-            description: normalizedFood.description,
-            description_bn: normalizedFood.description_bn,
-            price: normalizedFood.price,
-            image_url: normalizedFood.image_url,
-            is_available: normalizedFood.is_available,
-            is_popular: normalizedFood.is_popular,
-            preparation_time: normalizedFood.preparation_time,
-            tags: remoteTags,
+            id: finalFood.id,
+            restaurant_id: finalFood.restaurant_id,
+            category_id: finalFood.category_id,
+            name: finalFood.name,
+            name_bn: finalFood.name_bn,
+            description: finalFood.description,
+            description_bn: finalFood.description_bn,
+            price: finalFood.price,
+            image_url: finalFood.image_url,
+            is_available: finalFood.is_available,
+            is_popular: finalFood.is_popular,
+            preparation_time: finalFood.preparation_time,
+            tags: buildRemoteFoodTags(finalFood),
             updated_at: new Date().toISOString(),
           })
           .then();
       }
     }
 
-    return normalizedFood;
+    return finalFood;
   },
   deleteFood(id: string): boolean {
     const data = getLocalData();
@@ -2551,6 +2708,7 @@ export const Store = {
     };
 
     data.orders.unshift(newOrder);
+    data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
     saveLocalData(data);
 
     // Record in sessionStorage so guest users can see this order until they close the app
@@ -2613,6 +2771,7 @@ export const Store = {
         }
       }
 
+      data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
       saveLocalData(data);
       notifyStoreChange('ORDER_STATUS_CHANGED', order);
 
@@ -3671,7 +3830,7 @@ export const Store = {
             is_available: f.is_available,
             is_popular: f.is_popular,
             preparation_time: f.preparation_time,
-            tags: f.tags,
+            tags: buildRemoteFoodTags(f),
           });
         }
         totalSynced += data.foods.length;
@@ -3725,19 +3884,7 @@ export const Store = {
       const { data: remoteFoods, error: foodErr } = await client.from('foods').select('*');
       if (!foodErr && remoteFoods && remoteFoods.length > 0) {
         const normalizedFoods = remoteFoods.map((raw: Food) => {
-          const rawTags = Array.isArray(raw.tags) ? raw.tags : [];
-          const imgTag = rawTags.find((t) => typeof t === 'string' && t.startsWith('__images__:'));
-          let parsedImages: string[] = [];
-          if (imgTag) {
-            try {
-              const parsed = JSON.parse(imgTag.slice('__images__:'.length));
-              if (Array.isArray(parsed)) {
-                parsedImages = parsed.filter((u) => typeof u === 'string' && u.trim().length > 0).slice(0, 4);
-              }
-            } catch {
-              // ignore
-            }
-          }
+          const { parsedImages, popularMode, cleanTags } = parseFoodTagsMetadata(raw.tags);
           const images =
             parsedImages.length > 0
               ? parsedImages
@@ -3748,12 +3895,13 @@ export const Store = {
               : [];
           return {
             ...raw,
+            popular_mode: raw.popular_mode || popularMode || 'auto',
             image_url: images[0] || raw.image_url || '',
             images,
-            tags: rawTags.filter((t) => typeof t === 'string' && !t.startsWith('__images__:')),
+            tags: cleanTags,
           };
         });
-        data.foods = normalizedFoods;
+        data.foods = applyAutoFoodPopularity(normalizedFoods, data.orders || []);
         totalFetched += normalizedFoods.length;
       }
 
@@ -3782,6 +3930,7 @@ export const Store = {
         .order('created_at', { ascending: false });
       if (!orderErr && remoteOrders) {
         data.orders = mergeOrdersList(data.orders, remoteOrders);
+        data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
         totalFetched += remoteOrders.length;
       }
 

@@ -147,6 +147,7 @@ export interface Food {
   images?: string[]; // Up to 4 directly uploaded food photos
   is_available: boolean;
   is_popular: boolean;
+  popular_mode?: 'auto' | 'admin_on' | 'admin_off';
   preparation_time?: string;
   tags?: string[];
   created_at: string;

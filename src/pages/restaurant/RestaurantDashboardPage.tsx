@@ -140,7 +140,6 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     images: [] as string[],
     preparation_time: '১৫-২০ মিনিট',
     is_available: true,
-    is_popular: false,
   });
 
   // Profile, Logo/Cover & Card Design Edit State
@@ -683,7 +682,6 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       images: [],
       preparation_time: '১৫-২০ মিনিট',
       is_available: true,
-      is_popular: false,
     });
     setIsFoodModalOpen(true);
   };
@@ -712,7 +710,6 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       images: existingImages,
       preparation_time: food.preparation_time || '১৫-২০ মিনিট',
       is_available: food.is_available,
-      is_popular: Boolean(food.is_popular),
     });
     setIsFoodModalOpen(true);
   };
@@ -802,13 +799,14 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       image_url: primaryImage,
       images: finalImagesList,
       is_available: foodForm.is_available,
-      is_popular: foodForm.is_popular,
+      is_popular: editingFood ? Boolean(editingFood.is_popular) : false,
+      popular_mode: editingFood?.popular_mode || 'auto',
       preparation_time: foodForm.preparation_time.trim() || '১৫-২০ মিনিট',
       location_id: restaurant.location_id || restaurant.city_id || 'city-mathbaria',
       created_at: editingFood ? editingFood.created_at : new Date().toISOString(),
     };
 
-    Store.saveFood(newFood);
+    Store.saveFood(newFood, { actor: 'partner' });
     setIsFoodModalOpen(false);
     setActionSuccessMsg(
       editingFood
@@ -3580,7 +3578,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
                   />
                 </div>
-                <div className="flex items-center gap-4 pt-4">
+                <div className="flex flex-col justify-center gap-1 pt-4">
                   <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
                     <input
                       type="checkbox"
@@ -3592,17 +3590,9 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                     />
                     <span>ইন স্টক</span>
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={foodForm.is_popular}
-                      onChange={(e) =>
-                        setFoodForm({ ...foodForm, is_popular: e.target.checked })
-                      }
-                      className="rounded text-[#FF6B1A] focus:ring-[#FF6B1A]"
-                    />
-                    <span>জনপ্রিয়</span>
-                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    জনপ্রিয় ট্যাগ অর্ডার ও অ্যাডমিন অনুমোদনে অটো নির্ধারিত হয়
+                  </span>
                 </div>
               </div>
 

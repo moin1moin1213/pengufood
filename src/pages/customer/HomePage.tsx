@@ -96,8 +96,18 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
   }, [foods, searchQuery, selectedCategory, lang]);
 
   const popularFoods = useMemo(() => {
+    const orderCounts = Store.getFoodOrderCounts();
     const popularMarked = foods.filter((f) => f.is_popular);
-    return (popularMarked.length > 0 ? popularMarked : foods).slice(0, 8);
+    const pool = popularMarked.length > 0 ? popularMarked : foods;
+    return [...pool]
+      .sort((a, b) => {
+        const countDiff = (orderCounts[b.id] || 0) - (orderCounts[a.id] || 0);
+        if (countDiff !== 0) return countDiff;
+        const aPin = a.popular_mode === 'admin_on' ? 1 : 0;
+        const bPin = b.popular_mode === 'admin_on' ? 1 : 0;
+        return bPin - aPin;
+      })
+      .slice(0, 8);
   }, [foods]);
 
   return (

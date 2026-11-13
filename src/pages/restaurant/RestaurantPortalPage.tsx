@@ -216,12 +216,13 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
       image_url: primaryImg,
       images: finalImgs,
       is_available: foodAvailable,
-      is_popular: editingFood ? editingFood.is_popular : false,
+      is_popular: editingFood ? Boolean(editingFood.is_popular) : false,
+      popular_mode: editingFood?.popular_mode || 'auto',
       preparation_time: foodPrepTime.trim(),
       created_at: editingFood ? editingFood.created_at : new Date().toISOString(),
     };
 
-    Store.saveFood(newFood);
+    Store.saveFood(newFood, { actor: 'partner' });
     setIsFoodModalOpen(false);
   };
 

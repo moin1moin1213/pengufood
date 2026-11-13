@@ -60,6 +60,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
         watch: process.env.DISABLE_HMR === 'true' ? null : {},
       },
       appType: 'custom',
@@ -83,9 +84,16 @@ async function startServer() {
   attachSupportWebSocketServer(httpServer);
 
   const port = ENV.PORT || 3000;
+  httpServer.on('error', (err) => {
+    console.error('HTTP server error:', err);
+    process.exit(1);
+  });
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`PenguFood 3-Tier Server + Live Support WS running on http://0.0.0.0:${port}`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

@@ -63,10 +63,12 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   const [restaurantId, setRestaurantId] = useState('');
   const [isAvailable, setIsAvailable] = useState(true);
   const [isPopular, setIsPopular] = useState(false);
+  const [popularMode, setPopularMode] = useState<'auto' | 'admin_on' | 'admin_off'>('auto');
   const [prepTime, setPrepTime] = useState('20 mins');
 
   const categories = Store.getCategories();
   const restaurants = Store.getRestaurants();
+  const foodOrderCounts = Store.getFoodOrderCounts();
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -119,6 +121,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
     setRestaurantId(food.restaurant_id);
     setIsAvailable(food.is_available);
     setIsPopular(food.is_popular);
+    setPopularMode(food.popular_mode || 'auto');
     setPrepTime(food.preparation_time || '20 mins');
     setIsModalOpen(true);
   };
@@ -147,11 +150,12 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
       discount_percent: cleanDiscount > 0 ? cleanDiscount : 0,
       image_url: imageUrl.trim() || editingFood.image_url,
       is_available: isAvailable,
-      is_popular: isPopular,
+      is_popular: popularMode === 'admin_on' ? true : popularMode === 'admin_off' ? false : isPopular,
+      popular_mode: popularMode,
       preparation_time: prepTime.trim(),
     };
 
-    Store.saveFood(foodData);
+    Store.saveFood(foodData, { actor: 'admin' });
     setIsModalOpen(false);
     showToast(
       lang === 'bn'
@@ -552,18 +556,32 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                             {food.name} • {food.preparation_time}
                           </p>
                         </div>
-                        <button
-                          onClick={() => {
-                            Store.saveFood({ ...food, is_popular: !food.is_popular });
-                          }}
-                          className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
-                            food.is_popular
-                              ? 'bg-amber-50 text-amber-600 border-amber-200'
-                              : 'bg-slate-50 text-slate-300 border-slate-200'
-                          }`}
-                        >
-                          <Star className={`w-3.5 h-3.5 ${food.is_popular ? 'fill-amber-500' : ''}`} />
-                        </button>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <button
+                            onClick={() => {
+                              Store.setFoodPopularByAdmin(food.id, !food.is_popular);
+                            }}
+                            className={`p-1.5 rounded-lg border transition-colors ${
+                              food.is_popular
+                                ? 'bg-amber-50 text-amber-600 border-amber-200'
+                                : 'bg-slate-50 text-slate-300 border-slate-200'
+                            }`}
+                            title={
+                              food.popular_mode === 'admin_on'
+                                ? 'অ্যাডমিন পিন করা (জনপ্রিয়)'
+                                : food.popular_mode === 'admin_off'
+                                ? 'অ্যাডমিন বন্ধ করেছে'
+                                : 'অটো জনপ্রিয়তা (অর্ডারের ভিত্তিতে)'
+                            }
+                          >
+                            <Star className={`w-3.5 h-3.5 ${food.is_popular ? 'fill-amber-500' : ''}`} />
+                          </button>
+                          <span className="text-[9px] font-bold text-slate-400">
+                            {food.popular_mode === 'admin_on' || food.popular_mode === 'admin_off'
+                              ? 'অ্যাডমিন'
+                              : `অটো (${foodOrderCounts[food.id] || 0})`}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-500">
@@ -824,21 +842,41 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                           </button>
                         </td>
 
-                        {/* Popular star toggle */}
+                        {/* Popular star toggle + Auto reset */}
                         <td className="py-3.5 px-4">
-                          <button
-                            onClick={() => {
-                              Store.saveFood({ ...food, is_popular: !food.is_popular });
-                            }}
-                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-                              food.is_popular
-                                ? 'bg-amber-50 text-amber-600 border-amber-200'
-                                : 'bg-slate-50 text-slate-300 border-slate-200'
-                            }`}
-                            title="জনপ্রিয় খাবার হিসেবে চিহ্নিত করুন"
-                          >
-                            <Star className={`w-3.5 h-3.5 ${food.is_popular ? 'fill-amber-500' : ''}`} />
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => {
+                                Store.setFoodPopularByAdmin(food.id, !food.is_popular);
+                              }}
+                              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                food.is_popular
+                                  ? 'bg-amber-50 text-amber-600 border-amber-200'
+                                  : 'bg-slate-50 text-slate-300 border-slate-200'
+                              }`}
+                              title="জনপ্রিয় খাবার হিসেবে সেট/অফ করুন"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${food.is_popular ? 'fill-amber-500' : ''}`} />
+                            </button>
+                            <div className="flex flex-col items-start">
+                              <span className="text-[10px] font-bold text-slate-500">
+                                {food.popular_mode === 'admin_on'
+                                  ? 'অ্যাডমিন (চালু)'
+                                  : food.popular_mode === 'admin_off'
+                                  ? 'অ্যাডমিন (বন্ধ)'
+                                  : `অটো (${foodOrderCounts[food.id] || 0} অর্ডার)`}
+                              </span>
+                              {(food.popular_mode === 'admin_on' || food.popular_mode === 'admin_off') && (
+                                <button
+                                  type="button"
+                                  onClick={() => Store.setFoodPopularByAdmin(food.id, 'auto')}
+                                  className="text-[9px] font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                                >
+                                  অটো মোড করুন
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </td>
 
                         {/* Actions */}
@@ -1004,7 +1042,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                 required
               />
 
-              <div className="flex items-center gap-6 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
                   <input
                     type="checkbox"
@@ -1015,15 +1053,23 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                   <span>স্টকে আছে (In Stock)</span>
                 </label>
 
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={isPopular}
-                    onChange={(e) => setIsPopular(e.target.checked)}
-                    className="w-4 h-4 text-[#FF6B1A] rounded"
-                  />
-                  <span>জনপ্রিয় খাবার</span>
-                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-700">জনপ্রিয় স্ট্যাটাস:</span>
+                  <select
+                    value={popularMode}
+                    onChange={(e) => {
+                      const nextMode = e.target.value as 'auto' | 'admin_on' | 'admin_off';
+                      setPopularMode(nextMode);
+                      if (nextMode === 'admin_on') setIsPopular(true);
+                      if (nextMode === 'admin_off') setIsPopular(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 focus:outline-hidden focus:border-[#FF6B1A]"
+                  >
+                    <option value="auto">অটো (অর্ডারের ভিত্তিতে)</option>
+                    <option value="admin_on">অ্যাডমিন — জনপ্রিয় চালু</option>
+                    <option value="admin_off">অ্যাডমিন — জনপ্রিয় বন্ধ</option>
+                  </select>
+                </div>
               </div>
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">

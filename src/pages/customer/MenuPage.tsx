@@ -133,10 +133,13 @@ export const MenuPage: React.FC<MenuPageProps> = ({
     });
 
     if (!query) {
+      const orderCounts = Store.getFoodOrderCounts();
       return [...baseFiltered].sort((a, b) => {
         if (sortBy === 'price-asc') return a.price - b.price;
         if (sortBy === 'price-desc') return b.price - a.price;
-        return (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
+        const popDiff = (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
+        if (popDiff !== 0) return popDiff;
+        return (orderCounts[b.id] || 0) - (orderCounts[a.id] || 0);
       });
     }
 

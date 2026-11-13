@@ -16,14 +16,30 @@ const rawBackendUrl = (
   .trim()
   .replace(/\/+$/, '');
 
-if (typeof window !== 'undefined' && rawBackendUrl) {
+if (typeof window !== 'undefined' && rawBackendUrl && typeof window.fetch === 'function') {
   const originalFetch = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const wrappedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     if (typeof input === 'string' && input.startsWith('/api/')) {
       return originalFetch(`${rawBackendUrl}${input}`, init);
     }
     return originalFetch(input, init);
   };
+
+  try {
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (!desc || desc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: wrappedFetch,
+        configurable: true,
+        writable: true,
+        enumerable: desc ? desc.enumerable : true,
+      });
+    } else if (desc.writable) {
+      window.fetch = wrappedFetch;
+    }
+  } catch {
+    // Ignore if the runtime environment strictly locks window.fetch
+  }
 }
 
 export const CENTRAL_BACKEND_URL = rawBackendUrl;

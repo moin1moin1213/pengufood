@@ -33,8 +33,16 @@ export const PopularItemsPage: React.FC<PopularItemsPageProps> = ({
   const allAvailableFoods = Store.getFoods().filter((f) => f.is_available);
 
   const popularFoods = useMemo(() => {
+    const orderCounts = Store.getFoodOrderCounts();
     const marked = allAvailableFoods.filter((f) => f.is_popular);
-    return marked.length > 0 ? marked : allAvailableFoods;
+    const pool = marked.length > 0 ? marked : allAvailableFoods;
+    return [...pool].sort((a, b) => {
+      const countDiff = (orderCounts[b.id] || 0) - (orderCounts[a.id] || 0);
+      if (countDiff !== 0) return countDiff;
+      const aPin = a.popular_mode === 'admin_on' ? 1 : 0;
+      const bPin = b.popular_mode === 'admin_on' ? 1 : 0;
+      return bPin - aPin;
+    });
   }, [allAvailableFoods]);
 
   const searchedPrice = useMemo(() => parsePriceSearchQuery(searchQuery), [searchQuery]);
