@@ -621,8 +621,16 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   }, [restaurantOrders, foods, restaurant, selectedPeriod]);
 
   // Quick order status transition
-  const handleUpdateOrderStatus = (orderId: string, nextStatus: OrderStatus) => {
-    const updated = Store.updateOrderStatus(orderId, nextStatus);
+  const handleUpdateOrderStatus = (
+    orderId: string,
+    nextStatus: OrderStatus,
+    cancelReason?: string
+  ) => {
+    const updated = Store.updateOrderStatus(
+      orderId,
+      nextStatus,
+      cancelReason ? { cancelReason } : undefined
+    );
     if (updated) {
       const statusLabels: Record<string, string> = {
         confirmed: 'অর্ডার গৃহীত হয়েছে ও রান্না শুরু হয়েছে',
@@ -1719,7 +1727,9 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleUpdateOrderStatus(order.id, 'cancelled')}
+                              onClick={() =>
+                                handleUpdateOrderStatus(order.id, 'cancelled', 'restaurant_cancelled')
+                              }
                               className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold cursor-pointer"
                             >
                               বাতিল

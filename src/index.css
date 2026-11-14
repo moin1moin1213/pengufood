@@ -66,3 +66,11 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Automatically hide web footers inside installed PWA / TWA / Capacitor apps */
+@media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui), (display-mode: window-controls-overlay) {
+  .app-hide-footer {
+    display: none !important;
+  }
+}
+

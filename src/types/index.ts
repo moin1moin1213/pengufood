@@ -23,6 +23,7 @@ export interface Profile {
   latitude?: number;
   longitude?: number;
   favorite_food_ids?: string[];
+  unreceived_flag_cleared_at?: string;
   created_at: string;
   updated_at?: string;
 }
@@ -203,6 +204,12 @@ export interface Order {
   commission_amount?: number;
   rider_payment?: number;
   vehicle_preference?: 'bike' | 'cycle';
+  customer_not_received?: boolean;
+  cancel_reason?: 'customer_not_received' | 'admin_cancelled' | 'restaurant_cancelled' | string;
+  is_repeat_unreceived_customer?: boolean;
+  unreceived_history_count?: number;
+  rider_accept_locked?: boolean;
+  admin_unlocked_for_riders?: boolean;
   items: OrderItem[];
   created_at: string;
   updated_at: string;

@@ -687,19 +687,30 @@ export const AdminOrdersPage: React.FC = () => {
                 0,
                 Math.floor((nowMs - new Date(ord.created_at).getTime()) / 1000)
               );
-              const needsAdminPick = waitSec >= 60;
-              const waitLabel =
-                waitSec < 60
-                  ? `${waitSec} সে. অপেক্ষমান`
-                  : `${Math.floor(waitSec / 60)} মি. ধরে কেউ Accept করেনি`;
+              const priorUnreceivedCount = Math.max(
+                ord.unreceived_history_count || 0,
+                Store.getCustomerUnreceivedCount(ord.customer_phone, ord.customer_id, ord.id)
+              );
+              const isRepeatUnreceived = Boolean(
+                ord.is_repeat_unreceived_customer || priorUnreceivedCount > 0
+              );
+              const isLockedForRiders = Store.isOrderBlockedForRiderAccept(ord);
+              const needsAdminPick = waitSec >= 60 || isLockedForRiders;
+              const waitLabel = isLockedForRiders
+                ? 'রাইডার Accept বন্ধ (অ্যাডমিন সিলেক্ট করুন)'
+                : waitSec < 60
+                ? `${waitSec} সে. অপেক্ষমান`
+                : `${Math.floor(waitSec / 60)} মি. ধরে কেউ Accept করেনি`;
 
               return (
                 <div
                   key={`unassigned-${ord.id}`}
-                  className={`bg-white p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${
-                    needsAdminPick
-                      ? 'border-rose-300 ring-1 ring-rose-200'
-                      : 'border-amber-200'
+                  className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${
+                    isRepeatUnreceived
+                      ? 'bg-red-50/70 border-red-400 ring-1 ring-red-200'
+                      : needsAdminPick
+                      ? 'bg-white border-rose-300 ring-1 ring-rose-200'
+                      : 'bg-white border-amber-200'
                   }`}
                 >
                   <div className="space-y-1">
@@ -709,45 +720,70 @@ export const AdminOrdersPage: React.FC = () => {
                       </span>
                       <span
                         className={`text-[10px] font-extrabold ${
-                          needsAdminPick ? 'text-rose-600' : 'text-amber-700'
+                          isLockedForRiders || needsAdminPick ? 'text-red-600' : 'text-amber-700'
                         }`}
                       >
                         {waitLabel}
                       </span>
                     </div>
-                    <p className="text-xs font-bold text-slate-800 truncate">
+                    <p
+                      className={`text-xs font-extrabold truncate ${
+                        isRepeatUnreceived ? 'text-red-600' : 'text-slate-800'
+                      }`}
+                    >
                       {ord.customer_name} • {formatPrice(ord.total_amount)}
                     </p>
+                    {isRepeatUnreceived && (
+                      <p className="text-[10px] font-bold text-red-700">
+                        সতর্কতা: পূর্বে {Math.max(1, priorUnreceivedCount)}টি অর্ডার রিসিভ করেনি
+                      </p>
+                    )}
                     <p className="text-[11px] text-slate-500 truncate">{ord.delivery_area}</p>
                   </div>
 
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        Store.assignRiderToOrder(ord.id, e.target.value);
-                        setOrders(Store.getOrders());
-                      }
-                    }}
-                    className="w-full text-xs font-bold rounded-lg px-2.5 py-2 border border-slate-300 bg-slate-50 text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
-                  >
-                    <option value="">
-                      {needsAdminPick
-                        ? 'কেউ Accept করেনি — রাইডার দিন'
-                        : '+ অ্যাডমিন রাইডার সিলেক্ট করুন'}
-                    </option>
-                    {sortedRiders.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name_bn} (
-                        {r.status === 'online'
-                          ? 'অনলাইন'
-                          : r.status === 'busy'
-                          ? 'ব্যস্ত'
-                          : 'অফলাইন'}{' '}
-                        · {r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
+                  <div className="space-y-1.5">
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          Store.assignRiderToOrder(ord.id, e.target.value);
+                          setOrders(Store.getOrders());
+                        }
+                      }}
+                      className="w-full text-xs font-bold rounded-lg px-2.5 py-2 border border-slate-300 bg-white text-slate-800 cursor-pointer focus:border-[#FF6B1A] focus:outline-hidden"
+                    >
+                      <option value="">
+                        {isLockedForRiders
+                          ? 'অ্যাডমিন থেকে রাইডার সিলেক্ট করুন'
+                          : needsAdminPick
+                          ? 'কেউ Accept করেনি — রাইডার দিন'
+                          : '+ অ্যাডমিন রাইডার সিলেক্ট করুন'}
                       </option>
-                    ))}
-                  </select>
+                      {sortedRiders.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name_bn} (
+                          {r.status === 'online'
+                            ? 'অনলাইন'
+                            : r.status === 'busy'
+                            ? 'ব্যস্ত'
+                            : 'অফলাইন'}{' '}
+                          · {r.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'})
+                        </option>
+                      ))}
+                    </select>
+                    {isLockedForRiders && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          Store.unlockOrderForRiderPool(ord.id);
+                          setOrders(Store.getOrders());
+                        }}
+                        className="w-full text-[11px] font-bold text-slate-700 hover:text-slate-900 bg-white/90 hover:bg-white border border-red-200 rounded-lg py-1 transition-colors cursor-pointer"
+                      >
+                        রাইডার পুলের জন্য উন্মুক্ত করুন
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -775,11 +811,22 @@ export const AdminOrdersPage: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {filteredOrders.map((order) => {
                   const isHighlighted = highlightOrderId === order.id;
-                  const ridersList = Store.getRiders();
                   const restName =
                     order.items && order.items[0]?.restaurant_name
                       ? order.items[0].restaurant_name
                       : 'PenguFood Kitchen';
+                  const priorUnreceivedCount = Math.max(
+                    order.unreceived_history_count || 0,
+                    Store.getCustomerUnreceivedCount(
+                      order.customer_phone,
+                      order.customer_id,
+                      order.id
+                    )
+                  );
+                  const isRepeatUnreceived = Boolean(
+                    order.is_repeat_unreceived_customer || priorUnreceivedCount > 0
+                  );
+                  const isLockedForRiders = Store.isOrderBlockedForRiderAccept(order);
 
                   return (
                     <tr
@@ -787,6 +834,8 @@ export const AdminOrdersPage: React.FC = () => {
                       className={`transition-all duration-700 ${
                         isHighlighted
                           ? 'bg-orange-100/90 font-semibold ring-2 ring-orange-400 ring-inset shadow-xs'
+                          : isRepeatUnreceived
+                          ? 'bg-red-50/55 hover:bg-red-50/90'
                           : 'hover:bg-slate-50/80'
                       }`}
                     >
@@ -805,7 +854,18 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-800">{order.customer_name}</div>
+                        <div
+                          className={`font-extrabold ${
+                            isRepeatUnreceived ? 'text-red-600' : 'text-slate-800'
+                          }`}
+                        >
+                          {order.customer_name}
+                        </div>
+                        {isRepeatUnreceived && (
+                          <div className="text-[10px] font-bold text-red-600 mt-0.5">
+                            আগে অর্ডার রিসিভ করেনি ({Math.max(1, priorUnreceivedCount)} বার)
+                          </div>
+                        )}
                         <div className="font-mono text-slate-500 text-[11px]">
                           {order.customer_phone}
                         </div>
@@ -938,8 +998,14 @@ export const AdminOrdersPage: React.FC = () => {
                           {!order.assigned_rider_id &&
                             order.status !== 'delivered' &&
                             order.status !== 'cancelled' && (
-                              <span className="block text-[10px] font-bold text-amber-700">
-                                {nowMs - new Date(order.created_at).getTime() >= 60000
+                              <span
+                                className={`block text-[10px] font-bold ${
+                                  isLockedForRiders ? 'text-red-600' : 'text-amber-700'
+                                }`}
+                              >
+                                {isLockedForRiders
+                                  ? 'রাইডার Accept বন্ধ · অ্যাডমিন দিন'
+                                  : nowMs - new Date(order.created_at).getTime() >= 60000
                                   ? 'কেউ Accept করেনি · সিলেক্ট করুন'
                                   : 'রাইডার Accept-এর অপেক্ষায়'}
                               </span>
@@ -1110,18 +1176,87 @@ export const AdminOrdersPage: React.FC = () => {
             </div>
 
             {/* Customer Details */}
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              <div className="space-y-1">
-                <span className="text-slate-400 font-medium">Customer:</span>
-                <p className="font-bold text-slate-800">{selectedOrder.customer_name}</p>
-                <p className="font-mono text-slate-600">{selectedOrder.customer_phone}</p>
-              </div>
-              <div className="space-y-1">
-                <span className="text-slate-400 font-medium">Area / Location:</span>
-                <p className="font-bold text-slate-800">{selectedOrder.delivery_area}</p>
-                <p className="text-slate-600">{selectedOrder.delivery_address}</p>
-              </div>
-            </div>
+            {(() => {
+              const priorCount = Math.max(
+                selectedOrder.unreceived_history_count || 0,
+                Store.getCustomerUnreceivedCount(
+                  selectedOrder.customer_phone,
+                  selectedOrder.customer_id,
+                  selectedOrder.id
+                )
+              );
+              const isFlagged = Boolean(
+                selectedOrder.is_repeat_unreceived_customer || priorCount > 0
+              );
+              const isLocked = Store.isOrderBlockedForRiderAccept(selectedOrder);
+
+              return (
+                <div className="space-y-3">
+                  {isFlagged && (
+                    <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-xs text-red-800 space-y-2">
+                      <div className="font-extrabold text-red-700">
+                        সতর্কতা: এই কাস্টমার পূর্বে {Math.max(1, priorCount)} বার অর্ডার রিসিভ করেননি!
+                      </div>
+                      <p className="text-[11px] text-red-700">
+                        {isLocked
+                          ? 'এই অর্ডারটি রাইডার সরাসরি Accept করতে পারবে না — অ্যাডমিন থেকে রাইডার সিলেক্ট করুন অথবা রাইডার পুলের জন্য উন্মুক্ত করুন।'
+                          : 'অ্যাডমিন অনুমোদন/রাইডার অ্যাসাইন প্রক্রিয়া সম্পন্ন হয়েছে।'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = Store.unlockOrderForRiderPool(selectedOrder.id);
+                              setOrders(Store.getOrders());
+                              if (updated) setSelectedOrder({ ...updated });
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-100 font-bold text-[11px] cursor-pointer"
+                          >
+                            রাইডার পুলের জন্য উন্মুক্ত করুন
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            Store.clearCustomerUnreceivedFlag(
+                              selectedOrder.customer_phone,
+                              selectedOrder.customer_id
+                            );
+                            const fresh = Store.getOrders();
+                            setOrders(fresh);
+                            const updated = fresh.find((o) => o.id === selectedOrder.id);
+                            if (updated) setSelectedOrder({ ...updated });
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          ফ্ল্যাগ রিসেট করুন (Clear Warning)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-4 text-xs">
+                    <div className="space-y-1">
+                      <span className="text-slate-400 font-medium">Customer:</span>
+                      <p
+                        className={`font-extrabold ${
+                          isFlagged ? 'text-red-600' : 'text-slate-800'
+                        }`}
+                      >
+                        {selectedOrder.customer_name}
+                      </p>
+                      <p className="font-mono text-slate-600">{selectedOrder.customer_phone}</p>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-slate-400 font-medium">Area / Location:</span>
+                      <p className="font-bold text-slate-800">{selectedOrder.delivery_area}</p>
+                      <p className="text-slate-600">{selectedOrder.delivery_address}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Live Map + KM Distance Breakdown */}
             {(() => {
@@ -1431,15 +1566,37 @@ export const AdminOrdersPage: React.FC = () => {
             {/* Actions */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               {selectedOrder.status !== 'cancelled' ? (
-                <button
-                  onClick={() => handleUpdateStatus(selectedOrder.id, 'cancelled')}
-                  className="px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
-                >
-                  <XCircle className="w-4 h-4" />
-                  <span>Cancel Order</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => handleUpdateStatus(selectedOrder.id, 'cancelled')}
+                    className="px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Cancel Order</span>
+                  </button>
+                  {selectedOrder.status !== 'delivered' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = Store.markOrderCustomerNotReceived(
+                          selectedOrder.id,
+                          'customer_not_received'
+                        );
+                        setOrders(Store.getOrders());
+                        if (updated) setSelectedOrder({ ...updated });
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      রিসিভ করেনি (Mark Not Received)
+                    </button>
+                  )}
+                </div>
               ) : (
-                <span className="text-xs text-red-600 font-semibold">Order is cancelled</span>
+                <span className="text-xs text-red-600 font-semibold">
+                  {selectedOrder.customer_not_received
+                    ? 'কাস্টমার অর্ডার রিসিভ করেনি (বাতিল)'
+                    : 'Order is cancelled'}
+                </span>
               )}
 
               <div className="flex flex-wrap items-center gap-2 ml-auto">

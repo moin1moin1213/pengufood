@@ -3,7 +3,7 @@
   "name": "PenguFood Partner",
   "short_name": "PenguPartner",
   "description": "PenguFood Partner – রেস্তোরাঁ পার্টনার ড্যাশবোর্ড ও অর্ডার ম্যানেজমেন্ট।",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",

@@ -56,7 +56,7 @@ function PartnerWebsiteContent() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-[#202124]">
       <PhonePushNotificationBar role="partner" />
-      <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col pb-20 md:pb-0">
         {showDashboard || pathname === '/dashboard' || pathname === '/restaurant/dashboard' ? (
           <RestaurantDashboardPage navigate={navigate} />
         ) : (

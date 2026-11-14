@@ -25,6 +25,7 @@ import {
   subscribeToStore,
 } from '../../services/store';
 import { Food, Restaurant } from '../../types';
+import { useIsInstalledApp } from '../../utils/appEnvironment';
 
 interface HomePageProps {
   navigate: (route: string) => void;
@@ -34,6 +35,7 @@ interface HomePageProps {
 export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) => {
   const { lang, t, formatPrice } = useLanguage();
   const { selectedCity } = useCart();
+  const isInstalledApp = useIsInstalledApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [, setTick] = useState(0);
@@ -490,8 +492,9 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
 
       </div>
 
-      {/* Footer */}
-      <footer className="mt-16 bg-white border-t border-slate-200 pt-12 pb-16 md:pb-12 text-slate-600">
+      {/* Footer (Automatically hidden when running inside Capacitor APK/AAB or installed PWA) */}
+      {!isInstalledApp && (
+        <footer className="app-hide-footer mt-16 bg-white border-t border-slate-200 pt-12 pb-16 md:pb-12 text-slate-600">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8 mb-8">
             <div className="space-y-3">
@@ -628,6 +631,7 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
           </div>
         </div>
       </footer>
+      )}
     </div>
   );
 };

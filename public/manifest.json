@@ -3,7 +3,7 @@
   "name": "PenguFood – Online Food Delivery",
   "short_name": "PenguFood",
   "description": "PenguFood – অনলাইন ফুড ডেলিভারি। লাইভ অর্ডার ট্র্যাকিং ও পুশ নোটিফিকেশন।",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",

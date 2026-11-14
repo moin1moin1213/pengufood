@@ -2,6 +2,7 @@ import { ExternalLink, MessageCircle, Phone, ShieldCheck, Store as StoreIcon } f
 import React from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store } from '../../services/store';
+import { useIsInstalledApp } from '../../utils/appEnvironment';
 import { Logo } from './Logo';
 
 interface PortalFooterProps {
@@ -10,6 +11,9 @@ interface PortalFooterProps {
 
 export const PortalFooter: React.FC<PortalFooterProps> = ({ portal }) => {
   const { lang } = useLanguage();
+  const isInstalledApp = useIsInstalledApp();
+  if (isInstalledApp) return null;
+
   const siteSettings = Store.getSiteSettings();
   const hotline = siteSettings.hotline_number || siteSettings.contact_number || '01813097020';
   const whatsapp = siteSettings.whatsapp_number || '01813097020';
@@ -18,7 +22,7 @@ export const PortalFooter: React.FC<PortalFooterProps> = ({ portal }) => {
   const isRider = portal === 'rider';
 
   return (
-    <footer className="bg-white border-t border-slate-200/80 pt-8 pb-24 md:pb-6 mt-auto text-slate-600">
+    <footer className="app-hide-footer bg-white border-t border-slate-200/80 pt-8 pb-24 md:pb-6 mt-auto text-slate-600">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Brand Summary */}

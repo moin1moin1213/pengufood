@@ -264,8 +264,28 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
               {recentOrders.length > 0 ? (
                 recentOrders.map((order) => {
                   const comm = order.commission_amount ?? Math.round(order.subtotal * 0.12);
+                  const priorUnreceived = Math.max(
+                    order.unreceived_history_count || 0,
+                    Store.getCustomerUnreceivedCount(
+                      order.customer_phone,
+                      order.customer_id,
+                      order.id
+                    )
+                  );
+                  const isRepeatUnreceived = Boolean(
+                    order.is_repeat_unreceived_customer || priorUnreceived > 0
+                  );
+                  const isLockedForRiders = Store.isOrderBlockedForRiderAccept(order);
+
                   return (
-                    <tr key={order.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={order.id}
+                      className={`transition-colors ${
+                        isRepeatUnreceived
+                          ? 'bg-red-50/55 hover:bg-red-50/90'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
                       <td className="py-3.5 px-4 font-mono font-bold text-[#FF6B1A]">
                         {order.order_code}
                         <span className="block text-[10px] text-slate-400 font-normal">
@@ -276,7 +296,19 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-slate-800">{order.customer_name}</div>
+                        <div
+                          className={`font-extrabold ${
+                            isRepeatUnreceived ? 'text-red-600' : 'text-slate-800'
+                          }`}
+                        >
+                          {order.customer_name}
+                        </div>
+                        {isRepeatUnreceived && (
+                          <div className="text-[10px] font-bold text-red-600">
+                            আগে রিসিভ করেনি ({Math.max(1, priorUnreceived)} বার)
+                            {isLockedForRiders ? ' · রাইডার Accept বন্ধ' : ''}
+                          </div>
+                        )}
                         <div className="text-xs text-slate-500 font-mono">
                           {order.customer_phone}
                         </div>

@@ -94,15 +94,43 @@ export const AdminCustomersPage: React.FC = () => {
                   const totalSpent = custOrders
                     .filter((o) => o.status !== 'cancelled')
                     .reduce((sum, o) => sum + o.total_amount, 0);
+                  const unreceivedCount = Store.getCustomerUnreceivedCount(cust.phone, cust.id);
+                  const isUnreceivedFlagged = unreceivedCount > 0;
 
                   return (
-                    <tr key={cust.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={cust.id}
+                      className={`transition-colors ${
+                        isUnreceivedFlagged
+                          ? 'bg-red-50/50 hover:bg-red-50/85'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-orange-100 text-[#FF6B1A] flex items-center justify-center font-bold font-mono">
+                          <div
+                            className={`w-8 h-8 rounded-full flex items-center justify-center font-bold font-mono ${
+                              isUnreceivedFlagged
+                                ? 'bg-red-100 text-red-600'
+                                : 'bg-orange-100 text-[#FF6B1A]'
+                            }`}
+                          >
                             {cust.full_name.charAt(0)}
                           </div>
-                          <span className="font-bold text-slate-800">{cust.full_name}</span>
+                          <div>
+                            <span
+                              className={`font-extrabold block ${
+                                isUnreceivedFlagged ? 'text-red-600' : 'text-slate-800'
+                              }`}
+                            >
+                              {cust.full_name}
+                            </span>
+                            {isUnreceivedFlagged && (
+                              <span className="text-[10px] font-bold text-red-600">
+                                অর্ডার রিসিভ করেনি ({unreceivedCount} বার)
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
 
@@ -148,7 +176,18 @@ export const AdminCustomersPage: React.FC = () => {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[85vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900">{viewingCustomer.full_name}</h3>
+                <h3
+                  className={`text-base font-extrabold ${
+                    Store.getCustomerUnreceivedCount(
+                      viewingCustomer.phone,
+                      viewingCustomer.id
+                    ) > 0
+                      ? 'text-red-600'
+                      : 'text-slate-900'
+                  }`}
+                >
+                  {viewingCustomer.full_name}
+                </h3>
                 <p className="text-xs text-slate-500 font-mono">{viewingCustomer.phone}</p>
               </div>
               <button
@@ -158,6 +197,30 @@ export const AdminCustomersPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {Store.getCustomerUnreceivedCount(viewingCustomer.phone, viewingCustomer.id) > 0 && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-red-700">
+                  সতর্কতা: পূর্বে{' '}
+                  {Store.getCustomerUnreceivedCount(viewingCustomer.phone, viewingCustomer.id)}টি
+                  অর্ডার রিসিভ করেনি (পরবর্তী অর্ডারে রাইডার Accept বন্ধ থাকবে)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    Store.clearCustomerUnreceivedFlag(
+                      viewingCustomer.phone,
+                      viewingCustomer.id
+                    );
+                    setProfiles(Store.getProfiles());
+                    setOrders(Store.getOrders());
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  ফ্ল্যাগ রিসেট করুন
+                </button>
+              </div>
+            )}
 
             <div className="space-y-3">
               <span className="text-xs font-bold text-slate-700 block">Past Orders ({customerOrders.length})</span>

@@ -60,6 +60,51 @@ function saveHubToDisk(): void {
 
 loadHubFromDisk();
 
+function normalizeCustomerPhoneKey(phone?: unknown): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function isOrderNotReceivedRecord(order: any): boolean {
+  if (!order || typeof order !== 'object') return false;
+  if (order.customer_not_received === true) return true;
+  return order.status === 'cancelled' && order.cancel_reason !== 'restaurant_cancelled' && order.cancel_reason !== 'cleared_by_admin';
+}
+
+function isOrderBlockedForRiderAccept(targetOrder: any, allOrders: any[] = [], profiles: any[] = []): boolean {
+  if (!targetOrder) return false;
+  if (targetOrder.admin_unlocked_for_riders === true) return false;
+  if (targetOrder.rider_accept_locked === true) return true;
+
+  const targetPhoneKey = normalizeCustomerPhoneKey(targetOrder.customer_phone);
+  const targetCustId = targetOrder.customer_id ? String(targetOrder.customer_id) : '';
+  if (!targetPhoneKey && !targetCustId) return false;
+
+  const matchedProfile = Array.isArray(profiles)
+    ? profiles.find((p: any) => {
+        if (!p) return false;
+        if (targetCustId && p.id === targetCustId) return true;
+        const pKey = normalizeCustomerPhoneKey(p.phone);
+        return Boolean(targetPhoneKey && pKey === targetPhoneKey);
+      })
+    : null;
+  const clearedAtMs = matchedProfile?.unreceived_flag_cleared_at
+    ? new Date(matchedProfile.unreceived_flag_cleared_at).getTime()
+    : 0;
+
+  return (Array.isArray(allOrders) ? allOrders : []).some((o: any) => {
+    if (!o || o.id === targetOrder.id || o.order_code === targetOrder.order_code) return false;
+    const matchesCustomer =
+      (targetCustId && o.customer_id === targetCustId) ||
+      (targetPhoneKey && normalizeCustomerPhoneKey(o.customer_phone) === targetPhoneKey);
+    if (!matchesCustomer) return false;
+    if (!isOrderNotReceivedRecord(o)) return false;
+    const ordTime = new Date(o.updated_at || o.created_at || 0).getTime();
+    return clearedAtMs > 0 ? ordTime > clearedAtMs : true;
+  });
+}
+
 /**
  * Helper to merge arrays of entities by `id` (or `order_code` for orders)
  * so concurrent actions from Customer, Partner, Rider, and Admin websites never overwrite each other's new records.
@@ -413,6 +458,23 @@ hubRouter.post('/assign-rider', async (req: Request, res: Response) => {
         alreadyAssigned: true,
         assignedRiderName: targetOrder.assigned_rider_name || '',
         message: `দুঃখিত! অর্ডারটি ইতিমধ্যে ${targetOrder.assigned_rider_name || 'অন্য রাইডার'} গ্রহণ করেছেন।`,
+      });
+      return;
+    }
+
+    if (
+      !targetOrder.assigned_rider_id &&
+      isOrderBlockedForRiderAccept(
+        targetOrder,
+        hubMemory.state.orders,
+        hubMemory.state.profiles
+      )
+    ) {
+      res.status(403).json({
+        success: false,
+        restrictedOrder: true,
+        message:
+          'এই কাস্টমার পূর্বে অর্ডার রিসিভ করেননি। অ্যাডমিন রাইডার সিলেক্ট না করা পর্যন্ত রাইডার সরাসরি Accept করতে পারবেন না।',
       });
       return;
     }

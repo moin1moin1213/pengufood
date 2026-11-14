@@ -76,6 +76,80 @@ function writeDedicatedOrders(orders: Order[]): void {
   }
 }
 
+function normalizeCustomerPhoneKey(phone?: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function isOrderNotReceivedRecord(order: Partial<Order> | null | undefined): boolean {
+  if (!order) return false;
+  if (order.customer_not_received === true) return true;
+  return (
+    order.status === 'cancelled' &&
+    order.cancel_reason !== 'restaurant_cancelled' &&
+    order.cancel_reason !== 'cleared_by_admin'
+  );
+}
+
+function getCustomerUnreceivedOrdersFromList(
+  orders: Order[],
+  profiles: Profile[],
+  phone?: string,
+  customerId?: string,
+  excludeOrderId?: string
+): Order[] {
+  const targetPhoneKey = normalizeCustomerPhoneKey(phone);
+  const targetCustId = customerId ? String(customerId) : '';
+  if (!targetPhoneKey && !targetCustId) return [];
+
+  const matchedProfile = Array.isArray(profiles)
+    ? profiles.find((p) => {
+        if (!p) return false;
+        if (targetCustId && p.id === targetCustId) return true;
+        const pKey = normalizeCustomerPhoneKey(p.phone);
+        return Boolean(targetPhoneKey && pKey === targetPhoneKey);
+      })
+    : undefined;
+  const clearedAtMs = matchedProfile?.unreceived_flag_cleared_at
+    ? new Date(matchedProfile.unreceived_flag_cleared_at).getTime()
+    : 0;
+
+  return (Array.isArray(orders) ? orders : []).filter((o) => {
+    if (!o) return false;
+    if (excludeOrderId && (o.id === excludeOrderId || o.order_code === excludeOrderId)) {
+      return false;
+    }
+    const matchesCustomer =
+      (targetCustId && o.customer_id === targetCustId) ||
+      (targetPhoneKey && normalizeCustomerPhoneKey(o.customer_phone) === targetPhoneKey);
+    if (!matchesCustomer) return false;
+    if (!isOrderNotReceivedRecord(o)) return false;
+    const ordTime = new Date(o.updated_at || o.created_at || 0).getTime();
+    return clearedAtMs > 0 ? ordTime > clearedAtMs : true;
+  });
+}
+
+function isOrderBlockedForRiderAcceptInternal(
+  order: Order,
+  orders: Order[],
+  profiles: Profile[]
+): boolean {
+  if (!order) return false;
+  if (order.assigned_rider_id) return false;
+  if (order.admin_unlocked_for_riders === true) return false;
+  if (order.rider_accept_locked === true) return true;
+  return (
+    getCustomerUnreceivedOrdersFromList(
+      orders,
+      profiles,
+      order.customer_phone,
+      order.customer_id,
+      order.id
+    ).length > 0
+  );
+}
+
 /**
  * Non-destructive merge of local orders and remote Supabase orders.
  * Guarantees that newly placed orders never disappear even if Supabase insert is pending or schema differs.
@@ -148,6 +222,24 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
       discount_amount: ro.discount_amount ?? existing?.discount_amount,
       promo_code: ro.promo_code || existing?.promo_code,
       vehicle_preference: ro.vehicle_preference || existing?.vehicle_preference,
+      customer_not_received: preferLocal
+        ? existing!.customer_not_received
+        : ro.customer_not_received ?? existing?.customer_not_received,
+      cancel_reason: preferLocal
+        ? existing!.cancel_reason
+        : ro.cancel_reason || existing?.cancel_reason,
+      is_repeat_unreceived_customer: preferLocal
+        ? existing!.is_repeat_unreceived_customer
+        : ro.is_repeat_unreceived_customer ?? existing?.is_repeat_unreceived_customer,
+      unreceived_history_count: preferLocal
+        ? existing!.unreceived_history_count
+        : ro.unreceived_history_count ?? existing?.unreceived_history_count,
+      rider_accept_locked: preferLocal
+        ? existing!.rider_accept_locked
+        : ro.rider_accept_locked ?? existing?.rider_accept_locked,
+      admin_unlocked_for_riders: preferLocal
+        ? existing!.admin_unlocked_for_riders
+        : ro.admin_unlocked_for_riders ?? existing?.admin_unlocked_for_riders,
       items: remoteItems,
       created_at: ro.created_at || existing?.created_at || new Date().toISOString(),
       updated_at: preferLocal
@@ -2684,6 +2776,136 @@ export const Store = {
   getOrderById(id: string): Order | undefined {
     return getLocalData().orders.find((o) => o.id === id || o.order_code === id);
   },
+  getCustomerUnreceivedCount(
+    phone?: string,
+    customerId?: string,
+    excludeOrderId?: string
+  ): number {
+    const data = getLocalData();
+    return getCustomerUnreceivedOrdersFromList(
+      data.orders || [],
+      data.profiles || [],
+      phone,
+      customerId,
+      excludeOrderId
+    ).length;
+  },
+  isOrderBlockedForRiderAccept(order: Order): boolean {
+    const data = getLocalData();
+    return isOrderBlockedForRiderAcceptInternal(
+      order,
+      data.orders || [],
+      data.profiles || []
+    );
+  },
+  markOrderCustomerNotReceived(
+    orderId: string,
+    reason: Order['cancel_reason'] = 'customer_not_received'
+  ): Order | undefined {
+    const data = getLocalData();
+    const order = data.orders.find((o) => o.id === orderId || o.order_code === orderId);
+    if (!order) return undefined;
+
+    order.status = 'cancelled';
+    order.customer_not_received = true;
+    order.cancel_reason = reason;
+    order.updated_at = new Date().toISOString();
+
+    if (order.assigned_rider_id) {
+      const rider = data.riders.find((r) => r.id === order.assigned_rider_id);
+      if (rider && rider.status === 'busy') {
+        rider.status = 'online';
+        fetch('/api/rider/update-profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rider }),
+        }).catch(() => {});
+      }
+    }
+
+    data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
+    saveLocalData(data);
+    pushToBackendHub(data, 'ORDER_NOT_RECEIVED', true);
+    notifyStoreChange('ORDER_STATUS_CHANGED', order);
+
+    if (isSupabaseConnected()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          client
+            .from('orders')
+            .update({
+              status: 'cancelled',
+              updated_at: order.updated_at,
+            })
+            .or(`id.eq.${order.id},order_code.eq.${order.order_code}`)
+            .then();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return order;
+  },
+  unlockOrderForRiderPool(orderId: string): Order | undefined {
+    const data = getLocalData();
+    const order = data.orders.find((o) => o.id === orderId || o.order_code === orderId);
+    if (!order) return undefined;
+
+    order.rider_accept_locked = false;
+    order.admin_unlocked_for_riders = true;
+    order.updated_at = new Date().toISOString();
+    saveLocalData(data);
+    pushToBackendHub(data, 'ORDER_UNLOCKED_FOR_RIDERS', true);
+    notifyStoreChange('ORDER_STATUS_CHANGED', order);
+    return order;
+  },
+  clearCustomerUnreceivedFlag(phone?: string, customerId?: string): void {
+    const data = getLocalData();
+    const now = new Date().toISOString();
+    const targetPhoneKey = normalizeCustomerPhoneKey(phone);
+    const targetCustId = customerId ? String(customerId) : '';
+    if (!targetPhoneKey && !targetCustId) return;
+
+    if (Array.isArray(data.profiles)) {
+      data.profiles.forEach((p) => {
+        if (
+          (targetCustId && p.id === targetCustId) ||
+          (targetPhoneKey && normalizeCustomerPhoneKey(p.phone) === targetPhoneKey)
+        ) {
+          p.unreceived_flag_cleared_at = now;
+          p.updated_at = now;
+        }
+      });
+    }
+
+    if (Array.isArray(data.orders)) {
+      data.orders.forEach((o) => {
+        const matches =
+          (targetCustId && o.customer_id === targetCustId) ||
+          (targetPhoneKey && normalizeCustomerPhoneKey(o.customer_phone) === targetPhoneKey);
+        if (!matches) return;
+        if (o.customer_not_received || o.status === 'cancelled') {
+          o.customer_not_received = false;
+          if (o.status === 'cancelled' && o.cancel_reason !== 'restaurant_cancelled') {
+            o.cancel_reason = 'cleared_by_admin';
+          }
+          o.updated_at = now;
+        }
+        if (o.rider_accept_locked || o.is_repeat_unreceived_customer) {
+          o.rider_accept_locked = false;
+          o.is_repeat_unreceived_customer = false;
+          o.unreceived_history_count = 0;
+          o.updated_at = now;
+        }
+      });
+    }
+
+    saveLocalData(data);
+    pushToBackendHub(data, 'CUSTOMER_FLAG_CLEARED', true);
+    notifyStoreChange('ORDER_STATUS_CHANGED', { phone });
+  },
   createOrder(orderData: Omit<Order, 'id' | 'order_code' | 'created_at' | 'updated_at'>): Order {
     const data = getLocalData();
     const uniqueSuffix = Math.floor(100000 + Math.random() * 900000).toString();
@@ -2708,6 +2930,14 @@ export const Store = {
     const resolvedOrderLocation =
       orderData.location_id || orderData.city_id || 'city-mathbaria';
 
+    const priorUnreceivedOrders = getCustomerUnreceivedOrdersFromList(
+      data.orders || [],
+      data.profiles || [],
+      orderData.customer_phone,
+      orderData.customer_id
+    );
+    const priorUnreceivedCount = priorUnreceivedOrders.length;
+
     const newOrder: Order = {
       ...orderData,
       id,
@@ -2717,6 +2947,13 @@ export const Store = {
       payment_status: orderData.payment_status || 'pending',
       commission_amount: orderData.commission_amount ?? calculatedCommission,
       rider_payment: calculatedRiderPayment,
+      ...(priorUnreceivedCount > 0
+        ? {
+            is_repeat_unreceived_customer: true,
+            unreceived_history_count: priorUnreceivedCount,
+            rider_accept_locked: true,
+          }
+        : {}),
       created_at: now,
       updated_at: now,
     };
@@ -2749,13 +2986,36 @@ export const Store = {
 
     return newOrder;
   },
-  updateOrderStatus(orderId: string, status: OrderStatus): Order | undefined {
+  updateOrderStatus(
+    orderId: string,
+    status: OrderStatus,
+    options?: { cancelReason?: Order['cancel_reason'] }
+  ): Order | undefined {
     const data = getLocalData();
     const order = data.orders.find((o) => o.id === orderId || o.order_code === orderId);
     if (order) {
       const prevStatus = order.status;
       order.status = status;
       order.updated_at = new Date().toISOString();
+
+      if (status === 'cancelled') {
+        const reason = options?.cancelReason || order.cancel_reason || 'admin_cancelled';
+        order.cancel_reason = reason;
+        if (reason !== 'restaurant_cancelled' && reason !== 'cleared_by_admin') {
+          order.customer_not_received = true;
+        }
+        if (order.assigned_rider_id) {
+          const rider = data.riders.find((r) => r.id === order.assigned_rider_id);
+          if (rider && rider.status === 'busy') {
+            rider.status = 'online';
+            fetch('/api/rider/update-profile', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rider }),
+            }).catch(() => {});
+          }
+        }
+      }
 
       // When order is marked delivered, automatically update COD payment status and credit assigned rider
       if (status === 'delivered' && prevStatus !== 'delivered') {
@@ -2788,6 +3048,7 @@ export const Store = {
 
       data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
       saveLocalData(data);
+      pushToBackendHub(data, 'ORDER_STATUS_CHANGED', true);
       notifyStoreChange('ORDER_STATUS_CHANGED', order);
 
       try {
@@ -2906,13 +3167,13 @@ export const Store = {
 
       const payload = await res.json().catch(() => ({}));
 
-      if (res.status === 409) {
+      if (res.status === 409 || res.status === 403) {
         await pullFromBackendHub(false);
         return {
           success: false,
           message:
             payload?.message ||
-            'দুঃখিত! এই অর্ডারটি ইতিমধ্যে অন্য রাইডার বা অ্যাডমিন অ্যাসাইন করে দিয়েছে।',
+            'দুঃখিত! এই অর্ডারটি এখন Accept করা যাচ্ছে না।',
         };
       }
 
@@ -2974,6 +3235,14 @@ export const Store = {
       return {
         success: false,
         message: 'দুঃখিত! অর্ডারটি ইতিমধ্যে অন্য রাইডার গ্রহণ করেছেন।',
+      };
+    }
+
+    if (existingLocal && this.isOrderBlockedForRiderAccept(existingLocal)) {
+      return {
+        success: false,
+        message:
+          'এই কাস্টমার পূর্বে অর্ডার রিসিভ করেননি। অ্যাডমিন রাইডার অ্যাসাইন না করা পর্যন্ত Accept করা যাবে না।',
       };
     }
 

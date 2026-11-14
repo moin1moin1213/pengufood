@@ -297,24 +297,37 @@ export const AdminRidersPage: React.FC = () => {
             </h3>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {assignableOrders.slice(0, 6).map((ord) => (
-              <div
-                key={ord.id}
-                className="bg-white px-3 py-2 rounded-lg border border-orange-200/80 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-bold text-[11px] text-[#FF6B1A]">
-                      {ord.order_code || `#${ord.id.slice(-5).toUpperCase()}`}
-                    </span>
-                    <span className="text-xs font-bold text-slate-800 truncate">
-                      {ord.customer_name}
-                    </span>
+            {assignableOrders.slice(0, 6).map((ord) => {
+              const priorCount = Math.max(
+                ord.unreceived_history_count || 0,
+                Store.getCustomerUnreceivedCount(ord.customer_phone, ord.customer_id, ord.id)
+              );
+              const isFlagged = Boolean(ord.is_repeat_unreceived_customer || priorCount > 0);
+              return (
+                <div
+                  key={ord.id}
+                  className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 ${
+                    isFlagged ? 'bg-red-50/80 border-red-300' : 'bg-white border-orange-200/80'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-[11px] text-[#FF6B1A]">
+                        {ord.order_code || `#${ord.id.slice(-5).toUpperCase()}`}
+                      </span>
+                      <span
+                        className={`text-xs font-extrabold truncate ${
+                          isFlagged ? 'text-red-600' : 'text-slate-800'
+                        }`}
+                      >
+                        {ord.customer_name}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 truncate">
+                      {ord.delivery_area} · {formatPrice(ord.total_amount)}
+                      {isFlagged ? ' · আগে রিসিভ করেনি' : ''}
+                    </p>
                   </div>
-                  <p className="text-[10px] text-slate-500 truncate">
-                    {ord.delivery_area} · {formatPrice(ord.total_amount)}
-                  </p>
-                </div>
 
                 <select
                   defaultValue=""
@@ -334,8 +347,9 @@ export const AdminRidersPage: React.FC = () => {
                       </option>
                     ))}
                 </select>
-              </div>
-            ))}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

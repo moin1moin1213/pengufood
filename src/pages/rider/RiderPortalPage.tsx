@@ -212,6 +212,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     const pool = orders.filter((o) => {
       if (o.assigned_rider_id) return false;
       if (!['pending', 'confirmed', 'preparing', 'ready'].includes(o.status)) return false;
+      if (Store.isOrderBlockedForRiderAccept(o)) return false;
       const orderLoc = (o.location_id || o.city_id || '').trim().toLowerCase();
       return !riderLoc || !orderLoc || riderLoc === orderLoc;
     });
@@ -587,6 +588,21 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     }
   };
 
+  const [confirmNotReceivedOrderId, setConfirmNotReceivedOrderId] = useState<string | null>(null);
+
+  const handleMarkNotReceived = (orderId: string) => {
+    const updated = Store.markOrderCustomerNotReceived(orderId, 'customer_not_received');
+    setConfirmNotReceivedOrderId(null);
+    if (updated) {
+      setOrders(Store.getOrders());
+      if (currentRider && currentRider.status === 'busy') {
+        const refreshedRider = Store.getRiderById(currentRider.id);
+        if (refreshedRider) setCurrentRider(refreshedRider);
+      }
+      showToast(`অর্ডার #${updated.order_code} "কাস্টমার রিসিভ করেনি" হিসেবে রেকর্ড করা হয়েছে।`);
+    }
+  };
+
   const handleAcceptOpenOrder = async (orderId: string) => {
     if (!currentRider || acceptingOrderId) return;
     setAcceptingOrderId(orderId);
@@ -932,6 +948,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
     .filter((o) => {
       if (o.assigned_rider_id) return false;
       if (!['pending', 'confirmed', 'preparing', 'ready'].includes(o.status)) return false;
+      if (Store.isOrderBlockedForRiderAccept(o)) return false;
       const orderLocKey = (o.location_id || o.city_id || '').trim().toLowerCase();
       return !riderLocKey || !orderLocKey || riderLocKey === orderLocKey;
     })
@@ -1691,7 +1708,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {order.status !== 'out_for_delivery' && (
                           <button
                             onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
@@ -1706,6 +1723,32 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         >
                           ডেলিভারি সম্পন্ন (Delivered)
                         </button>
+                        {confirmNotReceivedOrderId === order.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleMarkNotReceived(order.id)}
+                              className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
+                            >
+                              নিশ্চিত: রিসিভ করেনি
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmNotReceivedOrderId(null)}
+                              className="px-2.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                            >
+                              বাদ দিন
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmNotReceivedOrderId(order.id)}
+                            className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            রিসিভ করেনি
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

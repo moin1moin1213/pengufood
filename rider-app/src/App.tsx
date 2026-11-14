@@ -102,7 +102,7 @@ function RiderWebsiteContent() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-[#202124]">
       <PhonePushNotificationBar role="rider" />
-      <div className="flex-1 flex flex-col">
+      <div className="flex-1 flex flex-col pb-20 md:pb-0">
         <RiderPortalPage navigate={navigate} />
       </div>
       <PortalFooter portal="rider" />

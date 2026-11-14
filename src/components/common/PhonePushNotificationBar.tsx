@@ -293,7 +293,12 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
                   tag: `rider-assigned-${order.id}`,
                   url: '/',
                 });
-              } else if (loggedRiderId && !order.assigned_rider_id && orderAgeMs < 180000) {
+              } else if (
+                loggedRiderId &&
+                !order.assigned_rider_id &&
+                !Store.isOrderBlockedForRiderAccept(order) &&
+                orderAgeMs < 180000
+              ) {
                 showBrowserNotification(`📦 নতুন ডেলিভারি অর্ডার উপলব্ধ! (#${order.order_code})`, {
                   body: `${order.delivery_area || order.delivery_address} • ৳${order.total_amount}${distText}`,
                   tag: `rider-pool-${order.id}`,

@@ -3,7 +3,7 @@
   "name": "PenguFood Rider",
   "short_name": "Pengu Rider",
   "description": "PenguFood Rider – ডেলিভারি পার্টনার অ্যাপ। লাইভ জিপিএস নেভিগেশন ও নোটিফিকেশন।",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",
