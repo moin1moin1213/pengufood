@@ -33,6 +33,10 @@ export const ALLOWED_TABLES = new Set([
   'orders',
   'order_items',
   'profiles',
+  'restaurant_reviews',
+  'custom_notifications',
+  'restaurant_payouts',
+  'rider_payouts',
 ]);
 
 // Tables that ONLY a verified Admin session token can modify (insert/update/upsert/delete)

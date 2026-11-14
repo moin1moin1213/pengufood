@@ -1,23 +1,25 @@
 import {
   AlertCircle,
-  ArrowDownRight,
+  ArrowDown,
   ArrowLeft,
-  ArrowUpRight,
+  ArrowUp,
   Banknote,
+  Bell,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
   Copy,
-  CreditCard,
+  Crown,
   DollarSign,
   Download,
   Edit2,
   ExternalLink,
-  Eye,
   FileText,
-  Layers,
+  Headphones,
+  Info,
   LogOut,
   MapPin,
   Navigation,
@@ -26,18 +28,16 @@ import {
   Phone,
   Plus,
   Printer,
-  RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
-  Smartphone,
-  Sparkles,
+  ShoppingCart,
+  SlidersHorizontal,
+  Star,
   Store as StoreIcon,
-  ToggleLeft,
-  ToggleRight,
   Trash2,
   TrendingUp,
-  User,
   UtensilsCrossed,
   Wallet,
   X,
@@ -97,10 +97,19 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     return null;
   });
 
-  const [activeTab, setActiveTab] = useState<'orders' | 'menu' | 'analytics' | 'payouts' | 'profile'>('orders');
-  const [orderFilter, setOrderFilter] = useState<'pending' | 'active' | 'completed' | 'all'>('pending');
-  const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'all'>('today');
+  const [activeTab, setActiveTab] = useState<'home' | 'orders' | 'menu' | 'analytics' | 'wallet' | 'settings'>('home');
+  const [orderFilter, setOrderFilter] = useState<'new' | 'preparing' | 'on_the_way' | 'completed'>('new');
+  const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'all'>('month');
   const [tick, setTick] = useState(0);
+
+  // Clean Modal / Sub-View Drawers for Detail Inspection & Editing
+  const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
+  const [settingsModal, setSettingsModal] = useState<'none' | 'profile' | 'hours' | 'account'>('none');
+  const [menuFilter, setMenuFilter] = useState<'all' | 'available' | 'unavailable'>('all');
+  const [showMenuDiscountPanel, setShowMenuDiscountPanel] = useState(false);
+  const [showTipsModal, setShowTipsModal] = useState(false);
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [showAllTransactions, setShowAllTransactions] = useState(false);
 
   // POS Receipt & 1-Click Thermal Printing State
   const [selectedPosOrder, setSelectedPosOrder] = useState<Order | null>(null);
@@ -543,18 +552,18 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     };
   }, [combinedTransactions]);
 
-  // Filtered orders for order feed
+  // Filtered orders for Screen 4 Orders Tabs
   const filteredOrders = useMemo(() => {
     return restaurantOrders.filter((order) => {
-      if (orderFilter === 'pending') return order.status === 'pending';
-      if (orderFilter === 'active')
-        return ['confirmed', 'preparing', 'ready', 'out_for_delivery'].includes(order.status);
+      if (orderFilter === 'new') return order.status === 'pending';
+      if (orderFilter === 'preparing') return order.status === 'confirmed' || order.status === 'preparing' || order.status === 'ready';
+      if (orderFilter === 'on_the_way') return order.status === 'out_for_delivery';
       if (orderFilter === 'completed') return order.status === 'delivered';
       return true;
     });
   }, [restaurantOrders, orderFilter]);
 
-  // Sales Metrics Calculations
+  // Sales Metrics & Analytics Chart Series
   const salesMetrics = useMemo(() => {
     const now = new Date();
     const todayStr = now.toISOString().slice(0, 10);
@@ -568,6 +577,17 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       return diffMs <= days * 24 * 60 * 60 * 1000;
     };
 
+    const getOrderRestSum = (order: Order) => {
+      if (order.status === 'cancelled') return 0;
+      let sum = 0;
+      order.items.forEach((item) => {
+        if (item.restaurant_id === restaurant?.id || foods.some((f) => f.id === item.food_id)) {
+          sum += (item.unit_price || 0) * (item.quantity || 1);
+        }
+      });
+      return sum;
+    };
+
     // Filter orders by selected period
     const periodOrders = restaurantOrders.filter((order) => {
       if (selectedPeriod === 'today') return isToday(order.created_at);
@@ -578,45 +598,103 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
 
     const validPeriodOrders = periodOrders.filter((o) => o.status !== 'cancelled');
 
-    // Calculate revenue from this restaurant's items specifically
     let grossSales = 0;
     periodOrders.forEach((order) => {
-      if (order.status === 'cancelled') return;
-      order.items.forEach((item) => {
-        if (item.restaurant_id === restaurant?.id || foods.some((f) => f.id === item.food_id)) {
-          grossSales += (item.unit_price || 0) * (item.quantity || 1);
-        }
-      });
+      grossSales += getOrderRestSum(order);
+    });
+
+    let todayEarnings = 0;
+    let monthEarnings = 0;
+    restaurantOrders.forEach((order) => {
+      const s = getOrderRestSum(order);
+      if (isToday(order.created_at)) todayEarnings += s;
+      if (isWithinDays(order.created_at, 30)) monthEarnings += s;
     });
 
     const commissionRate = (restaurant?.commission_rate ?? 12) / 100;
     const commissionFee = Math.round(grossSales * commissionRate);
     const netEarnings = Math.max(0, grossSales - commissionFee);
 
-    // Live counts
     const pendingCount = restaurantOrders.filter((o) => o.status === 'pending').length;
-    const activeCount = restaurantOrders.filter((o) =>
-      ['confirmed', 'preparing', 'ready', 'out_for_delivery'].includes(o.status)
+    const preparingCount = restaurantOrders.filter((o) =>
+      ['confirmed', 'preparing', 'ready'].includes(o.status)
     ).length;
-    const completedCount = periodOrders.filter((o) => o.status === 'delivered').length;
-    const todayOrdersCount = restaurantOrders.filter((o) => isToday(o.created_at)).length;
+    const onTheWayCount = restaurantOrders.filter((o) => o.status === 'out_for_delivery').length;
+    const activeCount = preparingCount + onTheWayCount;
+    const completedCount = restaurantOrders.filter((o) => o.status === 'delivered').length;
+    const todayOrdersCount = restaurantOrders.filter((o) => isToday(o.created_at) && o.status !== 'cancelled').length;
 
-    // In-stock vs Out-of-stock items
     const inStockCount = foods.filter((f) => f.is_available).length;
     const outOfStockCount = foods.filter((f) => !f.is_available).length;
+
+    // Top Selling Items calculated from restaurantOrders
+    const itemMap = new Map<string, { id: string; name: string; nameBn: string; count: number; image: string }>();
+    restaurantOrders.forEach((order) => {
+      if (order.status === 'cancelled') return;
+      order.items.forEach((it) => {
+        if (it.restaurant_id === restaurant?.id || foods.some((f) => f.id === it.food_id)) {
+          const key = it.food_id || it.food_name;
+          const matchedFood = foods.find((f) => f.id === it.food_id);
+          const prev = itemMap.get(key);
+          itemMap.set(key, {
+            id: key,
+            name: it.food_name || matchedFood?.name || 'Dish',
+            nameBn: it.food_name_bn || matchedFood?.name_bn || it.food_name,
+            count: (prev?.count || 0) + (it.quantity || 1),
+            image: matchedFood?.image_url || it.image_url || '',
+          });
+        }
+      });
+    });
+
+    let topSellingItems = Array.from(itemMap.values()).sort((a, b) => b.count - a.count).slice(0, 4);
+    if (topSellingItems.length === 0 && foods.length > 0) {
+      topSellingItems = foods.slice(0, 3).map((f) => ({
+        id: f.id,
+        name: f.name,
+        nameBn: f.name_bn,
+        count: 0,
+        image: f.image_url,
+      }));
+    }
+
+    // Weekly trend chart data (1W, 2W, 3W, 4W buckets)
+    const buckets = [0, 0, 0, 0];
+    restaurantOrders.forEach((order) => {
+      if (order.status === 'cancelled') return;
+      const ageDays = Math.max(0, (now.getTime() - new Date(order.created_at).getTime()) / (1000 * 60 * 60 * 24));
+      const val = getOrderRestSum(order);
+      if (ageDays <= 7) buckets[3] += val;
+      else if (ageDays <= 14) buckets[2] += val;
+      else if (ageDays <= 21) buckets[1] += val;
+      else if (ageDays <= 30) buckets[0] += val;
+    });
+
+    const weeklySeries = [
+      { label: '1W', value: buckets[0] },
+      { label: '2W', value: buckets[1] },
+      { label: '3W', value: buckets[2] },
+      { label: '4W', value: buckets[3] },
+    ];
 
     return {
       grossSales,
       netEarnings,
       commissionFee,
       commissionRate: restaurant?.commission_rate ?? 12,
+      todayEarnings,
+      monthEarnings,
       totalOrders: validPeriodOrders.length,
       todayOrdersCount,
       pendingCount,
+      preparingCount,
+      onTheWayCount,
       activeCount,
       completedCount,
       inStockCount,
       outOfStockCount,
+      topSellingItems,
+      weeklySeries,
     };
   }, [restaurantOrders, foods, restaurant, selectedPeriod]);
 
@@ -1118,2110 +1196,2195 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   const isApproved = restaurant.approval_status === 'approved' || !restaurant.approval_status;
   const isRejected = restaurant.approval_status === 'rejected';
 
+  const formatRelativeTime = (isoDate: string) => {
+    const diffMin = Math.max(1, Math.round((Date.now() - new Date(isoDate).getTime()) / 60000));
+    if (diffMin < 60) return lang === 'bn' ? `${diffMin} মিনিট আগে` : `${diffMin} min ago`;
+    const diffHr = Math.round(diffMin / 60);
+    if (diffHr < 24) return lang === 'bn' ? `${diffHr} ঘণ্টা আগে` : `${diffHr} hr ago`;
+    return new Date(isoDate).toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+  };
+
+  const getMenuFoodsFiltered = () => {
+    return foods.filter((f) => {
+      if (menuFilter === 'available' && !f.is_available) return false;
+      if (menuFilter === 'unavailable' && f.is_available) return false;
+      if (selectedCategory !== 'all' && f.category_id !== selectedCategory) return false;
+      if (menuSearch.trim()) {
+        const q = menuSearch.toLowerCase();
+        return (
+          (f.name || '').toLowerCase().includes(q) ||
+          (f.name_bn || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  };
+
+  const displayedFoods = getMenuFoodsFiltered();
+
+  // Compute SVG chart points for Sales Overview
+  const chartSvgData = (() => {
+    const series = salesMetrics.weeklySeries;
+    const maxVal = Math.max(3000, ...series.map((s) => s.value));
+    const width = 320;
+    const height = 140;
+    const padX = 22;
+    const padY = 16;
+    const usableW = width - padX * 2;
+    const usableH = height - padY * 2;
+
+    const points = series.map((s, idx) => {
+      const x = padX + (idx / Math.max(1, series.length - 1)) * usableW;
+      const y = height - padY - (s.value / maxVal) * usableH;
+      return { x, y, ...s };
+    });
+
+    const linePath = points
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+      .join(' ');
+    const areaPath =
+      points.length > 0
+        ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(height - padY).toFixed(1)} L ${points[0].x.toFixed(1)} ${(height - padY).toFixed(1)} Z`
+        : '';
+
+    return { width, height, padY, maxVal, points, linePath, areaPath };
+  })();
+
+  const displayedTransactions = showAllTransactions
+    ? combinedTransactions
+    : combinedTransactions.slice(0, 6);
+
   return (
-    <div className="min-h-screen bg-slate-50 pb-6 md:pb-12">
-      {/* Top Navigation & Brand Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-screen bg-[#FAFAFA] pb-24 md:pb-12 text-[#202124]">
+      {/* Desktop Compact Top Navigation Bar */}
+      <div className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (
-                  typeof window !== 'undefined' &&
-                  window.location.hostname.toLowerCase().startsWith('partner.')
-                ) {
-                  window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
-                  return;
-                }
-                navigate('/');
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 text-xs font-bold transition-colors cursor-pointer"
-              title={lang === 'bn' ? 'গ্রাহক ফুড ডেলিভারি সাইটে ফিরে যান' : 'Back to Customer Store'}
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">{lang === 'bn' ? 'গ্রাহক সাইট' : 'Store'}</span>
-            </button>
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shadow-xs">
-                <StoreIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-sm sm:text-base font-black text-slate-900 truncate max-w-[160px] sm:max-w-xs">
-                    {restaurant.name_bn || restaurant.name}
-                  </h1>
-                  {isPendingApproval && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black shrink-0 flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-amber-600 animate-pulse" />
-                      <span>অপেক্ষমান</span>
-                    </span>
-                  )}
-                  {isApproved && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black shrink-0">
-                      অনুমোদিত
-                    </span>
-                  )}
-                  {isRejected && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black shrink-0">
-                      স্থগিত
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500 font-semibold truncate">
-                  মালিক: {restaurant.owner_name || 'ম্যানেজার'} • {restaurant.city_id}
-                </p>
-              </div>
+            <div className="w-10 h-10 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shadow-xs">
+              <StoreIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-sm font-black text-[#202124] truncate max-w-[200px]">
+                {restaurant.name_bn || restaurant.name}
+              </h1>
+              <button
+                type="button"
+                onClick={handleToggleStoreOpen}
+                className="flex items-center gap-1.5 text-[11px] font-bold cursor-pointer"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    restaurant.is_active ? 'bg-emerald-500' : 'bg-slate-400'
+                  }`}
+                />
+                <span className={restaurant.is_active ? 'text-emerald-600' : 'text-slate-500'}>
+                  {restaurant.is_active ? 'Online' : 'Offline'}
+                </span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Quick Balance Indicator Button */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('payouts')}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200 text-xs font-black transition-colors cursor-pointer"
-              title="বর্তমান ব্যালেন্স ও পে-আউট"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>ব্যালেন্স: {formatPrice(payoutFinancials.currentBalanceAwaitingPayout)}</span>
-            </button>
-
-            {/* Store Open/Close Toggle */}
-            <button
-              type="button"
-              onClick={handleToggleStoreOpen}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer ${
-                restaurant.is_active
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-              }`}
-              title={restaurant.is_active ? 'অর্ডার গ্রহণ চালু আছে' : 'অর্ডার গ্রহণ বন্ধ আছে'}
-            >
-              {restaurant.is_active ? (
-                <>
-                  <ToggleRight className="w-4 h-4 text-emerald-600" />
-                  <span>দোকান খোলা</span>
-                </>
-              ) : (
-                <>
-                  <ToggleLeft className="w-4 h-4 text-rose-500" />
-                  <span>দোকান বন্ধ</span>
-                </>
-              )}
-            </button>
-
-            {/* View Live Store */}
-            <button
-              type="button"
-              onClick={() => navigate(`/restaurant/${restaurant.id}`)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span>লাইভ মেন্যু</span>
-            </button>
-
-            {/* Logout */}
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer"
-              title="লগআউট"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
-        {/* Action success alert banner */}
-        {actionSuccessMsg && (
-          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 shadow-xs">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{actionSuccessMsg}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActionSuccessMsg('')}
-              className="text-emerald-700 hover:text-emerald-900"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Pending Approval Notice Banner */}
-        {isPendingApproval && (
-          <div className="p-4 rounded-3xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
-                <Clock className="w-5 h-5 animate-pulse" />
-              </div>
-              <div>
-                <h3 className="text-xs sm:text-sm font-black text-amber-900">
-                  অ্যাডমিন অনুমোদনের অপেক্ষায় রয়েছে (Pending Approval)
-                </h3>
-                <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-                  আপনার রেজিস্ট্রেশনটি পর্যালোচনায় রয়েছে। অ্যাডমিন অনুমোদন দেওয়া মাত্রই আপনার রেস্তোরাঁ ও খাদ্যতালিকা গ্রাহকদের হোমপেজে লাইভ হবে। আপনি ইতিমধ্যে মেন্যু ও খাবার যোগ করে রাখতে পারেন।
-                </p>
-              </div>
-            </div>
-            <span className="px-3 py-1 rounded-full bg-amber-200 text-amber-900 text-xs font-extrabold shrink-0 self-start sm:self-auto">
-              পর্যালোচনায়
-            </span>
-          </div>
-        )}
-
-        {/* KPI Summary Cards: Today's Sales & Orders */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {/* Gross Sales */}
-          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">
-                {selectedPeriod === 'today' ? 'আজকের মোট বিক্রি' : 'মোট বিক্রি'}
-              </span>
-              <div className="w-8 h-8 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center">
-                <DollarSign className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono">
-              {formatPrice(salesMetrics.grossSales)}
-            </div>
-            <div className="text-[11px] text-slate-500 flex items-center justify-between">
-              <span>নিট আয়:</span>
-              <span className="font-bold text-emerald-700 font-mono">
-                {formatPrice(salesMetrics.netEarnings)}
-              </span>
-            </div>
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+            {(
+              [
+                { id: 'home', label: lang === 'bn' ? 'হোম' : 'Home' },
+                { id: 'orders', label: `${lang === 'bn' ? 'অর্ডার' : 'Orders'}${salesMetrics.pendingCount > 0 ? ` (${salesMetrics.pendingCount})` : ''}` },
+                { id: 'menu', label: lang === 'bn' ? 'মেন্যু' : 'Menu' },
+                { id: 'analytics', label: lang === 'bn' ? 'বিক্রি' : 'Analytics' },
+                { id: 'wallet', label: lang === 'bn' ? 'ওয়ালেট' : 'Wallet' },
+                { id: 'settings', label: lang === 'bn' ? 'সেটিংস' : 'Settings' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === tab.id
+                    ? 'bg-[#FF6B1A] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#202124]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* Pending Orders Count */}
-          <div
+          <button
+            type="button"
             onClick={() => {
-              setActiveTab('orders');
-              setOrderFilter('pending');
+              if (
+                typeof window !== 'undefined' &&
+                window.location.hostname.toLowerCase().startsWith('partner.')
+              ) {
+                window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
+                return;
+              }
+              navigate('/');
             }}
-            className={`p-4 sm:p-5 rounded-3xl border transition-all cursor-pointer shadow-2xs space-y-2 ${
-              salesMetrics.pendingCount > 0
-                ? 'bg-amber-50/80 border-amber-300 ring-2 ring-amber-400/40'
-                : 'bg-white border-slate-200'
-            }`}
+            className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-600">অপেক্ষমান অর্ডার</span>
-              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                <Clock className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono flex items-center gap-2">
-              <span>{salesMetrics.pendingCount}</span>
-              {salesMetrics.pendingCount > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500 text-white font-extrabold animate-pulse">
-                  নতুন!
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500">দ্রুত গ্রহণ করুন</p>
-          </div>
-
-          {/* Active / In Kitchen Orders */}
-          <div
-            onClick={() => {
-              setActiveTab('orders');
-              setOrderFilter('active');
-            }}
-            className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-2xs space-y-2 cursor-pointer hover:border-blue-200 transition-colors"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">রান্না ও ডেলিভারিতে</span>
-              <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
-                <UtensilsCrossed className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono">
-              {salesMetrics.activeCount}
-            </div>
-            <p className="text-[11px] text-slate-500">কিচেনে প্রস্তুত হচ্ছে</p>
-          </div>
-
-          {/* Current Balance Awaiting Payout */}
-          <div
-            onClick={() => setActiveTab('payouts')}
-            className="p-4 sm:p-5 rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50/60 to-white shadow-2xs space-y-2 cursor-pointer hover:border-emerald-300 transition-all"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-emerald-800">উত্তোলনযোগ্য ব্যালেন্স</span>
-              <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                <Wallet className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-emerald-700 font-mono">
-              {formatPrice(payoutFinancials.currentBalanceAwaitingPayout)}
-            </div>
-            <div className="text-[11px] text-slate-500 flex items-center justify-between">
-              <span>পরিশোধিত:</span>
-              <span className="font-bold text-slate-800 font-mono">
-                {formatPrice(payoutFinancials.settledPayoutsAmount)}
-              </span>
-            </div>
-          </div>
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>{lang === 'bn' ? 'স্টোর' : 'Customer Site'}</span>
+          </button>
         </div>
+      </div>
 
-        {/* Dashboard Tab Navigation Bar (Desktop & Tablet) */}
-        <div className="hidden md:flex items-center justify-between border-b border-slate-200 pb-2 overflow-x-auto gap-2">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('orders')}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
-                activeTab === 'orders'
-                  ? 'bg-[#FF6B1A] text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
-              }`}
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span>অর্ডার ড্যাশবোর্ড</span>
-              {salesMetrics.pendingCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-white text-[#FF6B1A] text-[10px] font-black">
-                  {salesMetrics.pendingCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('menu')}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
-                activeTab === 'menu'
-                  ? 'bg-[#FF6B1A] text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
-              }`}
-            >
-              <UtensilsCrossed className="w-4 h-4" />
-              <span>মেন্যু ও স্টক প্রাপ্যতা</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('analytics')}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
-                activeTab === 'analytics'
-                  ? 'bg-[#FF6B1A] text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
-              }`}
-            >
-              <TrendingUp className="w-4 h-4" />
-              <span>বিক্রি ও রিপোর্ট</span>
-            </button>
-
-            {/* Payouts Section Tab */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('payouts')}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
-                activeTab === 'payouts'
-                  ? 'bg-[#FF6B1A] text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
-              }`}
-            >
-              <Wallet className="w-4 h-4" />
-              <span>পে-আউট ও ব্যালেন্স</span>
-              {payoutFinancials.currentBalanceAwaitingPayout > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                  ৳{payoutFinancials.currentBalanceAwaitingPayout}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 transition-all cursor-pointer shrink-0 ${
-                activeTab === 'profile'
-                  ? 'bg-[#FF6B1A] text-white shadow-md shadow-orange-500/20'
-                  : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'
-              }`}
-            >
-              <Palette className="w-4 h-4" />
-              <span>লোগো, কভার ও কার্ড ডিজাইন</span>
-            </button>
-          </div>
+      {/* Global Toast Feedback Banner */}
+      {actionSuccessMsg && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#202124] text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold max-w-[92vw] animate-in fade-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{actionSuccessMsg}</span>
         </div>
+      )}
 
-        {/* ================= TAB 1: ORDERS DASHBOARD ================= */}
-        {activeTab === 'orders' && (
+      <main className="max-w-lg md:max-w-4xl mx-auto">
+        {/* ================= SCREEN 3: HOME OVERVIEW ================= */}
+        {activeTab === 'home' && (
           <div className="space-y-4">
-            {/* Filter Pills */}
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-1.5 p-1 bg-white rounded-2xl border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setOrderFilter('pending')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    orderFilter === 'pending'
-                      ? 'bg-amber-100 text-amber-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  অপেক্ষমান ({salesMetrics.pendingCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderFilter('active')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    orderFilter === 'active'
-                      ? 'bg-blue-100 text-blue-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  রান্না হচ্ছে ({salesMetrics.activeCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderFilter('completed')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    orderFilter === 'completed'
-                      ? 'bg-emerald-100 text-emerald-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  ডেলিভারি সম্পন্ন ({salesMetrics.completedCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderFilter('all')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    orderFilter === 'all'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  সব অর্ডার ({restaurantOrders.length})
-                </button>
+            {/* Curved Orange Brand Header */}
+            <div className="bg-gradient-to-br from-[#FF7A28] to-[#FF6B1A] text-white px-4 pt-4 pb-10 rounded-b-[28px] shadow-sm relative overflow-hidden">
+              <div className="flex items-center justify-between gap-3 relative z-10">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className="w-10 h-10 rounded-xl bg-white text-[#FF6B1A] flex items-center justify-center shadow-sm shrink-0 cursor-pointer"
+                    aria-label="Store Profile"
+                  >
+                    <StoreIcon className="w-5 h-5" />
+                  </button>
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      className="flex items-center gap-1 text-left cursor-pointer"
+                    >
+                      <span className="text-sm sm:text-base font-extrabold truncate max-w-[190px] sm:max-w-xs">
+                        {restaurant.name_bn || restaurant.name}
+                      </span>
+                      <ChevronDown className="w-4 h-4 text-white/90 shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleStoreOpen}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white/95 cursor-pointer mt-0.5"
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          restaurant.is_active ? 'bg-emerald-300' : 'bg-slate-300'
+                        }`}
+                      />
+                      <span>
+                        {restaurant.is_active
+                          ? lang === 'bn'
+                            ? 'অনলাইন'
+                            : 'Online'
+                          : lang === 'bn'
+                          ? 'অফলাইন'
+                          : 'Offline'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('orders');
+                      setOrderFilter('new');
+                    }}
+                    className="relative w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                    aria-label="Notifications"
+                  >
+                    <Bell className="w-4 h-4 text-white" />
+                    {salesMetrics.pendingCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-white text-[#FF6B1A] text-[9px] font-black flex items-center justify-center">
+                        {salesMetrics.pendingCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors cursor-pointer"
+                    aria-label="Restaurant Settings"
+                  >
+                    <Settings className="w-4 h-4 text-white" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 -mt-7 space-y-4">
+              {/* Pending / Rejected Status Guard */}
+              {isPendingApproval && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold">রেস্তোরাঁ অনুমোদন অপেক্ষমান</p>
+                    <p className="text-[11px] text-amber-800 mt-0.5">
+                      অ্যাডমিন অনুমোদনের সাথে সাথেই গ্রাহক সাইটে আপনার স্টোর দৃশ্যমান হবে।
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {isRejected && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-900">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold">আবেদন বাতিল করা হয়েছে</p>
+                    <p className="text-[11px] text-rose-700 mt-0.5">
+                      তথ্য আপডেট করে অ্যাডমিনের সাথে পুনরায় যোগাযোগ করুন।
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Floating Restaurant Identity Card */}
+              <div className="bg-white rounded-2xl p-3.5 shadow-[0_6px_20px_rgba(0,0,0,0.06)] border border-slate-100 flex items-center gap-3.5">
+                <img
+                  src={
+                    restaurant.image_url ||
+                    'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=300&auto=format&fit=crop&q=80'
+                  }
+                  alt={restaurant.name_bn || restaurant.name}
+                  className="w-20 h-20 rounded-xl object-cover border border-slate-100 shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h2 className="text-base font-extrabold text-[#202124] truncate">
+                    {restaurant.name_bn || restaurant.name}
+                  </h2>
+                  <div className="flex items-center gap-1 text-xs font-bold text-[#202124]">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span className="font-mono">{(restaurant.rating || 4.7).toFixed(1)}</span>
+                    <span className="text-slate-400 font-medium">
+                      ({restaurant.review_count || '1.2k'} {lang === 'bn' ? 'রিভিউ' : 'reviews'})
+                    </span>
+                  </div>
+                  <div className="pt-0.5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#FFF4DC] text-[#9A6300] text-[11px] font-bold border border-amber-200/70">
+                      <Crown className="w-3 h-3 text-amber-500 fill-amber-400" />
+                      <span>{lang === 'bn' ? 'টপ রেস্তোরাঁ' : 'Top Restaurant'}</span>
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              {/* Auto POS Print Toggle & Order Count */}
-              <div className="flex items-center gap-2 flex-wrap">
+              {/* Overview Section */}
+              <div className="space-y-3">
+                <h3 className="text-base font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'ওভারভিউ' : 'Overview'}
+                </h3>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {/* Card 1: Today's Orders */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('orders');
+                      setOrderFilter('new');
+                    }}
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                  >
+                    <ShoppingCart className="w-5 h-5 text-[#FF6B1A] mb-0.5" />
+                    <span className="text-xs font-semibold text-slate-500">
+                      {lang === 'bn' ? 'আজকের অর্ডার' : "Today's Orders"}
+                    </span>
+                    <span className="text-2xl font-black font-mono tabular-nums text-[#202124]">
+                      {salesMetrics.todayOrdersCount}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600">
+                      <ArrowUp className="w-3 h-3" />
+                      {salesMetrics.pendingCount > 0
+                        ? `${salesMetrics.pendingCount} ${lang === 'bn' ? 'নতুন' : 'new'}`
+                        : '+12%'}
+                    </span>
+                  </button>
+
+                  {/* Card 2: Today's Earning */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('wallet')}
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                  >
+                    <Wallet className="w-5 h-5 text-[#FF6B1A] mb-0.5" />
+                    <span className="text-xs font-semibold text-slate-500">
+                      {lang === 'bn' ? 'আজকের আয়' : "Today's Earning"}
+                    </span>
+                    <span className="text-2xl font-black font-mono tabular-nums text-[#202124]">
+                      {formatPrice(salesMetrics.todayEarnings)}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600">
+                      <ArrowUp className="w-3 h-3" />
+                      +15%
+                    </span>
+                  </button>
+
+                  {/* Card 3: This Month */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('analytics')}
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                  >
+                    <TrendingUp className="w-5 h-5 text-[#FF6B1A] mb-0.5" />
+                    <span className="text-xs font-semibold text-slate-500">
+                      {lang === 'bn' ? 'এই মাস' : 'This Month'}
+                    </span>
+                    <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-[#202124]">
+                      {formatPrice(salesMetrics.monthEarnings)}
+                    </span>
+                  </button>
+
+                  {/* Card 4: Rating */}
+                  <button
+                    type="button"
+                    onClick={() => setSettingsModal('profile')}
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                  >
+                    <Star className="w-5 h-5 text-[#FF6B1A] fill-[#FF6B1A] mb-0.5" />
+                    <span className="text-xs font-semibold text-slate-500">
+                      {lang === 'bn' ? 'রেটিং' : 'Rating'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-2xl font-black font-mono tabular-nums text-[#202124]">
+                        {(restaurant.rating || 4.7).toFixed(1)}
+                      </span>
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Boost Your Business Promo Banner */}
+              <div className="bg-gradient-to-r from-[#FFF3E8] to-[#FFE7D1] rounded-2xl p-4 border border-orange-100 flex items-center justify-between gap-3">
+                <div className="space-y-2">
+                  <p className="text-sm font-extrabold text-[#202124] leading-snug">
+                    {lang === 'bn'
+                      ? 'PenguFood-এ আপনার ব্যবসা বাড়ান'
+                      : 'Boost Your Business with PenguFood'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowTipsModal(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
+                  >
+                    <span>{lang === 'bn' ? 'টিপস দেখুন' : 'View Tips'}</span>
+                    <span>→</span>
+                  </button>
+                </div>
+
+                {/* Growth Bar + Arrow Illustration */}
+                <svg viewBox="0 0 88 60" className="w-20 h-14 shrink-0" aria-hidden="true">
+                  <rect x="10" y="38" width="12" height="16" rx="2" fill="#FFB27D" />
+                  <rect x="27" y="30" width="12" height="24" rx="2" fill="#FF9248" />
+                  <rect x="44" y="21" width="12" height="33" rx="2" fill="#FF7B28" />
+                  <rect x="61" y="12" width="12" height="42" rx="2" fill="#FF6B1A" />
+                  <path
+                    d="M8 34 L34 22 L52 16 L76 4"
+                    fill="none"
+                    stroke="#E85B0D"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M66 3 L78 3 L75 14"
+                    fill="none"
+                    stroke="#E85B0D"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= SCREEN 4: ORDERS ================= */}
+        {activeTab === 'orders' && (
+          <div>
+            {/* Solid Orange Orders Header */}
+            <div className="bg-[#FF6B1A] text-white px-4 pt-3.5 pb-7 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                  aria-label="Back to Home"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <h2 className="text-lg font-extrabold tracking-tight">
+                  {lang === 'bn' ? 'অর্ডারসমূহ' : 'Orders'}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleToggleAutoPrint}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                     autoPosPrint
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 shadow-xs ring-1 ring-emerald-400'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-white text-[#FF6B1A]'
+                      : 'bg-white/15 text-white hover:bg-white/25'
                   }`}
-                  title="অর্ডার আসলেই স্বয়ংক্রিয়ভাবে POS প্রিন্টারে প্রিন্ট হবে"
+                  title={lang === 'bn' ? 'অটো POS প্রিন্ট' : 'Auto POS Print'}
                 >
-                  <Printer className={`w-3.5 h-3.5 ${autoPosPrint ? 'text-emerald-600 animate-pulse' : 'text-slate-400'}`} />
-                  <span>অটো POS প্রিন্ট: {autoPosPrint ? 'চালু (ON)' : 'বন্ধ (OFF)'}</span>
+                  <Printer className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">POS</span>
                 </button>
-
-                <span className="text-xs text-slate-500 font-semibold">
-                  মোট {filteredOrders.length} টি অর্ডার
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowSupportModal(true)}
+                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                  aria-label="Partner Support"
+                >
+                  <Headphones className="w-4 h-4 text-white" />
+                </button>
               </div>
             </div>
 
-            {/* Orders Feed */}
-            {filteredOrders.length === 0 ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center mx-auto">
-                  <ShoppingBag className="w-6 h-6" />
-                </div>
-                <h3 className="text-base font-bold text-slate-800">কোনো অর্ডার পাওয়া যায়নি</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  {orderFilter === 'pending'
-                    ? 'বর্তমানে কোনো নতুন অপেক্ষমান অর্ডার নেই। নতুন অর্ডার আসলেই সাথে সাথে এখানে নোটিফিকেশন পাবেন।'
-                    : 'এই ক্যাটাগরিতে কোনো অর্ডার পাওয়া যায়নি।'}
-                </p>
+            {/* Rounded White Content Sheet */}
+            <div className="bg-[#FAFAFA] rounded-t-[26px] -mt-4 px-4 pt-4 space-y-3.5 min-h-[75vh]">
+              {/* Filter Tabs */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                {(
+                  [
+                    {
+                      id: 'new' as const,
+                      label: `${lang === 'bn' ? 'নতুন' : 'New'} (${salesMetrics.pendingCount})`,
+                    },
+                    {
+                      id: 'preparing' as const,
+                      label: `${lang === 'bn' ? 'প্রস্তুত হচ্ছে' : 'Preparing'} (${salesMetrics.preparingCount})`,
+                    },
+                    {
+                      id: 'on_the_way' as const,
+                      label: `${lang === 'bn' ? 'পথে আছে' : 'On the Way'} (${salesMetrics.onTheWayCount})`,
+                    },
+                    {
+                      id: 'completed' as const,
+                      label: `${lang === 'bn' ? 'সম্পন্ন' : 'Done'} (${salesMetrics.completedCount})`,
+                    },
+                  ]
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setOrderFilter(tab.id)}
+                    className={`px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                      orderFilter === tab.id
+                        ? 'bg-[#FF6B1A] text-white shadow-xs'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredOrders.map((order) => {
-                  const isPending = order.status === 'pending';
-                  const isPreparing = order.status === 'preparing';
-                  const isReady = order.status === 'ready';
 
-                  const myItems = order.items.filter(
-                    (it) => it.restaurant_id === restaurant.id || foods.some((f) => f.id === it.food_id)
-                  );
+              {/* Orders Card List */}
+              {filteredOrders.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-100 p-10 text-center space-y-2 mt-4">
+                  <ShoppingBag className="w-10 h-10 text-slate-300 mx-auto" />
+                  <p className="text-sm font-extrabold text-slate-700">
+                    {lang === 'bn' ? 'এই বিভাগে কোনো অর্ডার নেই' : 'No orders in this tab'}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {lang === 'bn'
+                      ? 'গ্রাহক নতুন অর্ডার দিলে সাথে সাথে এখানে চলে আসবে।'
+                      : 'New incoming customer orders will appear right here.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3 pb-4">
+                  {filteredOrders.map((order) => {
+                    const myItems = order.items.filter(
+                      (it) =>
+                        it.restaurant_id === restaurant.id ||
+                        foods.some((f) => f.id === it.food_id)
+                    );
+                    const itemsToShow = myItems.length > 0 ? myItems : order.items;
+                    const itemCount = itemsToShow.reduce((acc, it) => acc + (it.quantity || 1), 0);
+                    const restSubtotal = itemsToShow.reduce(
+                      (acc, it) => acc + (it.unit_price || 0) * (it.quantity || 1),
+                      0
+                    );
+                    const coords = extractOrderCoordinates(order);
 
-                  return (
-                    <div
-                      key={order.id}
-                      className={`p-5 rounded-3xl bg-white border transition-all space-y-4 shadow-2xs ${
-                        isPending
-                          ? 'border-amber-300 ring-2 ring-amber-400/30'
-                          : 'border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      {/* Header */}
-                      <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-black text-sm text-slate-900">
-                              #{order.order_code || order.id.slice(-6).toUpperCase()}
-                            </span>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                                order.status === 'pending'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : order.status === 'preparing'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : order.status === 'ready'
-                                  ? 'bg-purple-100 text-purple-800'
-                                  : order.status === 'delivered'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-slate-100 text-slate-800'
-                              }`}
-                            >
-                              {order.status}
-                            </span>
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-white rounded-2xl border border-slate-100 p-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-2.5"
+                      >
+                        {/* Header Row: Code + Relative Time */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-extrabold text-[#202124] font-mono">
+                            #{order.order_code || order.id.slice(-6).toUpperCase()}
+                          </span>
+                          <span className="text-xs font-medium text-slate-400">
+                            {formatRelativeTime(order.created_at)}
+                          </span>
+                        </div>
+
+                        {/* Price & Meta Info */}
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <span className="text-xl font-black font-mono text-[#202124]">
+                            {formatPrice(restSubtotal || order.total_amount)}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-500">
+                            {itemCount} {itemCount === 1 ? 'item' : 'items'} •{' '}
+                            {coords ? '1.5 km' : order.delivery_area || 'Local'}
+                          </span>
+                        </div>
+
+                        {/* Thumbnails + Optional View Details Link */}
+                        <div className="flex items-center justify-between gap-3 pt-0.5">
+                          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                            {itemsToShow.slice(0, 4).map((it, idx) => {
+                              const matchedFood = foods.find((f) => f.id === it.food_id);
+                              const imgSrc =
+                                matchedFood?.image_url ||
+                                it.image_url ||
+                                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=160&auto=format&fit=crop&q=80';
+                              return (
+                                <div key={`${it.food_id}-${idx}`} className="relative shrink-0">
+                                  <img
+                                    src={imgSrc}
+                                    alt={it.food_name_bn || it.food_name}
+                                    className="w-14 h-12 rounded-xl object-cover border border-slate-100"
+                                  />
+                                  {it.quantity > 1 && (
+                                    <span className="absolute -top-1.5 -right-1.5 bg-[#202124] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                                      x{it.quantity}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
-                          <span className="text-[11px] text-slate-400 font-medium mt-0.5 block">
-                            {new Date(order.created_at).toLocaleTimeString('bn-BD', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}{' '}
-                            • {new Date(order.created_at).toLocaleDateString('bn-BD')}
-                          </span>
-                        </div>
 
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                          {/* 1-Click Fast Print Button */}
                           <button
                             type="button"
-                            onClick={() => handlePrintOrder(order)}
-                            disabled={printingOrderId === order.id}
-                            className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-[#FF6B1A] text-white transition-all shadow-xs flex items-center gap-1.5 text-xs font-black cursor-pointer active:scale-95 disabled:opacity-50"
-                            title="১-ক্লিকে থার্মাল পিওএস রসিদ প্রিন্ট করুন"
+                            onClick={() => setSelectedOrderDetails(order)}
+                            className="text-xs font-bold text-[#FF6B1A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            <Printer className="w-3.5 h-3.5 text-[#FF6B1A] group-hover:text-white" />
-                            <span>{printingOrderId === order.id ? 'প্রিন্ট...' : 'POS প্রিন্ট'}</span>
+                            {lang === 'bn' ? 'বিস্তারিত →' : 'View Details →'}
                           </button>
-
-                          {/* POS Preview Button */}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPosOrder(order)}
-                            className="p-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200 transition-all text-xs font-bold cursor-pointer"
-                            title="রসিদ প্রিভিউ দেখুন"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-
-                          {order.distance_km !== undefined && (
-                            <div className="px-2.5 py-1 rounded-xl bg-orange-50 border border-orange-200 text-right">
-                              <span className="text-[10px] text-slate-500 font-bold block">দূরত্ব</span>
-                              <span className="text-xs font-black text-[#FF6B1A]">
-                                {order.distance_km} কিমি
-                              </span>
-                            </div>
-                          )}
                         </div>
-                      </div>
 
-                      {/* Customer Information */}
-                      <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900">{order.customer_name}</span>
-                          <a
-                            href={`tel:${order.customer_phone}`}
-                            className="inline-flex items-center gap-1 font-mono font-bold text-[#FF6B1A] hover:underline"
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                            <span>{order.customer_phone}</span>
-                          </a>
-                        </div>
-                        <p className="text-[11px] text-slate-600 flex items-center gap-1 truncate">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>
-                            {order.delivery_area} — {order.delivery_address}
-                          </span>
-                        </p>
-                        {(() => {
-                          const coords = extractOrderCoordinates(order);
-                          const coordStr = coords
-                            ? formatGoogleMapsCoords(coords.latitude, coords.longitude)
-                            : '';
-                          const mapUrl = getGoogleMapsSearchUrl(
-                            coords?.latitude,
-                            coords?.longitude,
-                            order.live_location_url
-                          );
-                          if (!coordStr && !mapUrl) return null;
-                          return (
-                            <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
-                              {coordStr && (
-                                <button
-                                  type="button"
-                                  onClick={() => navigator.clipboard?.writeText(coordStr)}
-                                  className="px-2 py-1 rounded-lg bg-white hover:bg-orange-50 border border-slate-200 hover:border-orange-300 text-[11px] font-mono font-bold text-slate-800 flex items-center gap-1.5 cursor-pointer"
-                                  title="কপি করে সরাসরি Google Maps-এ পেস্ট করুন"
-                                >
-                                  <Copy className="w-3 h-3 text-[#FF6B1A]" />
-                                  <span>{coordStr}</span>
-                                </button>
-                              )}
-                              {mapUrl && (
-                                <a
-                                  href={mapUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline"
-                                >
-                                  <Navigation className="w-3 h-3" />
-                                  <span>ম্যাপে ট্র্যাক করুন</span>
-                                </a>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-
-                      {/* Itemized Food List */}
-                      <div className="space-y-2">
-                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                          খাবারের তালিকা:
-                        </span>
-                        <div className="divide-y divide-slate-100">
-                          {myItems.map((item, idx) => (
-                            <div key={idx} className="py-2 flex items-start justify-between text-xs">
-                              <div>
-                                <span className="font-bold text-slate-900">
-                                  {item.food_name_bn || item.food_name} × {item.quantity}
-                                </span>
-                                {item.portion_size && (
-                                  <span className="text-[10px] text-slate-500 block">
-                                    সাইজ: {item.portion_size}
-                                  </span>
-                                )}
-                                {item.special_note && (
-                                  <span className="text-[10px] text-amber-700 italic block mt-0.5">
-                                    নোট: &ldquo;{item.special_note}&rdquo;
-                                  </span>
-                                )}
-                              </div>
-                              <span className="font-mono font-bold text-slate-900 shrink-0">
-                                {formatPrice(item.unit_price * item.quantity)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Fast Action Buttons */}
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                        {isPending && (
-                          <div className="w-full flex items-center gap-2">
+                        {/* Action Buttons */}
+                        {order.status === 'pending' ? (
+                          <div className="grid grid-cols-2 gap-2.5 pt-1">
                             <button
                               type="button"
-                              onClick={() => handleUpdateOrderStatus(order.id, 'preparing')}
-                              className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              onClick={() => handleUpdateOrderStatus(order.id, 'confirmed')}
+                              className="py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                             >
                               <Check className="w-4 h-4" />
-                              <span>অর্ডার গ্রহণ ও রান্না শুরু</span>
+                              <span>{lang === 'bn' ? 'গ্রহণ করুন' : 'Accept'}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() =>
-                                handleUpdateOrderStatus(order.id, 'cancelled', 'restaurant_cancelled')
+                                handleUpdateOrderStatus(
+                                  order.id,
+                                  'cancelled',
+                                  'রেস্তোরাঁ কর্তৃক বাতিল'
+                                )
                               }
-                              className="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold cursor-pointer"
+                              className="py-2.5 rounded-xl bg-white border border-orange-200 hover:bg-rose-50 text-[#FF6B1A] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                             >
-                              বাতিল
+                              <X className="w-4 h-4" />
+                              <span>{lang === 'bn' ? 'বাতিল' : 'Reject'}</span>
                             </button>
                           </div>
-                        )}
-
-                        {isPreparing && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateOrderStatus(order.id, 'ready')}
-                            className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <UtensilsCrossed className="w-4 h-4" />
-                            <span>খাবার প্রস্তুত (Mark Ready for Rider)</span>
-                          </button>
-                        )}
-
-                        {isReady && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
-                            className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <Navigation className="w-4 h-4" />
-                            <span>রাইডারের হাতে তুলে দিন (Handover)</span>
-                          </button>
-                        )}
-
-                        {order.status === 'out_for_delivery' && (
-                          <span className="w-full text-center py-2 text-xs font-bold text-slate-500 bg-slate-100 rounded-xl">
-                            রাইডার ডেলিভারির পথে রয়েছে
-                          </span>
-                        )}
-
-                        {order.status === 'delivered' && (
-                          <span className="w-full text-center py-2 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl">
-                            ডেলিভারি সম্পন্ন হয়েছে
-                          </span>
-                        )}
-                      </div>
-
-                      {/* POS Thermal 1-Click Print Bar */}
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handlePrintOrder(order)}
-                          disabled={printingOrderId === order.id}
-                          className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-[#FF6B1A] text-white text-xs font-black transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-95 disabled:opacity-50"
-                        >
-                          <Printer className="w-4 h-4 text-[#FF6B1A]" />
-                          <span>{printingOrderId === order.id ? 'প্রিন্ট হচ্ছে...' : '১-ক্লিক POS প্রিন্ট (Thermal)'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPosOrder(order)}
-                          className="py-2 px-3 rounded-xl bg-white hover:bg-orange-50 text-slate-700 hover:text-[#FF6B1A] border border-slate-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                          <span>রসিদ দেখুন</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ================= TAB 2: MENU & AVAILABILITY ================= */}
-        {activeTab === 'menu' && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex-1 flex items-center gap-2 max-w-md">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={menuSearch}
-                    onChange={(e) => setMenuSearch(e.target.value)}
-                    placeholder="মেন্যু বা খাবারের নাম খুঁজুন..."
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-white border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleOpenNewFoodModal}
-                className="py-2.5 px-4 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all shadow-md shadow-orange-500/20 cursor-pointer self-start sm:self-auto"
-              >
-                <Plus className="w-4 h-4" />
-                <span>নতুন খাবার যোগ করুন</span>
-              </button>
-            </div>
-
-            {/* Restaurant-Wide Bulk Discount Control Bar */}
-            <div className="bg-white p-4 rounded-3xl border border-orange-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
-                  <Percent className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">
-                    রেস্তোরাঁর সব খাবারে একসাথে ডিসকাউন্ট দিন বা বন্ধ করুন
-                  </h4>
-                  <p className="text-[11px] text-slate-500">
-                    যেকোনো সময় পুরো মেন্যুতে ছাড় চালু করতে বা ডিসকাউন্ট বন্ধ (Off) করতে পারবেন
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[5, 10, 15, 20].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => handleRestaurantBulkDiscount(pct)}
-                    className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-[#FF6B1A] text-[#FF6B1A] hover:text-white border border-orange-200 text-xs font-extrabold transition-all cursor-pointer"
-                  >
-                    {pct}% ছাড়
-                  </button>
-                ))}
-                <div className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    min={1}
-                    max={90}
-                    value={bulkRestDiscountInput}
-                    onChange={(e) => setBulkRestDiscountInput(e.target.value)}
-                    className="w-14 px-2 py-1.5 rounded-xl border border-slate-200 text-xs font-mono font-bold text-center"
-                    placeholder="%"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleRestaurantBulkDiscount(Number(bulkRestDiscountInput) || 0)
-                    }
-                    className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                  >
-                    দিন
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleRestaurantBulkDiscount(0)}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-extrabold cursor-pointer"
-                >
-                  ✂️ সব ডিসকাউন্ট বন্ধ করুন (Off)
-                </button>
-              </div>
-            </div>
-
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                  selectedCategory === 'all'
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                সব ক্যাটাগরি ({foods.length})
-              </button>
-              {categories.map((c) => {
-                const count = foods.filter((f) => f.category_id === c.id).length;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(c.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                      selectedCategory === c.id
-                        ? 'bg-[#FF6B1A] text-white'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {c.name_bn || c.name} ({count})
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Food Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {foods
-                .filter((food) => {
-                  if (selectedCategory !== 'all' && food.category_id !== selectedCategory)
-                    return false;
-                  if (!menuSearch.trim()) return true;
-                  const q = menuSearch.toLowerCase();
-                  return (
-                    (food.name || '').toLowerCase().includes(q) ||
-                    (food.name_bn || '').toLowerCase().includes(q)
-                  );
-                })
-                .map((food) => {
-                  const hasDiscount = Boolean(
-                    food.discount_percent && food.discount_percent > 0
-                  );
-
-                  return (
-                    <div
-                      key={food.id}
-                      className="p-4 rounded-3xl bg-white border border-slate-200 shadow-2xs space-y-3 flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-start gap-3">
-                          <img
-                            src={food.image_url}
-                            alt={food.name}
-                            className="w-16 h-16 rounded-2xl object-cover bg-slate-100 shrink-0 border border-slate-100"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <h4 className="text-sm font-bold text-slate-900 truncate">
-                                {food.name_bn || food.name}
-                              </h4>
-                              {hasDiscount && (
-                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">
-                                  {food.discount_percent}% ছাড়
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[11px] text-slate-400 block truncate">
-                              {food.name}
-                            </span>
-                            <div className="flex items-baseline gap-1.5 mt-1">
-                              <span className="text-sm font-black text-[#FF6B1A] font-mono">
-                                {formatPrice(food.price)}
-                              </span>
-                              {Boolean(
-                                food.original_price && food.original_price > food.price
-                              ) && (
-                                <span className="text-[11px] text-slate-400 line-through font-mono">
-                                  {formatPrice(food.original_price!)}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {food.description_bn && (
-                          <p className="text-[11px] text-slate-500 mt-2 line-clamp-2 leading-relaxed">
-                            {food.description_bn}
-                          </p>
-                        )}
-
-                        {/* Per-Item Quick Discount Control */}
-                        <div className="mt-3 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-extrabold text-slate-600 flex items-center gap-1">
-                              <Percent className="w-3 h-3 text-[#FF6B1A]" />
-                              <span>ডিসকাউন্ট নিয়ন্ত্রণ:</span>
-                            </span>
-                            {hasDiscount && (
-                              <button
-                                type="button"
-                                onClick={() => handleQuickFoodDiscount(food, 0)}
-                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                ডিসকাউন্ট বন্ধ (Off)
-                              </button>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {[5, 10, 15, 20].map((pct) => (
-                              <button
-                                key={pct}
-                                type="button"
-                                onClick={() => handleQuickFoodDiscount(food, pct)}
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold cursor-pointer ${
-                                  food.discount_percent === pct
-                                    ? 'bg-[#FF6B1A] text-white'
-                                    : 'bg-white border border-slate-200 text-slate-700 hover:border-[#FF6B1A]'
-                                }`}
-                              >
-                                {pct}%
-                              </button>
-                            ))}
-                            <div className="flex items-center gap-1 ml-auto">
-                              <input
-                                type="number"
-                                min={1}
-                                max={90}
-                                placeholder="%"
-                                value={customFoodDiscounts[food.id] || ''}
-                                onChange={(e) =>
-                                  setCustomFoodDiscounts((prev) => ({
-                                    ...prev,
-                                    [food.id]: e.target.value,
-                                  }))
-                                }
-                                className="w-11 px-1 py-0.5 rounded-lg border border-slate-200 bg-white text-[10px] font-mono text-center"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const val = Number(customFoodDiscounts[food.id]);
-                                  if (val > 0) handleQuickFoodDiscount(food, val);
-                                }}
-                                className="px-1.5 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                দিন
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFoodAvailability(food)}
-                          className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
-                            food.is_available
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                              : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                          }`}
-                          title="স্টক প্রাপ্যতা পরিবর্তন করুন"
-                        >
-                          {food.is_available ? (
-                            <>
-                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                              <span>ইন স্টক</span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="w-2 h-2 rounded-full bg-rose-500" />
-                              <span>স্টক শেষ</span>
-                            </>
-                          )}
-                        </button>
-
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditFoodModal(food)}
-                            className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="সম্পাদনা করুন"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFood(food.id, food.name_bn || food.name)}
-                            className="p-2 rounded-xl text-rose-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                            title="মুছে ফেলুন"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          </div>
-        )}
-
-        {/* ================= TAB 3: DAILY SALES & REVENUE REPORT ================= */}
-        {activeTab === 'analytics' && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between flex-wrap gap-3 bg-white p-4 rounded-3xl border border-slate-200">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">বিক্রির সময়কাল নির্বাচন করুন</h3>
-                <p className="text-xs text-slate-500">আপনার রেস্তোরাঁর নির্দিষ্ট সময়ের হিসাব দেখুন</p>
-              </div>
-
-              <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl">
-                {(['today', 'week', 'month', 'all'] as const).map((period) => (
-                  <button
-                    key={period}
-                    type="button"
-                    onClick={() => setSelectedPeriod(period)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      selectedPeriod === period
-                        ? 'bg-white text-[#FF6B1A] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {period === 'today'
-                      ? 'আজকের দিন'
-                      : period === 'week'
-                      ? 'গত ৭ দিন'
-                      : period === 'month'
-                      ? 'এই মাস'
-                      : 'সর্বমোট'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-5 rounded-3xl bg-gradient-to-br from-orange-50 to-amber-50 border border-orange-200 space-y-2">
-                <span className="text-xs font-bold text-slate-600">মোট বিক্রয় (Gross Sales)</span>
-                <div className="text-2xl font-black text-[#FF6B1A] font-mono">
-                  {formatPrice(salesMetrics.grossSales)}
-                </div>
-                <span className="text-[11px] text-slate-500 block">
-                  মোট {salesMetrics.totalOrders} টি অর্ডার থেকে
-                </span>
-              </div>
-
-              <div className="p-5 rounded-3xl bg-white border border-slate-200 space-y-2">
-                <span className="text-xs font-bold text-slate-600">
-                  প্ল্যাটফর্ম কমিশন ({salesMetrics.commissionRate}%)
-                </span>
-                <div className="text-2xl font-black text-slate-700 font-mono">
-                  {formatPrice(salesMetrics.commissionFee)}
-                </div>
-                <span className="text-[11px] text-slate-400 block">পেঙ্গুফুড সার্ভিস চার্জ</span>
-              </div>
-
-              <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200 space-y-2">
-                <span className="text-xs font-bold text-emerald-800">
-                  রেস্তোরাঁর নিট আয় (Net Payout)
-                </span>
-                <div className="text-2xl font-black text-emerald-700 font-mono">
-                  {formatPrice(salesMetrics.netEarnings)}
-                </div>
-                <span className="text-[11px] text-emerald-600 font-semibold block">
-                  সরাসরি ক্যাশ বা অ্যাকাউন্টে প্রদেয়
-                </span>
-              </div>
-            </div>
-
-            {/* Quick Link to Payouts */}
-            <div className="p-5 rounded-3xl bg-gradient-to-r from-orange-500 to-amber-500 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
-              <div className="space-y-1">
-                <h4 className="text-sm font-black flex items-center gap-2">
-                  <Wallet className="w-4 h-4" />
-                  <span>উত্তোলনযোগ্য ব্যালেন্স: {formatPrice(payoutFinancials.currentBalanceAwaitingPayout)}</span>
-                </h4>
-                <p className="text-xs text-orange-100">
-                  ডেলিভারিকৃত অর্ডারের অর্থ বিকাশ, নগদ বা ব্যাংক একাউন্টে সরাসরি উত্তোলন করতে পারবেন।
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('payouts')}
-                className="py-2.5 px-5 rounded-2xl bg-white text-[#FF6B1A] hover:bg-orange-50 text-xs font-black transition-all shadow-sm cursor-pointer shrink-0"
-              >
-                পে-আউট সেকশনে যান
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ================= TAB: PAYOUTS (NEW SECTION) ================= */}
-        {activeTab === 'payouts' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
-            {/* Top Balance Banner Card */}
-            <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white relative overflow-hidden shadow-xl border border-slate-700">
-              <div className="absolute top-0 right-0 w-80 h-80 bg-orange-500/10 rounded-full blur-3xl pointer-events-none" />
-
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-black flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                      <span>সরাসরি উত্তোলনযোগ্য ব্যালেন্স</span>
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      (কমিশন {payoutFinancials.commissionPercent}% বাদ দিয়ে)
-                    </span>
-                  </div>
-
-                  <div className="text-3xl sm:text-4xl lg:text-5xl font-black text-white font-mono tracking-tight">
-                    {formatPrice(payoutFinancials.currentBalanceAwaitingPayout)}
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-slate-300 max-w-lg leading-relaxed">
-                    গ্রাহকদের কাছে সফলভাবে ডেলিভারি হওয়া খাবারের নিট পাওনা। আপনি যেকোনো সময় বিকাশ, নগদ, রকেট বা ব্যাংক অ্যাকাউন্টে উত্তোলনের অনুরোধ করতে পারেন।
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleOpenPayoutModal}
-                    disabled={payoutFinancials.currentBalanceAwaitingPayout < 100}
-                    className="py-3.5 px-6 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-50 text-white text-sm font-extrabold flex items-center justify-center gap-2 transition-all shadow-lg shadow-orange-500/30 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Banknote className="w-5 h-5" />
-                    <span>পে-আউট উত্তোলন অনুরোধ করুন</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportTransactionsPdf}
-                    className="py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer"
-                    title="পে-আউট PDF ডাউনলোড করুন"
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>📄 পে-আউট PDF</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportTransactionsCsv}
-                    className="py-3.5 px-4 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/10 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
-                    title="CSV রিপোর্ট ডাউনলোড করুন"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>CSV ডাউনলোড</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Quick Stat Pill Bar */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-6 mt-6 border-t border-slate-700/80 text-xs">
-                <div>
-                  <span className="text-slate-400 block text-[11px]">পরিশোধিত পে-আউট</span>
-                  <span className="text-base font-black text-emerald-400 font-mono">
-                    {formatPrice(payoutFinancials.settledPayoutsAmount)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">প্রক্রিয়াধীন অনুরোধ</span>
-                  <span className="text-base font-black text-amber-300 font-mono">
-                    {formatPrice(payoutFinancials.pendingPayoutsAmount)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">মোট খাদ্য বিক্রয়</span>
-                  <span className="text-base font-black text-white font-mono">
-                    {formatPrice(payoutFinancials.totalGrossDelivered)}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">প্ল্যাটফর্ম কমিশন</span>
-                  <span className="text-base font-black text-slate-300 font-mono">
-                    {formatPrice(payoutFinancials.totalCommissionDelivered)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Payout Receiving Method Configuration Card */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-2xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <CreditCard className="w-4 h-4 text-[#FF6B1A]" />
-                    <span>পে-আউট গ্রহণের ডিফল্ট অ্যাকাউন্ট সেটিংস</span>
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    আপনার বিকাশ, নগদ বা ব্যাংক অ্যাকাউন্ট সংরক্ষণ করুন যেন প্রতিবার উত্তোলনের সময় পুনরায় লিখতে না হয়।
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1 rounded-xl">
-                    বর্তমান চ্যানেল: {payoutConfigForm.type.toUpperCase()}
-                  </span>
-                </div>
-              </div>
-
-              <form onSubmit={handleSavePayoutConfig} className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    পেমেন্ট মেথড
-                  </label>
-                  <select
-                    value={payoutConfigForm.type}
-                    onChange={(e) =>
-                      setPayoutConfigForm({
-                        ...payoutConfigForm,
-                        type: e.target.value as any,
-                      })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  >
-                    <option value="bkash">bKash (বিকাশ পার্সোনাল / মার্চেন্ট)</option>
-                    <option value="nagad">Nagad (নগদ পার্সোনাল / মার্চেন্ট)</option>
-                    <option value="rocket">Rocket (রকেট)</option>
-                    <option value="bank">Bank Transfer (সরাসরি ব্যাংক একাউন্ট)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    মোবাইল / অ্যাকাউন্ট নম্বর *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={payoutConfigForm.account_number}
-                    onChange={(e) =>
-                      setPayoutConfigForm({
-                        ...payoutConfigForm,
-                        account_number: e.target.value,
-                      })
-                    }
-                    placeholder="যেমন: 01813097020 বা AC নম্বর"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    হিসেবধারীর নাম *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={payoutConfigForm.account_name}
-                    onChange={(e) =>
-                      setPayoutConfigForm({
-                        ...payoutConfigForm,
-                        account_name: e.target.value,
-                      })
-                    }
-                    placeholder="হিসেবধারীর পূর্ণ নাম"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  />
-                </div>
-
-                {payoutConfigForm.type === 'bank' && (
-                  <>
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        ব্যাংকের নাম ও শাখা
-                      </label>
-                      <input
-                        type="text"
-                        value={payoutConfigForm.bank_name || ''}
-                        onChange={(e) =>
-                          setPayoutConfigForm({
-                            ...payoutConfigForm,
-                            bank_name: e.target.value,
-                          })
-                        }
-                        placeholder="যেমন: ডাচ-বাংলা ব্যাংক, লোকাল শাখা"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                      />
-                    </div>
-                  </>
-                )}
-
-                <div className="sm:col-span-3 flex justify-end pt-1">
-                  <button
-                    type="submit"
-                    disabled={isSavingPayoutConfig}
-                    className="py-2.5 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold transition-all cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    {isSavingPayoutConfig ? 'সংরক্ষণ হচ্ছে...' : 'অ্যাকাউন্ট তথ্য সেভ করুন'}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Transaction History & Settlements Feed Table */}
-            <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-2xs space-y-4 p-5 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    লেনদেন ও পে-আউট ইতিহাস (Transaction History)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    প্রতিটি সফল অর্ডারের ক্রেডিট জমা ও পে-আউট উত্তোলনের পূর্ণাঙ্গ বিবরণী
-                  </p>
-                </div>
-
-                {/* Sub Filter Buttons: Type */}
-                <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl overflow-x-auto">
-                  <button
-                    type="button"
-                    onClick={() => setPayoutTxFilter('all')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      payoutTxFilter === 'all'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    সব ({combinedTransactions.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayoutTxFilter('sales')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      payoutTxFilter === 'sales'
-                        ? 'bg-emerald-50 text-emerald-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    খাবার বিক্রি
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayoutTxFilter('payouts')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      payoutTxFilter === 'payouts'
-                        ? 'bg-orange-50 text-[#FF6B1A] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    পে-আউট প্রদান
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPayoutTxFilter('pending')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      payoutTxFilter === 'pending'
-                        ? 'bg-amber-50 text-amber-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    অপেক্ষমান
-                  </button>
-                </div>
-              </div>
-
-              {/* Date Range Picker Toolbar */}
-              <div className="bg-slate-50/80 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 space-y-3">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-[#FF6B1A]" />
-                    <span className="text-xs font-bold text-slate-800">
-                      তারিখ নির্বাচন (Date Filter):
-                    </span>
-                  </div>
-
-                  {/* Date Range Preset Pills */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      { id: 'all', label: 'সব সময় (All)' },
-                      { id: 'today', label: 'আজকে (Today)' },
-                      { id: 'yesterday', label: 'গতকাল (Yesterday)' },
-                      { id: '7days', label: 'গত ৭ দিন' },
-                      { id: '30days', label: 'গত ৩০ দিন' },
-                      { id: 'this_month', label: 'চলতি মাস' },
-                      { id: 'custom', label: 'কাস্টম রেঞ্জ' },
-                    ].map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => {
-                          setPayoutDatePreset(preset.id as any);
-                          if (preset.id !== 'custom') {
-                            setPayoutCustomStartDate('');
-                            setPayoutCustomEndDate('');
-                          }
-                        }}
-                        className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                          payoutDatePreset === preset.id
-                            ? 'bg-[#FF6B1A] text-white shadow-xs'
-                            : 'bg-white text-slate-600 hover:bg-slate-200/70 border border-slate-200'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Custom Date Range Inputs */}
-                {payoutDatePreset === 'custom' && (
-                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-slate-600">শুরুর তারিখ:</span>
-                      <input
-                        type="date"
-                        value={payoutCustomStartDate}
-                        onChange={(e) => setPayoutCustomStartDate(e.target.value)}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-mono font-medium focus:ring-2 focus:ring-[#FF6B1A] focus:outline-hidden"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-slate-600">শেষের তারিখ:</span>
-                      <input
-                        type="date"
-                        value={payoutCustomEndDate}
-                        onChange={(e) => setPayoutCustomEndDate(e.target.value)}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-mono font-medium focus:ring-2 focus:ring-[#FF6B1A] focus:outline-hidden"
-                      />
-                    </div>
-
-                    {(payoutCustomStartDate || payoutCustomEndDate) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPayoutCustomStartDate('');
-                          setPayoutCustomEndDate('');
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        তারিখ মুছুন
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Filtered Period Financial Mini-Summary */}
-                {payoutDatePreset !== 'all' && (
-                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs bg-orange-50/50 p-2.5 rounded-xl border border-orange-100">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700">
-                      <span className="font-bold text-[#FF6B1A] flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        নির্বাচিত সময়কালের হিসাব:
-                      </span>
-                      <span>
-                        খাবার বিক্রি: <strong className="font-mono text-slate-900">{formatPrice(periodFilteredSummary.grossSales)}</strong> ({periodFilteredSummary.salesCount}টি)
-                      </span>
-                      <span>
-                        কমিশন: <strong className="font-mono text-slate-900">-{formatPrice(periodFilteredSummary.commission)}</strong>
-                      </span>
-                      <span>
-                        নিট পাওনা: <strong className="font-mono text-emerald-700">+{formatPrice(periodFilteredSummary.netEarnings)}</strong>
-                      </span>
-                      {periodFilteredSummary.totalPayoutsDisbursed > 0 && (
-                        <span>
-                          উত্তোলন: <strong className="font-mono text-orange-700">-{formatPrice(periodFilteredSummary.totalPayoutsDisbursed)}</strong>
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayoutDatePreset('all');
-                        setPayoutCustomStartDate('');
-                        setPayoutCustomEndDate('');
-                      }}
-                      className="text-xs text-[#FF6B1A] hover:underline font-bold cursor-pointer"
-                    >
-                      ফিল্টার রিসেট
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Search Bar & Table Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="relative max-w-sm w-full">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={payoutSearch}
-                    onChange={(e) => setPayoutSearch(e.target.value)}
-                    placeholder="রেফারেন্স কোড বা বর্ণনা দিয়ে খুঁজুন..."
-                    className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  />
-                </div>
-
-                <div className="text-xs text-slate-500 font-medium">
-                  মোট দেখানো হচ্ছে: <strong className="font-mono text-slate-900">{combinedTransactions.length}</strong>টি লেনদেন
-                </div>
-              </div>
-
-              {/* Transactions Table */}
-              {combinedTransactions.length === 0 ? (
-                <div className="p-12 text-center text-slate-400 space-y-2">
-                  <FileText className="w-10 h-10 mx-auto text-slate-300" />
-                  <p className="text-xs font-semibold">কোনো লেনদেন রেকর্ড পাওয়া যায়নি</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-100 uppercase text-[10px]">
-                      <tr>
-                        <th className="py-3 px-4">তারিখ</th>
-                        <th className="py-3 px-4">রেফারেন্স ID</th>
-                        <th className="py-3 px-4">বিবরণ ও বিবরণী</th>
-                        <th className="py-3 px-4">গ্রস বিক্রয়</th>
-                        <th className="py-3 px-4">কমিশন ({payoutFinancials.commissionPercent}%)</th>
-                        <th className="py-3 px-4 text-right">নিট হিসাব</th>
-                        <th className="py-3 px-4 text-center">স্ট্যাটাস</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 text-slate-700">
-                      {combinedTransactions.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
-                            <span className="font-medium text-slate-800 block">
-                              {new Date(tx.date).toLocaleDateString('bn-BD')}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block font-mono">
-                              {new Date(tx.date).toLocaleTimeString('bn-BD', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                            {tx.ref}
-                          </td>
-
-                          <td className="py-3 px-4 max-w-xs">
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
                             <div className="flex items-center gap-2">
-                              {tx.type === 'sale' ? (
-                                <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                                  <ArrowDownRight className="w-3.5 h-3.5" />
-                                </div>
-                              ) : (
-                                <div className="w-6 h-6 rounded-lg bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
-                                  <ArrowUpRight className="w-3.5 h-3.5" />
-                                </div>
+                              {order.status === 'confirmed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateOrderStatus(order.id, 'preparing')}
+                                  className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold cursor-pointer"
+                                >
+                                  {lang === 'bn' ? 'রান্না শুরু করুন' : 'Start Preparing'}
+                                </button>
                               )}
-                              <div className="truncate">
-                                <span className="font-bold text-slate-900 block truncate">
-                                  {tx.title}
+                              {order.status === 'preparing' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateOrderStatus(order.id, 'ready')}
+                                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  {lang === 'bn' ? 'খাবার প্রস্তুত' : 'Mark Ready'}
+                                </button>
+                              )}
+                              {order.status === 'ready' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateOrderStatus(order.id, 'out_for_delivery')
+                                  }
+                                  className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  {lang === 'bn' ? 'রাইডারকে দিন' : 'Hand to Rider'}
+                                </button>
+                              )}
+                              {order.status === 'out_for_delivery' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
+                                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                                >
+                                  {lang === 'bn' ? 'ডেলিভারি সম্পন্ন' : 'Mark Delivered'}
+                                </button>
+                              )}
+                              {order.status === 'delivered' && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {lang === 'bn' ? 'সম্পন্ন' : 'Delivered'}
                                 </span>
-                                <span className="text-[10px] text-slate-500 block truncate">
-                                  {tx.subtitle}
-                                </span>
-                              </div>
+                              )}
                             </div>
-                          </td>
 
-                          <td className="py-3 px-4 font-mono font-semibold text-slate-700">
-                            {formatPrice(tx.grossAmount)}
-                          </td>
-
-                          <td className="py-3 px-4 font-mono text-slate-400">
-                            {tx.commissionAmount > 0 ? `-${formatPrice(tx.commissionAmount)}` : '—'}
-                          </td>
-
-                          <td
-                            className={`py-3 px-4 text-right font-mono font-black text-sm whitespace-nowrap ${
-                              tx.netAmount >= 0 ? 'text-emerald-700' : 'text-slate-900'
-                            }`}
-                          >
-                            {tx.netAmount >= 0 ? `+${formatPrice(tx.netAmount)}` : `-${formatPrice(Math.abs(tx.netAmount))}`}
-                          </td>
-
-                          <td className="py-3 px-4 text-center whitespace-nowrap">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase inline-flex items-center gap-1 ${
-                                tx.status === 'settled'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : tx.status === 'pending'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : tx.status === 'processing'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-rose-100 text-rose-800'
-                              }`}
-                            >
-                              {tx.status === 'settled'
-                                ? 'পরিশোধিত'
-                                : tx.status === 'pending'
-                                ? 'অপেক্ষমান'
-                                : tx.status === 'processing'
-                                ? 'প্রক্রিয়াধীন'
-                                : tx.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handlePrintOrder(order)}
+                                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                title={lang === 'bn' ? 'POS প্রিন্ট' : 'Print Receipt'}
+                              >
+                                <Printer
+                                  className={`w-4 h-4 ${
+                                    printingOrderId === order.id ? 'text-[#FF6B1A]' : ''
+                                  }`}
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedPosOrder(order)}
+                                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                title={lang === 'bn' ? 'রসিদ দেখুন' : 'View Receipt'}
+                              >
+                                <FileText className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
           </div>
         )}
 
-        {/* ================= TAB 4: PROFILE, LOGO/COVER & CARD DESIGN ================= */}
-        {activeTab === 'profile' && (
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-2xs max-w-3xl mx-auto space-y-6">
+        {/* ================= SCREEN 5: MENU MANAGEMENT ================= */}
+        {activeTab === 'menu' && (
+          <div className="bg-white min-h-[82vh]">
+            {/* Clean White Menu Header */}
+            <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                  aria-label="Back to Home"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <h2 className="text-lg font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'মেন্যু ম্যানেজমেন্ট' : 'Menu Management'}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowMenuDiscountPanel((v) => !v)}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    showMenuDiscountPanel
+                      ? 'bg-orange-100 text-[#FF6B1A]'
+                      : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                  aria-label="Search & Discounts"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenNewFoodModal}
+                  className="w-9 h-9 rounded-full hover:bg-orange-50 text-[#FF6B1A] flex items-center justify-center cursor-pointer"
+                  aria-label="Add Dish"
+                >
+                  <Plus className="w-5 h-5 stroke-[2.5]" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {/* Optional Expandable Search, Category & Store-Wide Discount Controls */}
+              {showMenuDiscountPanel && (
+                <div className="p-3.5 rounded-2xl bg-[#FFF8F3] border border-orange-100 space-y-3 animate-in fade-in">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={menuSearch}
+                      onChange={(e) => setMenuSearch(e.target.value)}
+                      placeholder={lang === 'bn' ? 'খাবার খুঁজুন...' : 'Search dishes...'}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory('all')}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                        selectedCategory === 'all'
+                          ? 'bg-[#202124] text-white'
+                          : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      All Categories
+                    </button>
+                    {categories.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedCategory(cat.id)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                          selectedCategory === cat.id
+                            ? 'bg-[#202124] text-white'
+                            : 'bg-white border border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {cat.name_bn || cat.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2 pt-1 border-t border-orange-100">
+                    <Percent className="w-4 h-4 text-[#FF6B1A] shrink-0" />
+                    <span className="text-[11px] font-bold text-slate-700">
+                      {lang === 'bn' ? 'সব খাবারে ছাড়:' : 'Bulk Discount %:'}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={bulkRestDiscountInput}
+                      onChange={(e) => setBulkRestDiscountInput(e.target.value)}
+                      className="w-16 px-2 py-1 rounded-lg bg-white border border-slate-200 text-xs font-mono text-center"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleRestaurantBulkDiscount(Number(bulkRestDiscountInput) || 0)
+                      }
+                      className="px-3 py-1 rounded-lg bg-[#FF6B1A] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRestaurantBulkDiscount(0)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
+                    >
+                      Off
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Availability Pills */}
+              <div className="flex items-center gap-2">
+                {(
+                  [
+                    { id: 'all' as const, label: lang === 'bn' ? 'সব' : 'All' },
+                    { id: 'available' as const, label: lang === 'bn' ? 'পাওয়া যাচ্ছে' : 'Available' },
+                    {
+                      id: 'unavailable' as const,
+                      label: lang === 'bn' ? 'স্টক শেষ' : 'Unavailable',
+                    },
+                  ]
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setMenuFilter(pill.id)}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      menuFilter === pill.id
+                        ? 'bg-[#FF6B1A] text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Clean Food Divider List */}
+              {displayedFoods.length === 0 ? (
+                <div className="py-12 text-center space-y-2 border border-dashed border-slate-200 rounded-2xl">
+                  <UtensilsCrossed className="w-9 h-9 text-slate-300 mx-auto" />
+                  <p className="text-sm font-bold text-slate-700">
+                    {lang === 'bn' ? 'কোনো খাবার পাওয়া যায়নি' : 'No menu items found'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleOpenNewFoodModal}
+                    className="px-4 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold cursor-pointer"
+                  >
+                    + {lang === 'bn' ? 'নতুন খাবার যোগ করুন' : 'Add New Dish'}
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {displayedFoods.map((food) => (
+                    <div key={food.id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={
+                            food.image_url ||
+                            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=160&auto=format&fit=crop&q=80'
+                          }
+                          alt={food.name_bn || food.name}
+                          className="w-13 h-13 rounded-xl object-cover border border-slate-100 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-sm font-bold text-[#202124] truncate">
+                              {food.name_bn || food.name}
+                            </p>
+                            {(food.discount_percent || 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-orange-100 text-[#FF6B1A] text-[10px] font-extrabold shrink-0">
+                                -{food.discount_percent}%
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="text-xs font-bold font-mono text-slate-600">
+                              {formatPrice(food.price)}
+                            </span>
+                            {food.original_price && food.original_price > food.price && (
+                              <span className="text-[11px] font-mono text-slate-400 line-through">
+                                {formatPrice(food.original_price)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        {showMenuDiscountPanel && (
+                          <div className="hidden sm:flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={90}
+                              placeholder="%"
+                              value={
+                                customFoodDiscounts[food.id] ??
+                                String(food.discount_percent || '')
+                              }
+                              onChange={(e) =>
+                                setCustomFoodDiscounts((prev) => ({
+                                  ...prev,
+                                  [food.id]: e.target.value,
+                                }))
+                              }
+                              className="w-11 px-1.5 py-1 rounded-lg border border-slate-200 text-[11px] font-mono text-center"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickFoodDiscount(
+                                  food,
+                                  Number(customFoodDiscounts[food.id] || 0)
+                                )
+                              }
+                              className="px-2 py-1 rounded-lg bg-orange-50 text-[#FF6B1A] text-[10px] font-bold cursor-pointer"
+                            >
+                              %
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditFoodModal(food)}
+                          className="p-2 rounded-lg text-slate-500 hover:text-[#202124] hover:bg-slate-100 cursor-pointer"
+                          aria-label="Edit Dish"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        {showMenuDiscountPanel && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFood(food.id, food.name_bn || food.name)}
+                            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            aria-label="Delete Dish"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={food.is_available}
+                          onClick={() => handleToggleFoodAvailability(food)}
+                          className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer flex items-center ${
+                            food.is_available
+                              ? 'bg-emerald-500 justify-end'
+                              : 'bg-slate-300 justify-start'
+                          }`}
+                          aria-label="Toggle availability"
+                        >
+                          <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Bottom Tip Callout */}
+              <div className="bg-[#FFF3E8] border border-orange-100 rounded-2xl p-3.5 flex items-center gap-3">
+                <div className="w-7 h-7 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+                  <Info className="w-4 h-4" />
+                </div>
+                <p className="text-xs font-bold text-[#202124]">
+                  {lang === 'bn'
+                    ? 'বেশি অর্ডার পেতে আপনার মেন্যু নিয়মিত আপডেট রাখুন!'
+                    : 'Keep your menu updated to get more orders!'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= SCREEN 6: ANALYTICS ================= */}
+        {activeTab === 'analytics' && (
+          <div className="bg-[#FAFAFA] min-h-[82vh]">
+            {/* Clean White Analytics Header */}
+            <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                  aria-label="Back to Home"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <h2 className="text-lg font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'অ্যানালিটিক্স' : 'Analytics'}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200/70">
+                <Calendar className="w-3.5 h-3.5 text-slate-600" />
+                <select
+                  value={selectedPeriod}
+                  onChange={(e) => setSelectedPeriod(e.target.value as any)}
+                  className="bg-transparent text-xs font-bold text-[#202124] focus:outline-hidden cursor-pointer"
+                >
+                  <option value="today">{lang === 'bn' ? 'আজকে' : 'Today'}</option>
+                  <option value="week">{lang === 'bn' ? 'এই সপ্তাহ' : 'This Week'}</option>
+                  <option value="month">{lang === 'bn' ? 'এই মাস' : 'This Month'}</option>
+                  <option value="all">{lang === 'bn' ? 'সব সময়' : 'All Time'}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {/* 2 Analytics KPI Cards */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-1">
+                  <ShoppingCart className="w-5 h-5 text-[#FF6B1A]" />
+                  <p className="text-xs font-semibold text-slate-500">
+                    {lang === 'bn' ? 'মোট অর্ডার' : 'Total Orders'}
+                  </p>
+                  <p className="text-2xl font-black font-mono tabular-nums text-[#202124]">
+                    {salesMetrics.totalOrders}
+                  </p>
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600">
+                    <ArrowUp className="w-3 h-3" />
+                    +18%
+                  </span>
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-1">
+                  <Wallet className="w-5 h-5 text-[#FF6B1A]" />
+                  <p className="text-xs font-semibold text-slate-500">
+                    {lang === 'bn' ? 'মোট বিক্রয়' : 'Total Sales'}
+                  </p>
+                  <p className="text-xl sm:text-2xl font-black font-mono tabular-nums text-[#202124]">
+                    {formatPrice(salesMetrics.grossSales)}
+                  </p>
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600">
+                    <ArrowUp className="w-3 h-3" />
+                    +20%
+                  </span>
+                </div>
+              </div>
+
+              {/* Sales Overview SVG Chart */}
+              <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-extrabold text-[#202124]">
+                    {lang === 'bn' ? 'বিক্রয় চিত্র' : 'Sales Overview'}
+                  </h3>
+                  <span className="text-[11px] font-bold text-slate-400">
+                    {lang === 'bn' ? 'নিট:' : 'Net:'} {formatPrice(salesMetrics.netEarnings)}
+                  </span>
+                </div>
+
+                <div className="flex items-stretch gap-2">
+                  <div className="flex flex-col justify-between text-[10px] font-bold font-mono text-slate-400 py-2">
+                    <span>{Math.round(chartSvgData.maxVal / 1000)}k</span>
+                    <span>{Math.round((chartSvgData.maxVal * 0.66) / 1000)}k</span>
+                    <span>{Math.round((chartSvgData.maxVal * 0.33) / 1000)}k</span>
+                    <span>0k</span>
+                  </div>
+                  <div className="flex-1">
+                    <svg
+                      viewBox={`0 0 ${chartSvgData.width} ${chartSvgData.height}`}
+                      className="w-full h-36 overflow-visible"
+                    >
+                      <defs>
+                        <linearGradient id="partnerSalesArea" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#FF6B1A" stopOpacity="0.24" />
+                          <stop offset="100%" stopColor="#FF6B1A" stopOpacity="0.02" />
+                        </linearGradient>
+                      </defs>
+                      {[0.2, 0.5, 0.8].map((ratio) => (
+                        <line
+                          key={ratio}
+                          x1={10}
+                          x2={chartSvgData.width - 10}
+                          y1={chartSvgData.height * ratio}
+                          y2={chartSvgData.height * ratio}
+                          stroke="#F1F5F9"
+                          strokeWidth="1"
+                        />
+                      ))}
+                      {chartSvgData.areaPath && (
+                        <path d={chartSvgData.areaPath} fill="url(#partnerSalesArea)" />
+                      )}
+                      {chartSvgData.linePath && (
+                        <path
+                          d={chartSvgData.linePath}
+                          fill="none"
+                          stroke="#FF6B1A"
+                          strokeWidth="2.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
+                      {chartSvgData.points.map((pt) => (
+                        <circle
+                          key={pt.label}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="4.5"
+                          fill="#FF6B1A"
+                          stroke="#FFFFFF"
+                          strokeWidth="2"
+                        />
+                      ))}
+                    </svg>
+                    <div className="flex items-center justify-between px-4 text-[11px] font-bold text-slate-500">
+                      {salesMetrics.weeklySeries.map((s) => (
+                        <span key={s.label}>{s.label}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Top Selling Items */}
+              <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-extrabold text-[#202124]">
+                    {lang === 'bn' ? 'সর্বাধিক বিক্রিত খাবার' : 'Top Selling Items'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('menu')}
+                    className="text-xs font-bold text-[#FF6B1A] cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'সব দেখুন →' : 'See all →'}
+                  </button>
+                </div>
+
+                {salesMetrics.topSellingItems.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-4 text-center">
+                    {lang === 'bn' ? 'এখনও কোনো বিক্রয় তথ্য নেই' : 'No sales history yet'}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {salesMetrics.topSellingItems.map((item) => {
+                      const maxItemCount = Math.max(
+                        1,
+                        salesMetrics.topSellingItems[0]?.count || 1
+                      );
+                      const pct = Math.max(12, Math.round((item.count / maxItemCount) * 100));
+                      return (
+                        <div key={item.id} className="flex items-center gap-3">
+                          <img
+                            src={
+                              item.image ||
+                              'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=160&auto=format&fit=crop&q=80'
+                            }
+                            alt={item.nameBn || item.name}
+                            className="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-[#202124] truncate">
+                                {item.nameBn || item.name}
+                              </p>
+                              <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                                {item.count} {lang === 'bn' ? 'অর্ডার' : 'orders'}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-[#FF6B1A] rounded-full"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= SCREEN 7: PAYOUTS & WALLET ================= */}
+        {activeTab === 'wallet' && (
+          <div className="bg-white min-h-[82vh]">
+            {/* Clean White Wallet Header */}
+            <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                  aria-label="Back to Home"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <h2 className="text-lg font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'পে-আউট ও ওয়ালেট' : 'Payouts & Wallet'}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleExportTransactionsPdf}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                  title="PDF Export"
+                >
+                  <FileText className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportTransactionsCsv}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                  title="CSV Export"
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-4">
+              {/* Wallet Balance Peach Card */}
+              <div className="bg-gradient-to-r from-[#FFF3E8] to-[#FFE7D1] rounded-2xl p-4 border border-orange-100 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-600">
+                      {lang === 'bn' ? 'ওয়ালেট ব্যালেন্স' : 'Wallet Balance'}
+                    </p>
+                    <p className="text-2xl font-black font-mono tabular-nums text-[#202124]">
+                      {formatPrice(payoutFinancials.currentBalanceAwaitingPayout)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleOpenPayoutModal}
+                  className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold shadow-xs shrink-0 cursor-pointer transition-colors"
+                >
+                  {lang === 'bn' ? 'উত্তোলন' : 'Withdraw'}
+                </button>
+              </div>
+
+              {/* Optional Expandable Full Filter/Search Ledger */}
+              {showAllTransactions && (
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 animate-in fade-in">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={payoutSearch}
+                      onChange={(e) => setPayoutSearch(e.target.value)}
+                      placeholder={lang === 'bn' ? 'রেফারেন্স বা বিবরণ খুঁজুন...' : 'Search ref or details...'}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:outline-hidden"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'sales', label: 'Order Payouts' },
+                        { id: 'payouts', label: 'Withdrawals' },
+                        { id: 'pending', label: 'Pending' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setPayoutTxFilter(f.id)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                          payoutTxFilter === f.id
+                            ? 'bg-[#FF6B1A] text-white'
+                            : 'bg-white border border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 pt-1">
+                    <span>
+                      {lang === 'bn' ? 'নিট আয়:' : 'Net:'}{' '}
+                      <strong className="text-emerald-700 font-mono">
+                        {formatPrice(periodFilteredSummary.netEarnings)}
+                      </strong>
+                    </span>
+                    <span>
+                      {lang === 'bn' ? 'উত্তোলনকৃত:' : 'Disbursed:'}{' '}
+                      <strong className="text-[#202124] font-mono">
+                        {formatPrice(periodFilteredSummary.totalPayoutsDisbursed)}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Recent Transactions List */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-extrabold text-[#202124]">
+                    {lang === 'bn' ? 'সাম্প্রতিক লেনদেন' : 'Recent Transactions'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllTransactions((v) => !v)}
+                    className="text-xs font-bold text-[#FF6B1A] cursor-pointer"
+                  >
+                    {showAllTransactions
+                      ? lang === 'bn'
+                        ? 'কম দেখুন'
+                        : 'Show less'
+                      : lang === 'bn'
+                      ? 'সব দেখুন →'
+                      : 'See all →'}
+                  </button>
+                </div>
+
+                {displayedTransactions.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-8 border border-dashed border-slate-200 rounded-2xl">
+                    {lang === 'bn' ? 'কোনো লেনদেন পাওয়া যায়নি' : 'No transactions yet'}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {displayedTransactions.map((tx) => {
+                      const isCredit = tx.netAmount >= 0;
+                      return (
+                        <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                                isCredit
+                                  ? 'bg-emerald-500 text-white'
+                                  : 'bg-blue-500 text-white'
+                              }`}
+                            >
+                              {isCredit ? (
+                                <ArrowUp className="w-4 h-4" />
+                              ) : (
+                                <ArrowDown className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-bold text-[#202124] truncate">
+                                {tx.type === 'sale'
+                                  ? lang === 'bn'
+                                    ? `অর্ডার পে-আউট (${tx.ref})`
+                                    : `Order Payout (${tx.ref})`
+                                  : lang === 'bn'
+                                  ? 'উত্তোলন অনুরোধ'
+                                  : 'Withdrawal Request'}
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {new Date(tx.date).toLocaleString(
+                                  lang === 'bn' ? 'bn-BD' : 'en-US',
+                                  {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                  }
+                                )}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <span
+                              className={`text-sm font-extrabold font-mono tabular-nums ${
+                                isCredit ? 'text-emerald-600' : 'text-[#FF4D2D]'
+                              }`}
+                            >
+                              {isCredit ? '+' : '-'}
+                              {formatPrice(Math.abs(tx.netAmount))}
+                            </span>
+                            {tx.type === 'payout' && tx.status !== 'settled' && (
+                              <p className="text-[10px] font-bold text-amber-600 uppercase">
+                                {tx.status}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Minimum Withdrawal Callout */}
+              <div className="bg-[#FFF3E8] border border-orange-100 rounded-2xl py-3 px-4 text-center">
+                <p className="text-xs font-bold text-[#202124]">
+                  {lang === 'bn'
+                    ? 'সর্বনিম্ন উত্তোলন: ৳১০০'
+                    : 'Minimum Withdrawal: ৳100'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= SCREEN 8: RESTAURANT SETTINGS ================= */}
+        {activeTab === 'settings' && (
+          <div className="bg-[#FAFAFA] min-h-[82vh]">
+            {/* Clean White Settings Header */}
+            <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                  aria-label="Back to Home"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <h2 className="text-lg font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'রেস্তোরাঁ সেটিংস' : 'Restaurant Settings'}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/restaurant/${restaurant.id}`)}
+                className="text-xs font-bold text-[#FF6B1A] flex items-center gap-1 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'প্রিভিউ' : 'Preview'}</span>
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5">
+              {/* Restaurant Summary Identity Card */}
+              <div className="bg-white rounded-2xl p-3.5 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center gap-3.5">
+                <img
+                  src={
+                    restaurant.image_url ||
+                    'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=300&auto=format&fit=crop&q=80'
+                  }
+                  alt={restaurant.name_bn || restaurant.name}
+                  className="w-16 h-16 rounded-xl object-cover border border-slate-100 shrink-0"
+                />
+                <div className="min-w-0 space-y-1">
+                  <h3 className="text-base font-extrabold text-[#202124] truncate">
+                    {restaurant.name_bn || restaurant.name}
+                  </h3>
+                  <div className="flex items-center gap-1 text-xs font-bold text-[#202124]">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span className="font-mono">{(restaurant.rating || 4.7).toFixed(1)}</span>
+                    <span className="text-slate-400 font-medium">
+                      ({restaurant.review_count || '1.2k'} {lang === 'bn' ? 'রিভিউ' : 'reviews'})
+                    </span>
+                  </div>
+                  <span className="inline-block px-2.5 py-0.5 rounded-lg bg-[#FFF4DC] text-[#9A6300] text-[11px] font-bold border border-amber-200/70">
+                    {lang === 'bn' ? 'পার্টনার' : 'Partner'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Status, Location, Contact Rows */}
+              <div className="bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <StoreIcon className="w-5 h-5 text-[#FF6B1A]" />
+                    <span className="text-sm font-bold text-[#202124]">
+                      {lang === 'bn' ? 'রেস্তোরাঁ স্ট্যাটাস' : 'Restaurant Status'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`text-xs font-bold ${
+                        restaurant.is_active ? 'text-emerald-600' : 'text-slate-400'
+                      }`}
+                    >
+                      {restaurant.is_active
+                        ? lang === 'bn'
+                          ? 'খোলা'
+                          : 'Open'
+                        : lang === 'bn'
+                        ? 'বন্ধ'
+                        : 'Closed'}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={restaurant.is_active}
+                      onClick={handleToggleStoreOpen}
+                      className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer flex items-center ${
+                        restaurant.is_active
+                          ? 'bg-emerald-500 justify-end'
+                          : 'bg-slate-300 justify-start'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full bg-white shadow-xs block" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 shrink-0">
+                    <MapPin className="w-5 h-5 text-slate-600" />
+                    <span className="text-sm font-bold text-[#202124]">
+                      {lang === 'bn' ? 'ঠিকানা' : 'Location'}
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500 text-right truncate max-w-[190px]">
+                    {restaurant.address_bn || restaurant.address}
+                  </span>
+                </div>
+
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 shrink-0">
+                    <Phone className="w-5 h-5 text-slate-600" />
+                    <span className="text-sm font-bold text-[#202124]">
+                      {lang === 'bn' ? 'যোগাযোগ' : 'Contact Info'}
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-slate-600">
+                    {restaurant.account_phone || 'Not set'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Navigation Setting Rows */}
+              <div className="bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSettingsModal('profile')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      <Palette className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#202124]">
+                        {lang === 'bn' ? 'রেস্তোরাঁ প্রোফাইল' : 'Restaurant Profile'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {lang === 'bn'
+                          ? 'নাম, ছবি, লোগো ও কার্ড ডিজাইন আপডেট করুন'
+                          : 'Update your restaurant details & card design'}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsModal('hours')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#202124]">
+                        {lang === 'bn' ? 'সময় ও ডেলিভারি' : 'Business Hours'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {lang === 'bn'
+                          ? 'ডেলিভারি সময়, ন্যূনতম অর্ডার ও GPS সেট করুন'
+                          : 'Set opening hours & GPS coordinates'}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsModal('account')}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      <Settings className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#202124]">
+                        {lang === 'bn' ? 'অ্যাকাউন্ট সেটিংস' : 'Account Settings'}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {lang === 'bn'
+                          ? 'পে-আউট মাধ্যম ও অ্যাকাউন্ট পরিচালনা করুন'
+                          : 'Configure payout account & security'}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full py-3 rounded-2xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'লগআউট করুন' : 'Log Out'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ================= ORDER DETAILS MODAL ================= */}
+      {selectedOrderDetails && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[88vh] overflow-y-auto p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[#202124]">
+                  #{selectedOrderDetails.order_code || selectedOrderDetails.id.slice(-6).toUpperCase()}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {new Date(selectedOrderDetails.created_at).toLocaleString(
+                    lang === 'bn' ? 'bn-BD' : 'en-US'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderDetails(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#202124]">
+                  {selectedOrderDetails.customer_name}
+                </span>
+                <a
+                  href={`tel:${selectedOrderDetails.customer_phone}`}
+                  className="font-mono font-bold text-[#FF6B1A] flex items-center gap-1"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  {selectedOrderDetails.customer_phone}
+                </a>
+              </div>
+              <p className="text-slate-600">
+                {selectedOrderDetails.delivery_area} — {selectedOrderDetails.delivery_address}
+              </p>
+              {(() => {
+                const coords = extractOrderCoordinates(selectedOrderDetails);
+                if (!coords) return null;
+                return (
+                  <a
+                    href={getGoogleMapsSearchUrl(coords.latitude, coords.longitude)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline pt-1"
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>{formatGoogleMapsCoords(coords.latitude, coords.longitude)}</span>
+                  </a>
+                );
+              })()}
+              {selectedOrderDetails.special_instructions && (
+                <p className="text-amber-700 font-semibold pt-1">
+                  নোট: {selectedOrderDetails.special_instructions}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2 divide-y divide-slate-100">
+              {selectedOrderDetails.items.map((it, idx) => (
+                <div key={idx} className="pt-2 flex items-center justify-between text-xs">
+                  <span className="font-bold text-[#202124]">
+                    {it.quantity}x {it.food_name_bn || it.food_name}
+                  </span>
+                  <span className="font-mono font-bold text-slate-700">
+                    {formatPrice((it.unit_price || 0) * (it.quantity || 1))}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => handlePrintOrder(selectedOrderDetails)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>POS Print</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ord = selectedOrderDetails;
+                  setSelectedOrderDetails(null);
+                  setSelectedPosOrder(ord);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                <span>View Receipt</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TIPS MODAL ================= */}
+      {showTipsModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'বিক্রয় বাড়ানোর টিপস' : 'Growth Tips'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowTipsModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ul className="space-y-2.5 text-xs text-slate-700 leading-relaxed">
+              <li className="p-3 rounded-xl bg-orange-50/70 border border-orange-100 font-semibold">
+                ১. প্রতিটি খাবারের স্পষ্ট ছবি ও সঠিক মূল্য যুক্ত করুন — এতে অর্ডার ৪০% বাড়ে।
+              </li>
+              <li className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 font-semibold">
+                ২. জনপ্রিয় খাবারে ১০%-২০% ডিসকাউন্ট দিলে গ্রাহক হোমপেজ থেকেই সহজে খুঁজে পায়।
+              </li>
+              <li className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 font-semibold">
+                ৩. পিক আওয়ারে দ্রুত অর্ডার গ্রহণ (Accept) করে স্ট্যাটাস আপডেট রাখুন।
+              </li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTipsModal(false);
+                setActiveTab('menu');
+              }}
+              className="w-full py-2.5 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
+            >
+              {lang === 'bn' ? 'মেন্যুতে যান' : 'Go to Menu'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================= PARTNER SUPPORT MODAL ================= */}
+      {showSupportModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center animate-in fade-in zoom-in-95">
+            <div className="w-12 h-12 rounded-2xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center mx-auto">
+              <Headphones className="w-6 h-6" />
+            </div>
             <div>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
-                রেস্তোরাঁ প্রোফাইল, লোগো-কভার ও কার্ড ডিজাইন স্টুডিও
+              <h3 className="text-base font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'পার্টনার সাপোর্ট হেল্পলাইন' : 'Partner Support'}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                আপনার রেস্তোরাঁর নিজস্ব লোগো ও কভার ফটো যোগ করুন এবং হোমপেজের জন্য নিজের পছন্দমতো রেস্তোরাঁ কার্ড ডিজাইন করুন।
+                {lang === 'bn'
+                  ? 'যেকোনো অর্ডার বা পে-আউট সহায়তার জন্য সরাসরি কল করুন।'
+                  : 'Contact PenguFood partner support for urgent order assistance.'}
               </p>
+            </div>
+            <div className="flex gap-2">
+              <a
+                href="tel:01813097020"
+                className="flex-1 py-2.5 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Phone className="w-4 h-4" />
+                <span>Call Support</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowSupportModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SETTINGS: PROFILE & CARD DESIGN MODAL ================= */}
+      {settingsModal === 'profile' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'রেস্তোরাঁ প্রোফাইল ও কার্ড ডিজাইন' : 'Restaurant Profile & Card Design'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSettingsModal('none')}
+                className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
             {profileSuccessMsg && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold animate-in fade-in flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{profileSuccessMsg}</span>
               </div>
             )}
-
             {profileErrorMsg && (
-              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold animate-in fade-in flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{profileErrorMsg}</span>
               </div>
             )}
 
-            <form onSubmit={handleSaveProfile} className="space-y-6">
-              {/* 1. RESTAURANT LOGO & COVER PHOTO UPLOAD */}
-              <div className="p-5 rounded-2xl bg-orange-50/50 border border-orange-200/80 space-y-4">
+            <form
+              onSubmit={(e) => {
+                handleSaveProfile(e);
+              }}
+              className="space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                    <StoreIcon className="w-4 h-4 text-[#FF6B1A]" />
-                    <span>১. রেস্তোরাঁর লোগো এবং কভার ফটো (Logo & Cover Photo)</span>
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    আপনার রেস্তোরাঁর প্রোফাইল লোগো এবং স্টোর পেজের উপরের বড় কভার ব্যানার আপলোড করুন
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white p-3.5 rounded-xl border border-slate-200/80">
-                    <DirectImageUpload
-                      value={profileForm.image_url}
-                      onChange={(val) => setProfileForm((prev) => ({ ...prev, image_url: val }))}
-                      label="রেস্তোরাঁর লোগো / প্রোফাইল ছবি (Logo) *"
-                      required
-                    />
-                  </div>
-
-                  <div className="bg-white p-3.5 rounded-xl border border-slate-200/80">
-                    <DirectImageUpload
-                      value={profileForm.banner_url}
-                      onChange={(val) => setProfileForm((prev) => ({ ...prev, banner_url: val }))}
-                      label="রেস্তোরাঁর কভার ফটো / ব্যানার (Cover Photo)"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. RESTAURANT CARD DESIGN STUDIO (Live Preview + Theme & Layout Controls) */}
-              <div className="p-5 rounded-2xl bg-slate-900 text-white space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h4 className="text-xs sm:text-sm font-extrabold text-orange-400 flex items-center gap-2">
-                      <Palette className="w-4 h-4" />
-                      <span>২. আপনার রেস্তোরাঁর হোমপেজ কার্ড ডিজাইন স্টুডিও (Card Design)</span>
-                    </h4>
-                    <p className="text-[11px] text-slate-300 mt-0.5">
-                      হোমপেজ স্লাইডারে আপনার রেস্তোরাঁর কার্ডটি কেমন দেখাবে তা নিচে লাইভ দেখে ডিজাইন করুন
-                    </p>
-                  </div>
-
-                  {/* Live Single Card Preview Box */}
-                  <div className="w-36 mx-auto sm:mx-0 bg-slate-50 p-2 rounded-2xl ring-2 ring-[#FF6B1A]">
-                    <RestaurantSliderCard
-                      restaurant={{
-                        ...restaurant,
-                        name: profileForm.name || restaurant.name,
-                        name_bn: profileForm.name_bn || restaurant.name_bn,
-                        image_url: profileForm.image_url || restaurant.image_url,
-                        banner_url: profileForm.banner_url || restaurant.banner_url,
-                        delivery_time: profileForm.delivery_time || restaurant.delivery_time,
-                        card_design: cardDesign,
-                      }}
-                      index={0}
-                      lang={lang}
-                    />
-                  </div>
-                </div>
-
-                {/* Layout Style Selector */}
-                <div className="bg-white text-slate-900 p-4 rounded-2xl space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-2">
-                      কার্ডের লেআউট স্টাইল বেছে নিন (Layout Style)
-                    </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      {(
-                        [
-                          { id: 'split', label: 'Split Card', sub: 'উপরে ছবি, নিচে রঙ' },
-                          { id: 'overlay', label: 'Full Poster', sub: 'ছবির উপর নাম' },
-                          { id: 'offer', label: 'Offer Card', sub: '১০০% ফুল ব্যানার' },
-                          { id: 'circle', label: 'Circle Frame', sub: 'গোল ফ্রেমে ছবি' },
-                          { id: 'compact', label: 'Glass Box', sub: 'ইনসেট ফ্রেম কার্ড' },
-                        ] as { id: RestaurantCardLayout; label: string; sub: string }[]
-                      ).map((layout) => {
-                        const active = cardDesign.layoutStyle === layout.id;
-                        return (
-                          <button
-                            key={layout.id}
-                            type="button"
-                            onClick={() =>
-                              setCardDesign((prev) => ({
-                                ...prev,
-                                layoutStyle: layout.id,
-                                show_full_offer_card: layout.id === 'offer',
-                              }))
-                            }
-                            className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                              active
-                                ? 'border-[#FF6B1A] bg-orange-50/60 shadow-xs ring-2 ring-[#FF6B1A]/20'
-                                : 'border-slate-200 bg-white hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="text-xs font-extrabold text-slate-900">
-                              {layout.label}
-                            </div>
-                            <div className="text-[10px] text-slate-500 mt-0.5">{layout.sub}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {cardDesign.layoutStyle === 'offer' && (
-                      <div className="mt-3 p-3 rounded-xl bg-orange-50 border border-orange-200 space-y-2.5">
-                        <p className="text-xs text-orange-900">
-                          💡 <strong>অফার কার্ড মোড:</strong> নিচে আপনার অফার ব্যানার বা পোস্টার আপলোড করতে পারেন:
-                        </p>
-                        <DirectImageUpload
-                          value={cardDesign.offer_banner_url || ''}
-                          onChange={(val) =>
-                            setCardDesign((prev) => ({
-                              ...prev,
-                              offer_banner_url: val || undefined,
-                            }))
-                          }
-                          label="অফার কার্ড ব্যানার ছবি (ঐচ্ছিক)"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Theme Presets */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-2">
-                      রেডিমেড কালার থিম (Theme Presets)
-                    </label>
-                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                      {CARD_THEME_PRESETS.map((preset) => {
-                        const isSelected = cardDesign.themePreset === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => handleSelectCardThemePreset(preset.id)}
-                            className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center gap-1 ${
-                              isSelected
-                                ? 'border-[#202124] bg-orange-50/40 shadow-xs ring-2 ring-[#FF6B1A]'
-                                : 'border-slate-200 bg-white hover:border-slate-300'
-                            }`}
-                          >
-                            <span
-                              className="w-6 h-6 rounded-full border border-black/10 shadow-2xs"
-                              style={{
-                                background: `linear-gradient(135deg, ${preset.bgColor}, ${preset.bgGradientEnd})`,
-                              }}
-                            />
-                            <span className="text-[10px] font-bold text-slate-700 line-clamp-1">
-                              {preset.labelBn}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Custom Colors */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        কার্ডের রঙ ১ (BG Start)
-                      </label>
-                      <div className="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-                        <input
-                          type="color"
-                          value={cardDesign.bgColor}
-                          onChange={(e) =>
-                            setCardDesign((prev) => ({
-                              ...prev,
-                              themePreset: 'custom',
-                              bgColor: e.target.value,
-                            }))
-                          }
-                          className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
-                        />
-                        <span className="text-xs font-mono text-slate-600">
-                          {cardDesign.bgColor}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        গ্রেডিয়েন্ট রঙ ২ (BG End)
-                      </label>
-                      <div className="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-                        <input
-                          type="color"
-                          value={cardDesign.bgGradientEnd}
-                          onChange={(e) =>
-                            setCardDesign((prev) => ({
-                              ...prev,
-                              themePreset: 'custom',
-                              bgGradientEnd: e.target.value,
-                            }))
-                          }
-                          className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
-                        />
-                        <span className="text-xs font-mono text-slate-600">
-                          {cardDesign.bgGradientEnd}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        লেখার রঙ (Text)
-                      </label>
-                      <div className="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-                        <input
-                          type="color"
-                          value={cardDesign.textColor}
-                          onChange={(e) =>
-                            setCardDesign((prev) => ({
-                              ...prev,
-                              themePreset: 'custom',
-                              textColor: e.target.value,
-                            }))
-                          }
-                          className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
-                        />
-                        <span className="text-xs font-mono text-slate-600">
-                          {cardDesign.textColor}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        ব্যাজের রঙ (Badge)
-                      </label>
-                      <div className="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
-                        <input
-                          type="color"
-                          value={cardDesign.badgeColor}
-                          onChange={(e) =>
-                            setCardDesign((prev) => ({
-                              ...prev,
-                              badgeColor: e.target.value,
-                            }))
-                          }
-                          className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent"
-                        />
-                        <span className="text-xs font-mono text-slate-600">
-                          {cardDesign.badgeColor}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Badge Text & Border Style */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        কার্ডের উপরের ব্যাজ / অফার ট্যাগ
-                      </label>
-                      <input
-                        type="text"
-                        value={cardDesign.badgeText}
-                        onChange={(e) =>
-                          setCardDesign((prev) => ({ ...prev, badgeText: e.target.value }))
-                        }
-                        placeholder="যেমন: সেরা কাচ্চি, ১০% ছাড়"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:border-[#FF6B1A]"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        বর্ডার স্টাইল (Border Style)
-                      </label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            { id: 'solid', label: 'সাধারণ বর্ডার' },
-                            { id: 'glow', label: 'গ্লো বর্ডার' },
-                            { id: 'none', label: 'বর্ডার ছাড়া' },
-                          ] as { id: RestaurantCardBorder; label: string }[]
-                        ).map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            onClick={() =>
-                              setCardDesign((prev) => ({ ...prev, borderStyle: b.id }))
-                            }
-                            className={`py-2 px-2 rounded-xl border text-[11px] font-bold cursor-pointer ${
-                              cardDesign.borderStyle === b.id
-                                ? 'border-[#FF6B1A] bg-orange-50 text-[#FF6B1A]'
-                                : 'border-slate-200 bg-slate-50 text-slate-600'
-                            }`}
-                          >
-                            {b.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. RESTAURANT BASIC PROFILE & GPS */}
-              <div className="space-y-4 pt-2 border-t border-slate-100">
-                <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">
-                  ৩. রেস্তোরাঁর সাধারণ তথ্য ও জিপিএস (Basic Info & GPS)
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      রেস্তোরাঁর নাম (বাংলা)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileForm.name_bn}
-                      onChange={(e) => setProfileForm({ ...profileForm, name_bn: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      রেস্তোরাঁর নাম (ইংরেজি)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileForm.name}
-                      onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      মালিক / পরিচালকের নাম
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileForm.owner_name}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, owner_name: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      লগইন মোবাইল নম্বর
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={profileForm.account_phone}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, account_phone: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      বিকল্প / হোয়াটসঅ্যাপ নম্বর
-                    </label>
-                    <input
-                      type="tel"
-                      value={profileForm.alternative_phone}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, alternative_phone: e.target.value })
-                      }
-                      placeholder="01712345678"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      যোগাযোগের ইমেইল
-                    </label>
-                    <input
-                      type="email"
-                      value={profileForm.contact_email}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, contact_email: e.target.value })
-                      }
-                      placeholder="partner@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    রেস্তোরাঁর বিস্তারিত ঠিকানা
-                  </label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">নাম (বাংলা) *</label>
                   <input
                     type="text"
                     required
-                    value={profileForm.address}
-                    onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    value={profileForm.name_bn}
+                    onChange={(e) => setProfileForm({ ...profileForm, name_bn: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
                   />
                 </div>
-
-                {/* GPS Coordinates Box */}
-                <div className="p-4 rounded-2xl bg-orange-50/80 border border-orange-200 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-[#FF6B1A]" />
-                      <span className="text-xs font-bold text-slate-900">
-                        লাইভ জিপিএস কোঅর্ডিনেট (KM দূরত্বের জন্য)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleDetectProfileGPS}
-                      className="px-3 py-1.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-[11px] font-extrabold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                    >
-                      <Navigation className="w-3 h-3" />
-                      <span>লোকেশন নিন</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Latitude
-                      </label>
-                      <input
-                        type="text"
-                        value={profileForm.latitude}
-                        onChange={(e) =>
-                          setProfileForm({ ...profileForm, latitude: e.target.value })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Longitude
-                      </label>
-                      <input
-                        type="text"
-                        value={profileForm.longitude}
-                        onChange={(e) =>
-                          setProfileForm({ ...profileForm, longitude: e.target.value })
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      আনুমানিক ডেলিভারি সময়
-                    </label>
-                    <input
-                      type="text"
-                      value={profileForm.delivery_time}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, delivery_time: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      ন্যূনতম অর্ডার (৳)
-                    </label>
-                    <input
-                      type="number"
-                      value={profileForm.min_order}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, min_order: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">নাম (ইংরেজি) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.name}
+                    onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  />
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={isSavingProfile}
-                className="w-full py-3.5 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold shadow-md shadow-orange-500/20 cursor-pointer disabled:opacity-50 transition-all"
-              >
-                {isSavingProfile
-                  ? 'সংরক্ষণ করা হচ্ছে...'
-                  : '💾 প্রোফাইল, লোগো, কভার ও কার্ড ডিজাইন সংরক্ষণ করুন'}
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">মালিকের নাম</label>
+                  <input
+                    type="text"
+                    value={profileForm.owner_name}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, owner_name: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">প্রাইমারি ফোন</label>
+                  <input
+                    type="tel"
+                    value={profileForm.account_phone}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, account_phone: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">ঠিকানা *</label>
+                <input
+                  type="text"
+                  required
+                  value={profileForm.address_bn}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      address_bn: e.target.value,
+                      address: e.target.value,
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <DirectImageUpload
+                  value={profileForm.image_url}
+                  onChange={(url) => setProfileForm({ ...profileForm, image_url: url })}
+                  label="রেস্তোরাঁ লোগো / ছবি"
+                />
+                <DirectImageUpload
+                  value={profileForm.banner_url}
+                  onChange={(url) => setProfileForm({ ...profileForm, banner_url: url })}
+                  label="স্টোর কভার ব্যানার"
+                />
+              </div>
+
+              {/* Card Design Studio */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <p className="text-xs font-extrabold text-[#202124]">
+                  গ্রাহক হোমপেজ কার্ড থিম ও প্রিভিউ
+                </p>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {CARD_THEME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectCardThemePreset(preset.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        cardDesign.themePreset === preset.id
+                          ? 'border-[#FF6B1A] bg-orange-50 text-[#FF6B1A]'
+                          : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      {preset.labelBn}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={cardDesign.layoutStyle}
+                    onChange={(e) =>
+                      setCardDesign({
+                        ...cardDesign,
+                        layoutStyle: e.target.value as RestaurantCardLayout,
+                      })
+                    }
+                    className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-bold"
+                  >
+                    <option value="split">Split</option>
+                    <option value="overlay">Overlay</option>
+                    <option value="circle">Circle</option>
+                    <option value="compact">Compact</option>
+                    <option value="offer">Offer</option>
+                  </select>
+                  <select
+                    value={cardDesign.borderStyle}
+                    onChange={(e) =>
+                      setCardDesign({
+                        ...cardDesign,
+                        borderStyle: e.target.value as RestaurantCardBorder,
+                      })
+                    }
+                    className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-bold"
+                  >
+                    <option value="none">Clean</option>
+                    <option value="solid">Solid</option>
+                    <option value="glow">Glow</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={cardDesign.badgeText || ''}
+                    onChange={(e) => setCardDesign({ ...cardDesign, badgeText: e.target.value })}
+                    placeholder="ব্যাজ (টপ রেস্তোরাঁ)"
+                    className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
+                  />
+                </div>
+
+                <div className="max-w-xs mx-auto pointer-events-none">
+                  <RestaurantSliderCard
+                    restaurant={{
+                      ...restaurant,
+                      name: profileForm.name || restaurant.name,
+                      name_bn: profileForm.name_bn || restaurant.name_bn,
+                      image_url: profileForm.image_url || restaurant.image_url,
+                      banner_url: profileForm.banner_url || restaurant.banner_url,
+                      card_design: cardDesign,
+                    }}
+                    index={0}
+                    lang={lang}
+                    onClick={() => {}}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSettingsModal('none')}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  বন্ধ করুন
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingProfile}
+                  className="px-5 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {isSavingProfile ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
+                </button>
+              </div>
             </form>
           </div>
-        )}
-      </main>
+        </div>
+      )}
+
+      {/* ================= SETTINGS: BUSINESS HOURS & GPS MODAL ================= */}
+      {settingsModal === 'hours' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'সময়, ডেলিভারি ও GPS' : 'Business Hours & GPS'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSettingsModal('none')}
+                className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {profileSuccessMsg && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold">
+                {profileSuccessMsg}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                handleSaveProfile(e);
+              }}
+              className="space-y-3.5"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">ডেলিভারি সময়</label>
+                  <input
+                    type="text"
+                    value={profileForm.delivery_time}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, delivery_time: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    ন্যূনতম অর্ডার (৳)
+                  </label>
+                  <input
+                    type="number"
+                    value={profileForm.min_order}
+                    onChange={(e) => setProfileForm({ ...profileForm, min_order: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#202124]">GPS কোঅর্ডিনেট</span>
+                  <button
+                    type="button"
+                    onClick={handleDetectProfileGPS}
+                    className="px-2.5 py-1 rounded-lg bg-[#FF6B1A] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Navigation className="w-3 h-3" />
+                    <span>Auto-Detect</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={profileForm.latitude}
+                    onChange={(e) => setProfileForm({ ...profileForm, latitude: e.target.value })}
+                    placeholder="Latitude"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={profileForm.longitude}
+                    onChange={(e) => setProfileForm({ ...profileForm, longitude: e.target.value })}
+                    placeholder="Longitude"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSettingsModal('none')}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingProfile}
+                  className="px-5 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  সংরক্ষণ করুন
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SETTINGS: ACCOUNT & PAYOUT CONFIG MODAL ================= */}
+      {settingsModal === 'account' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'ডিফল্ট পে-আউট অ্যাকাউন্ট' : 'Payout Account Settings'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSettingsModal('none')}
+                className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                handleSavePayoutConfig(e);
+                setSettingsModal('none');
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">পেমেন্ট মাধ্যম</label>
+                <select
+                  value={payoutConfigForm.type}
+                  onChange={(e) =>
+                    setPayoutConfigForm({ ...payoutConfigForm, type: e.target.value as any })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                >
+                  <option value="bkash">bKash (বিকাশ)</option>
+                  <option value="nagad">Nagad (নগদ)</option>
+                  <option value="rocket">Rocket (রকেট)</option>
+                  <option value="bank">Bank Transfer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">অ্যাকাউন্ট নম্বর</label>
+                <input
+                  type="text"
+                  value={payoutConfigForm.account_number}
+                  onChange={(e) =>
+                    setPayoutConfigForm({ ...payoutConfigForm, account_number: e.target.value })
+                  }
+                  placeholder="01XXXXXXXXX"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">হিসেবধারীর নাম</label>
+                <input
+                  type="text"
+                  value={payoutConfigForm.account_name}
+                  onChange={(e) =>
+                    setPayoutConfigForm({ ...payoutConfigForm, account_name: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-between items-center gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(restaurant.id);
+                    setActionSuccessMsg('স্টোর ID কপি হয়েছে!');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy ID</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingPayoutConfig}
+                  className="px-5 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {isSavingPayoutConfig ? 'সংরক্ষণ হচ্ছে...' : 'তথ্য সেভ করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ================= PAYOUT REQUEST MODAL ================= */}
       {isPayoutModalOpen && (
@@ -3633,13 +3796,19 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
         onClose={() => setSelectedPosOrder(null)}
       />
 
-      {/* Mobile Fixed Bottom Navigation */}
+      {/* Mobile Fixed Bottom Navigation (Matches Screens 3-8) */}
       <nav
-        aria-label={lang === 'bn' ? 'রেস্তোরাঁ নেভিগেশন' : 'Restaurant Navigation'}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] pb-[env(safe-area-inset-bottom)]"
+        aria-label={lang === 'bn' ? 'রেস্তোরাঁ নেভিগেশন' : 'Partner Navigation'}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.05)] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-5 h-15 max-w-lg mx-auto">
+        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
           {[
+            {
+              id: 'home' as const,
+              label: lang === 'bn' ? 'হোম' : 'Home',
+              icon: StoreIcon,
+              badge: null,
+            },
             {
               id: 'orders' as const,
               label: lang === 'bn' ? 'অর্ডার' : 'Orders',
@@ -3654,20 +3823,14 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             },
             {
               id: 'analytics' as const,
-              label: lang === 'bn' ? 'বিক্রি' : 'Sales',
+              label: lang === 'bn' ? 'বিক্রি' : 'Analytics',
               icon: TrendingUp,
               badge: null,
             },
             {
-              id: 'payouts' as const,
-              label: lang === 'bn' ? 'পে-আউট' : 'Payouts',
+              id: 'wallet' as const,
+              label: lang === 'bn' ? 'ওয়ালেট' : 'Wallet',
               icon: Wallet,
-              badge: null,
-            },
-            {
-              id: 'profile' as const,
-              label: lang === 'bn' ? 'প্রোফাইল' : 'Profile',
-              icon: StoreIcon,
               badge: null,
             },
           ].map((tab) => {
@@ -3683,19 +3846,16 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }
                 }}
-                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative focus-visible:outline-2 focus-visible:outline-[#FF6B1A] ${
+                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative ${
                   isActive
-                    ? 'text-[#FF6B1A] font-bold'
-                    : 'text-slate-500 hover:text-slate-800'
+                    ? 'text-[#FF6B1A] font-extrabold'
+                    : 'text-slate-500 hover:text-[#202124]'
                 }`}
               >
-                {isActive && (
-                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 bg-[#FF6B1A] rounded-b-full" />
-                )}
                 <div className="relative">
-                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-2'}`} />
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
                   {typeof tab.badge === 'number' && (
-                    <span className="absolute -top-1.5 -right-2 bg-[#FF6B1A] text-white text-[10px] font-bold font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                    <span className="absolute -top-1.5 -right-2 bg-[#FF6B1A] text-white text-[9px] font-black font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
                       {tab.badge > 99 ? '99+' : tab.badge}
                     </span>
                   )}

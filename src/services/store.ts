@@ -16,6 +16,7 @@ import {
   PromoCode,
   Restaurant,
   RestaurantCardDesign,
+  RestaurantReview,
   Rider,
   SiteSettings,
 } from '../types';
@@ -698,6 +699,7 @@ interface InitialState {
   custom_notifications?: CustomNotification[];
   restaurant_payouts?: RestaurantPayoutRecord[];
   rider_payouts?: RiderPayoutRecord[];
+  restaurant_reviews?: RestaurantReview[];
 }
 
 const BENGALI_TO_ENGLISH_DIGITS: Record<string, string> = {
@@ -914,6 +916,7 @@ const DEFAULT_SEED_DATA: InitialState = {
   promotions: [],
   campaigns: [],
   custom_notifications: [],
+  restaurant_reviews: [],
 };
 
 const DELETED_RESTAURANTS_STORAGE_KEY = 'pengufood_deleted_restaurant_ids_v1';
@@ -1369,6 +1372,13 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
       categories: Array.isArray(remoteState.categories) && remoteState.categories.length > 0
         ? remoteState.categories
         : local.categories,
+      restaurant_reviews:
+        Array.isArray(remoteState.restaurant_reviews) && remoteState.restaurant_reviews.length > 0
+          ? mergeEntitiesByTimestamp(
+              local.restaurant_reviews,
+              remoteState.restaurant_reviews
+            )
+          : local.restaurant_reviews,
     };
 
     merged.foods = applyAutoFoodPopularity(merged.foods || [], merged.orders || []);
@@ -1440,6 +1450,12 @@ async function syncSingleOrderToSupabase(newOrder: Order): Promise<void> {
     const partitionedPayload = {
       id: newOrder.id,
       ...basePayload,
+      restaurant_name: newOrder.restaurant_name || null,
+      discount_amount: newOrder.discount_amount || 0,
+      promo_code: newOrder.promo_code || null,
+      vehicle_preference: newOrder.vehicle_preference || 'bike',
+      commission_amount: newOrder.commission_amount ?? null,
+      rider_payment: newOrder.rider_payment ?? null,
       location_id: newOrder.location_id || newOrder.city_id || 'city-mathbaria',
       city_id: newOrder.city_id || newOrder.location_id || 'city-mathbaria',
       city_name: newOrder.city_name || null,
@@ -1485,10 +1501,13 @@ async function syncSingleOrderToSupabase(newOrder: Order): Promise<void> {
         food_id: it.food_id || null,
         food_name: it.food_name,
         food_name_bn: it.food_name_bn,
+        restaurant_id: it.restaurant_id || null,
         restaurant_name: it.restaurant_name || null,
         unit_price: it.unit_price,
         quantity: it.quantity,
         total_price: it.total_price,
+        portion_size: it.portion_size || null,
+        special_note: it.special_note || null,
         image_url:
           it.image_url && it.image_url.startsWith('data:') && it.image_url.length > 4000
             ? null
@@ -2001,6 +2020,85 @@ export const Store = {
 
   getRestaurantById(id: string): Restaurant | undefined {
     return this.getRestaurants().find((r) => r.id === id);
+  },
+
+  // Customer Restaurant Reviews
+  getReviewsForRestaurant(restaurantId: string): RestaurantReview[] {
+    const all = getLocalData().restaurant_reviews || [];
+    return all
+      .filter((rv) => rv.restaurant_id === restaurantId)
+      .sort(
+        (a, b) =>
+          new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      );
+  },
+
+  addRestaurantReview(params: {
+    restaurant_id: string;
+    order_id?: string;
+    customer_id?: string;
+    customer_name: string;
+    customer_phone?: string;
+    rating: number;
+    comment: string;
+  }): RestaurantReview {
+    const data = getLocalData();
+    if (!Array.isArray(data.restaurant_reviews)) {
+      data.restaurant_reviews = [];
+    }
+    const cleanRating = Math.min(5, Math.max(1, Math.round(Number(params.rating) || 5)));
+    const newReview: RestaurantReview = {
+      id: `rev-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      restaurant_id: params.restaurant_id,
+      order_id: params.order_id,
+      customer_id: params.customer_id,
+      customer_name: params.customer_name.trim() || 'PenguFood Customer',
+      customer_phone: params.customer_phone?.trim(),
+      rating: cleanRating,
+      comment: params.comment.trim(),
+      created_at: new Date().toISOString(),
+    };
+    data.restaurant_reviews.unshift(newReview);
+
+    // Recalculate restaurant rating & review_count
+    const restReviews = data.restaurant_reviews.filter(
+      (rv) => rv.restaurant_id === params.restaurant_id
+    );
+    const rest = data.restaurants.find((r) => r.id === params.restaurant_id);
+    if (rest && restReviews.length > 0) {
+      const avg =
+        restReviews.reduce((sum, rv) => sum + Number(rv.rating || 5), 0) /
+        restReviews.length;
+      rest.rating = Number(avg.toFixed(1));
+      rest.review_count = Math.max(rest.review_count || 0, restReviews.length);
+      rest.updated_at = new Date().toISOString();
+    }
+
+    saveLocalData(data);
+    notifyStoreChange('REVIEW_ADDED', newReview);
+    pushToBackendHub(data, 'REVIEW_ADDED', true);
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('restaurant_reviews')
+          .upsert({
+            id: newReview.id,
+            restaurant_id: newReview.restaurant_id,
+            order_id: newReview.order_id || null,
+            customer_id: newReview.customer_id || null,
+            customer_name: newReview.customer_name,
+            customer_phone: newReview.customer_phone || null,
+            rating: newReview.rating,
+            comment: newReview.comment,
+            created_at: newReview.created_at,
+          })
+          .then();
+      }
+    }
+
+    return newReview;
   },
 
   saveRestaurant(restaurant: Restaurant): Restaurant {
@@ -4138,8 +4236,12 @@ export const Store = {
             full_name: cleanProfile.full_name,
             phone: cleanProfile.phone,
             role: cleanProfile.role,
+            avatar_url: cleanProfile.avatar_url || null,
             address: cleanProfile.address,
             delivery_area: cleanProfile.delivery_area,
+            latitude: cleanProfile.latitude ?? null,
+            longitude: cleanProfile.longitude ?? null,
+            favorite_food_ids: cleanProfile.favorite_food_ids || [],
           })
           .then();
       }
@@ -4376,6 +4478,19 @@ export const Store = {
           };
         });
         totalFetched += validRemote.length;
+      }
+
+      // 9. Restaurant Reviews
+      const { data: remoteReviews, error: revErr } = await client
+        .from('restaurant_reviews')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!revErr && Array.isArray(remoteReviews) && remoteReviews.length > 0) {
+        data.restaurant_reviews = mergeEntitiesByTimestamp(
+          data.restaurant_reviews,
+          remoteReviews as unknown as RestaurantReview[]
+        );
+        totalFetched += remoteReviews.length;
       }
 
       saveLocalData(data);

@@ -35,19 +35,25 @@ supabaseProxyRouter.get('/supabase/status', (_req: Request, res: Response) => {
   });
 });
 
-// 1.5 Serve the Multi-Location Partitioning SQL Migration file
+// 1.5 Serve the Complete Multi-Location & Full Schema SQL Migration files
 supabaseProxyRouter.get('/supabase/migration-sql', (_req: Request, res: Response) => {
-  const migrationPath = path.resolve(
-    WORKSPACE_ROOT,
-    'supabase/migrations/20261107_multi_location_partitioning.sql'
-  );
+  const migrationFiles = [
+    'supabase/migrations/20261107_multi_location_partitioning.sql',
+    'supabase/migrations/20261114_complete_schema_and_reviews.sql',
+  ];
   try {
-    if (fs.existsSync(migrationPath)) {
-      const sql = fs.readFileSync(migrationPath, 'utf-8');
+    const chunks: string[] = [];
+    for (const relPath of migrationFiles) {
+      const fullPath = path.resolve(WORKSPACE_ROOT, relPath);
+      if (fs.existsSync(fullPath)) {
+        chunks.push(fs.readFileSync(fullPath, 'utf-8'));
+      }
+    }
+    if (chunks.length > 0) {
       res.json({
         success: true,
-        migrationFile: 'supabase/migrations/20261107_multi_location_partitioning.sql',
-        sql,
+        migrationFile: 'supabase/migrations/20261114_complete_schema_and_reviews.sql',
+        sql: chunks.join('\n\n'),
       });
       return;
     }

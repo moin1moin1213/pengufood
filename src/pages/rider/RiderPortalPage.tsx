@@ -1288,11 +1288,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                   <div>
                     <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#FF6B1A]" />
-                      <span>নতুন কাস্টমার অর্ডার ({availablePoolOrders.length}টি ডেলিভারির জন্য অপেক্ষমান)</span>
+                      <span>নতুন কাস্টমার অর্ডার ({availablePoolOrders.length}টি অপেক্ষমান)</span>
                     </h2>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      প্রথমে যে রাইডার Accept করবেন অর্ডারটি তার হবে; কেউ Accept না করলে অ্যাডমিন রাইডার দেবেন।
-                    </p>
                   </div>
                 </div>
 
@@ -1371,7 +1368,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         >
                           {acceptingOrderId === order.id
                             ? 'অর্ডার গ্রহণ করা হচ্ছে...'
-                            : 'অর্ডার Accept করুন (Accept Delivery)'}
+                            : 'অর্ডার গ্রহণ করুন'}
                         </button>
                       </div>
                     );
@@ -1517,13 +1514,13 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       <div className="flex items-center gap-2">
                         <span className="px-3 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-extrabold">
                           {order.status === 'confirmed'
-                            ? 'কনফার্মড (Confirmed)'
+                            ? 'কনফার্মড'
                             : order.status === 'preparing'
-                            ? 'রান্না হচ্ছে (Preparing)'
+                            ? 'রান্না হচ্ছে'
                             : order.status === 'ready'
-                            ? 'পিকআপের জন্য প্রস্তুত (Ready)'
+                            ? 'পিকআপের জন্য প্রস্তুত'
                             : order.status === 'out_for_delivery'
-                            ? 'ডেলিভারিতে পথে (On the Way)'
+                            ? 'ডেলিভারিতে পথে'
                             : order.status}
                         </span>
                       </div>
@@ -1538,7 +1535,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-bold text-blue-200 uppercase tracking-wider">
-                              বাইক ওডোমিটার (Bike Odometer)
+                              বাইক ওডোমিটার
                             </span>
                             {order.status === 'out_for_delivery' ? (
                               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black border border-emerald-500/40 animate-pulse flex items-center gap-1">
@@ -1812,14 +1809,14 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
                             className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
                           >
-                            পিকআপ সম্পন্ন (Picked Up)
+                            পিকআপ সম্পন্ন
                           </button>
                         )}
                         <button
                           onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
                           className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
                         >
-                          ডেলিভারি সম্পন্ন (Delivered)
+                          ডেলিভারি সম্পন্ন
                         </button>
                         {confirmNotReceivedOrderId === order.id ? (
                           <div className="flex items-center gap-1.5">
@@ -2259,9 +2256,6 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       </div>
                       <div>
                         <p className="text-xs font-extrabold text-slate-800">প্রোফাইল ছবি</p>
-                        <p className="text-[11px] text-slate-500">
-                          গ্যালারি থেকে ছবি আপলোড বা লিংক ব্যবহার করুন
-                        </p>
                       </div>
                     </div>
 

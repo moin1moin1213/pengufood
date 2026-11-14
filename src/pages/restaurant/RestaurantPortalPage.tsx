@@ -424,22 +424,6 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
           </div>
         )}
 
-        {isApproved && (
-          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-4 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-              <p className="text-xs font-bold text-emerald-900">
-                {lang === 'bn'
-                  ? 'আপনার রেস্তোরাঁ পেঙ্গুফুড নেটওয়ার্কে সক্রিয় ও অনুমোদিত! গ্রাহকরা আপনার খাবার অর্ডার করতে পারছেন।'
-                  : 'Your restaurant is approved and live on PenguFood! Customers can order now.'}
-              </p>
-            </div>
-            <span className="text-[11px] text-emerald-700 font-semibold hidden md:inline">
-              GPS: {restaurant.latitude?.toFixed(4)}, {restaurant.longitude?.toFixed(4)}
-            </span>
-          </div>
-        )}
-
         {isRejected && (
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
@@ -557,9 +541,6 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
               <h2 className="text-base font-extrabold text-slate-900">
                 {lang === 'bn' ? 'রেস্তোরাঁর ইনকামিং অর্ডার' : 'Incoming Restaurant Orders'}
               </h2>
-              <span className="text-xs text-slate-500">
-                স্বয়ংক্রিয়ভাবে রিয়েল-টাইমে আপডেট হচ্ছে
-              </span>
             </div>
 
             {restaurantOrders.length === 0 ? (
@@ -720,7 +701,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                             onClick={() => handleUpdateOrderStatus(order.id, 'preparing')}
                             className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
                           >
-                            রান্না শুরু করুন (Preparing)
+                            রান্না শুরু করুন
                           </button>
                         )}
                         {order.status === 'preparing' && (
@@ -729,7 +710,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                             onClick={() => handleUpdateOrderStatus(order.id, 'ready')}
                             className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
                           >
-                            ডেলিভারির জন্য প্রস্তুত (Ready)
+                            ডেলিভারির জন্য প্রস্তুত
                           </button>
                         )}
                         {order.status === 'ready' && (
@@ -817,7 +798,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                               : 'bg-rose-500/90 text-white'
                           }`}
                         >
-                          {food.is_available ? 'উপলব্ধ (Available)' : 'স্টক আউট (Stock Out)'}
+                          {food.is_available ? 'উপলব্ধ' : 'স্টক আউট'}
                         </button>
                       </div>
                     </div>
@@ -885,11 +866,6 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
               <h2 className="text-base font-extrabold text-slate-900">
                 {lang === 'bn' ? 'রেস্তোরাঁ প্রোফাইল ও জিপিএস অবস্থান' : 'Restaurant Profile & GPS'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {lang === 'bn'
-                  ? 'গ্রাহক যখন অর্ডার করে, এই জিপিএস পয়েন্ট থেকে ম্যাপে দূরত্বের কিমি (KM) হিসাব হয়।'
-                  : 'GPS location is used to calculate customer delivery distance and fees.'}
-              </p>
             </div>
 
             {profileMsg && (
@@ -969,7 +945,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                   <div className="flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-[#FF6B1A]" />
                     <span className="text-xs font-extrabold text-slate-900">
-                      জিপিএস লোকেশন স্থানাঙ্ক (Coordinates)
+                      জিপিএস লোকেশন
                     </span>
                   </div>
                   <button
@@ -1013,7 +989,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
                 type="submit"
                 className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white font-extrabold text-sm transition-all shadow-md shadow-orange-500/20 cursor-pointer"
               >
-                সংরক্ষণ করুন (Save Profile)
+                প্রোফাইল সেভ করুন
               </button>
             </form>
           </div>
@@ -1137,7 +1113,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
 
               <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <span className="text-xs font-bold text-slate-800">
-                  খাবারটি এখন তৈরি করা সম্ভব (Available)?
+                  খাবারটি এখন স্টকে আছে?
                 </span>
                 <button
                   type="button"

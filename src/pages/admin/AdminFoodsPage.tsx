@@ -968,7 +968,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    মূল্য / Base Price (৳) *
+                    মূল্য (৳) *
                   </label>
                   <input
                     type="number"
@@ -1050,7 +1050,7 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
                     onChange={(e) => setIsAvailable(e.target.checked)}
                     className="w-4 h-4 text-[#FF6B1A] rounded"
                   />
-                  <span>স্টকে আছে (In Stock)</span>
+                  <span>স্টকে আছে</span>
                 </label>
 
                 <div className="flex items-center gap-2">

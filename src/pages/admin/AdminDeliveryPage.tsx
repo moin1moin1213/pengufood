@@ -173,7 +173,7 @@ export const AdminDeliveryPage: React.FC = () => {
               : t('admin.delivery')}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Foodpanda / Foodi-র মতো যেকোনো শহর, উপজেলা, এলাকা এবং ডেলিভারি চার্জ পরিচালনা করুন
+            শহর, উপজেলা, এলাকা ও ডেলিভারি চার্জ পরিচালনা করুন
           </p>
         </div>
 
@@ -215,9 +215,6 @@ export const AdminDeliveryPage: React.FC = () => {
               <MapPin className="w-5 h-5 text-[#FF6B1A]" />
               <span>চালুকৃত শহর ও ডেলিভারি লোকেশনসমূহ ({cities.length}টি শহর)</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              কাস্টমাররা অ্যাপের উপরের লোকেশন বাটন থেকে এই শহর এবং এলাকাগুলো সিলেক্ট করতে পারবেন
-            </p>
           </div>
         </div>
 
@@ -387,8 +384,7 @@ export const AdminDeliveryPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-mono">{tier.id}</span>
+            <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-end">
               <button
                 onClick={() => handleOpenEdit(tier)}
                 className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-xs font-semibold text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer"

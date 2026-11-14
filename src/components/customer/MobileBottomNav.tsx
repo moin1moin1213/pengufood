@@ -45,29 +45,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentRoute, 
   ];
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-2px_10px_rgba(0,0,0,0.05)] safe-area-pb">
-      <div className="grid grid-cols-4 h-15 max-w-md mx-auto">
+    <div className="md:hidden fixed bottom-3 left-3.5 right-3.5 z-40 safe-area-pb pointer-events-none">
+      <div className="max-w-md mx-auto pointer-events-auto rounded-full bg-white/95 backdrop-blur-xl shadow-[0_12px_34px_-6px_rgba(15,23,42,0.16)] border border-slate-100/80 px-1.5 py-1.5 grid grid-cols-4 gap-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => navigate(tab.route)}
-              className={`flex flex-col items-center justify-center gap-1 py-1 transition-all ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-full transition-all cursor-pointer active:scale-95 ${
                 tab.isActive
-                  ? 'text-[#FF6B1A] font-semibold'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-[#FFF0E6] text-[#FF6B1A] font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <div className="relative">
-                <Icon className={`w-5 h-5 ${tab.isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
+                <Icon className={`w-4.5 h-4.5 ${tab.isActive ? 'stroke-[2.3]' : 'stroke-[1.9]'}`} />
                 {typeof tab.badge === 'number' && (
-                  <span className="absolute -top-1.5 -right-2 bg-[#FF6B1A] text-white text-[10px] font-bold font-mono px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                  <span className="absolute -top-1.5 -right-2.5 bg-[#FF6B1A] text-white text-[9px] font-bold font-mono px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
                     {tab.badge > 99 ? '99+' : tab.badge}
                   </span>
                 )}
               </div>
-              <span className="text-[11px] leading-none whitespace-nowrap">{tab.label}</span>
+              <span className="text-[10px] leading-none whitespace-nowrap">{tab.label}</span>
             </button>
           );
         })}

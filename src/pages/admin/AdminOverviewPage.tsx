@@ -161,11 +161,8 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {lang === 'bn' ? 'পেঙ্গুফুড নিয়ন্ত্রণকেন্দ্র (Admin Dashboard)' : t('admin.overview')}
+            {lang === 'bn' ? 'পেঙ্গুফুড ড্যাশবোর্ড' : t('admin.overview')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            মাল্টি-জোন ফুড ডেলিভারি ম্যানেজমেন্ট সিস্টেম — অর্ডার, কমিশন, রাইডার ও রেস্তোরাঁ নিয়ন্ত্রণ
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -234,9 +231,6 @@ export const AdminOverviewPage: React.FC<AdminOverviewPageProps> = ({ navigate }
             <h2 className="text-base sm:text-lg font-bold text-[#202124]">
               {t('admin.recent_orders')}
             </h2>
-            <p className="text-xs text-slate-500">
-              সরাসরি এখান থেকে অর্ডার যাচাই, রাইডার অ্যাসাইন এবং স্ট্যাটাস পরিবর্তন করুন
-            </p>
           </div>
 
           <button

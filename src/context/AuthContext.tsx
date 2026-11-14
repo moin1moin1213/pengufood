@@ -192,9 +192,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         return {
           success: true,
-          message:
-            data.message ||
-            'অ্যাডমিন পাসওয়ার্ড সার্ভারে এনক্রিপ্টেড (Scrypt Hash) অবস্থায় আপডেট হয়েছে!',
+          message: data.message || 'অ্যাডমিন পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!',
         };
       }
 
@@ -522,7 +520,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return {
       success: true,
-      message: 'পাসওয়ার্ড নিরাপদে (One-Way Encrypted) পরিবর্তন করা হয়েছে!',
+      message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে!',
     };
   };
 

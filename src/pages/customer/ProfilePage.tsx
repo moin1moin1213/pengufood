@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  Bike,
   Camera,
   CheckCircle2,
   ChevronRight,
@@ -25,20 +24,17 @@ import {
   Save,
   ShieldCheck,
   Sparkles,
-  Store as StoreIcon,
   Trash2,
   User,
   UserPlus,
-  UtensilsCrossed,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Logo } from '../../components/common/Logo';
 import { openLiveSupportChat } from '../../components/customer/LiveSupportWidget';
 import { useAuth } from '../../context/AuthContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { MATHBARIA_DELIVERY_AREAS, Store, subscribeToStore } from '../../services/store';
-import { RESTAURANT_SESSION_KEY } from '../restaurant/RestaurantAuthPage';
+import { Store, subscribeToStore } from '../../services/store';
 
 interface ProfilePageProps {
   navigate: (route: string) => void;
@@ -54,6 +50,8 @@ type ProfileSubView =
   | 'terms'
   | 'support';
 
+const MASCOT_AVATAR_URL = '/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png';
+
 export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const { lang, setLang, t } = useLanguage();
   const {
@@ -61,25 +59,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     isLoggedIn,
     loginCustomer,
     registerCustomer,
-    changeCustomerPassword,
     syncResetCustomerPasswordLocal,
     logout,
     updateCurrentUser,
   } = useAuth();
   const { favoriteIds } = useFavorites();
-  const [tick, setTick] = useState(0);
-
-  const loggedInRestaurant = useMemo(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const raw = localStorage.getItem(RESTAURANT_SESSION_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {
-        // ignore
-      }
-    }
-    return null;
-  }, [tick]);
+  const [, setTick] = useState(0);
 
   const [activeView, setActiveView] = useState<ProfileSubView>(() => {
     if (typeof window !== 'undefined') {
@@ -146,19 +131,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   );
   const [editAvatar, setEditAvatar] = useState(currentUser?.avatar_url || '');
   const [savedSuccess, setSavedSuccess] = useState(false);
-
-  // One-way password change panel inside Edit Profile
-  const [showChangePasswordForm, setShowChangePasswordForm] = useState(false);
-  const [curPasswordInput, setCurPasswordInput] = useState('');
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
-  const [showCurPassToggle, setShowCurPassToggle] = useState(false);
-  const [showNewPassToggle, setShowNewPassToggle] = useState(false);
-  const [passwordChangeLoading, setPasswordChangeLoading] = useState(false);
-  const [passwordChangeFeedback, setPasswordChangeFeedback] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
 
   useEffect(() => {
     if (currentUser) {
@@ -402,7 +374,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
       setErrorMsg('');
       setAuthSuccessMsg(
         lang === 'bn'
-          ? 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে (One-Way Encrypted)! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
+          ? 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
           : 'Password reset successful! Please sign in with your new password.'
       );
       setResetStep('phone');
@@ -479,79 +451,25 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     }, 1200);
   };
 
-  const handleChangeCustomerPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordChangeFeedback(null);
-    if (newPasswordInput.trim().length < 4) {
-      setPasswordChangeFeedback({
-        type: 'error',
-        text:
-          lang === 'bn'
-            ? 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।'
-            : 'New password must be at least 4 characters.',
-      });
-      return;
-    }
-    if (newPasswordInput.trim() !== confirmNewPasswordInput.trim()) {
-      setPasswordChangeFeedback({
-        type: 'error',
-        text:
-          lang === 'bn'
-            ? 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।'
-            : 'New password and confirm password do not match.',
-      });
-      return;
-    }
-
-    setPasswordChangeLoading(true);
-    try {
-      const res = await changeCustomerPassword(curPasswordInput, newPasswordInput);
-      if (!res.success) {
-        setPasswordChangeFeedback({
-          type: 'error',
-          text: formatAuthError(
-            res.message,
-            'পাসওয়ার্ড পরিবর্তন করা যায়নি।',
-            'Failed to change password.'
-          ),
-        });
-        return;
-      }
-
-      setCurPasswordInput('');
-      setNewPasswordInput('');
-      setConfirmNewPasswordInput('');
-      setPasswordChangeFeedback({
-        type: 'success',
-        text:
-          lang === 'bn'
-            ? 'পাসওয়ার্ড নিরাপদে (One-Way Encrypted) আপডেট হয়েছে! এই পাসওয়ার্ড আর কেউ দেখতে পারবে না।'
-            : 'Password updated securely (One-Way Encrypted).',
-      });
-    } finally {
-      setPasswordChangeLoading(false);
-    }
-  };
-
   // ============================================================================
   // SUB-VIEW 1: EDIT PROFILE SCREEN
   // ============================================================================
   if (activeView === 'edit_profile' && isLoggedIn && currentUser) {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
           {/* Top Navigation Bar */}
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveView('main')}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] hover:border-[#FF6B1A] shadow-2xs transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
               aria-label="Back to Profile"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
               </h1>
               <p className="text-xs text-slate-500">
@@ -563,7 +481,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           </div>
 
           {/* Edit Form Card */}
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-6">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-6">
             {/* Avatar Photo Editor */}
             <div className="flex flex-col items-center justify-center pt-1 pb-2 border-b border-slate-100">
               <div className="relative group">
@@ -714,171 +632,19 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 <button
                   type="button"
                   onClick={() => setActiveView('main')}
-                  className="flex-1 py-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                  className="flex-1 py-3 rounded-full bg-[#FAFAFC] hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
                 >
                   {lang === 'bn' ? 'বাতিল করুন' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
-                  className="flex-2 py-3 px-6 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-2 py-3 px-6 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{lang === 'bn' ? 'পরিবর্তন সেভ করুন' : 'Save Changes'}</span>
                 </button>
               </div>
             </form>
-          </div>
-
-          {/* One-Way Password Security Card (Never reveals stored password) */}
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    {lang === 'bn' ? 'পাসওয়ার্ড নিরাপত্তা (One-Way)' : 'Password Security (One-Way)'}
-                  </h2>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {lang === 'bn'
-                      ? 'ডাটাবেজে সেভ হওয়ার পর পাসওয়ার্ড একমুখী (One-Way) এনক্রিপ্টেড থাকে — কেউ দেখতে পারবে না।'
-                      : 'Stored as a one-way cryptographic hash. Nobody can view your password.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div>
-                <span className="block text-[10px] font-semibold text-slate-500">
-                  {lang === 'bn' ? 'সংরক্ষিত পাসওয়ার্ড' : 'Stored Password'}
-                </span>
-                <span className="font-mono text-sm tracking-widest font-bold text-slate-700 select-none">
-                  ••••••••••••
-                </span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasswordChangeFeedback(null);
-                    setShowChangePasswordForm((v) => !v);
-                  }}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {showChangePasswordForm
-                    ? lang === 'bn'
-                      ? 'বন্ধ করুন'
-                      : 'Close'
-                    : lang === 'bn'
-                    ? 'পাসওয়ার্ড পরিবর্তন'
-                    : 'Change Password'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openForgotPasswordFlow(currentUser.phone)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#FF6B1A] text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {lang === 'bn' ? 'OTP দিয়ে রিসেট' : 'Reset via OTP'}
-                </button>
-              </div>
-            </div>
-
-            {showChangePasswordForm && (
-              <form onSubmit={handleChangeCustomerPasswordSubmit} className="space-y-3 pt-1">
-                {passwordChangeFeedback && (
-                  <div
-                    className={`p-3 rounded-xl text-xs font-bold ${
-                      passwordChangeFeedback.type === 'success'
-                        ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
-                        : 'bg-rose-50 border border-rose-200 text-rose-700'
-                    }`}
-                  >
-                    {passwordChangeFeedback.text}
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {lang === 'bn' ? 'বর্তমান পাসওয়ার্ড *' : 'Current Password *'}
-                  </label>
-                  <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type={showCurPassToggle ? 'text' : 'password'}
-                      required
-                      value={curPasswordInput}
-                      onChange={(e) => setCurPasswordInput(e.target.value)}
-                      placeholder={lang === 'bn' ? 'আপনার বর্তমান পাসওয়ার্ড' : 'Current password'}
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCurPassToggle((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showCurPassToggle ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {lang === 'bn' ? 'নতুন পাসওয়ার্ড *' : 'New Password *'}
-                    </label>
-                    <div className="relative">
-                      <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                      <input
-                        type={showNewPassToggle ? 'text' : 'password'}
-                        required
-                        minLength={4}
-                        value={newPasswordInput}
-                        onChange={(e) => setNewPasswordInput(e.target.value)}
-                        placeholder={lang === 'bn' ? 'কমপক্ষে ৪ অক্ষর' : 'Min 4 characters'}
-                        className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPassToggle((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {showNewPassToggle ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {lang === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত *' : 'Confirm Password *'}
-                    </label>
-                    <input
-                      type={showNewPassToggle ? 'text' : 'password'}
-                      required
-                      minLength={4}
-                      value={confirmNewPasswordInput}
-                      onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
-                      placeholder={lang === 'bn' ? 'পুনরায় লিখুন' : 'Repeat password'}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={passwordChangeLoading}
-                  className="w-full min-h-[44px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-extrabold transition-colors cursor-pointer"
-                >
-                  {passwordChangeLoading
-                    ? lang === 'bn'
-                      ? 'আপডেট হচ্ছে...'
-                      : 'Updating...'
-                    : lang === 'bn'
-                    ? 'নতুন পাসওয়ার্ড সেভ করুন'
-                    : 'Update Password'}
-                </button>
-              </form>
-            )}
           </div>
         </div>
       </div>
@@ -890,19 +656,19 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'forgot_password') {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-md mx-auto px-4 sm:px-6 space-y-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveView(isLoggedIn ? 'edit_profile' : 'auth')}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] hover:border-[#FF6B1A] shadow-2xs transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
               aria-label="Back"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'পাসওয়ার্ড রিসেট (SMS OTP)' : 'Reset Password (SMS OTP)'}
               </h1>
               <p className="text-xs text-slate-500">
@@ -913,9 +679,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-              <div className="w-11 h-11 rounded-2xl bg-orange-100/80 text-[#FF6B1A] flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
@@ -1123,18 +889,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'privacy_policy') {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveView('main')}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
               </h1>
               <p className="text-xs text-slate-500">
@@ -1145,8 +911,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            <div className="flex items-center gap-3 p-3.5 rounded-xl bg-orange-50/80 border border-orange-200/80 text-slate-800">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <div className="flex items-center gap-3 p-4 rounded-2xl bg-[#FFF0E6] text-slate-800">
               <ShieldCheck className="w-6 h-6 text-[#FF6B1A] shrink-0" />
               <p className="text-xs font-semibold">
                 {lang === 'bn'
@@ -1238,18 +1004,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'about_us') {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveView('main')}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
               </h1>
               <p className="text-xs text-slate-500">
@@ -1260,8 +1026,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            <div className="flex flex-col items-center text-center p-4 rounded-2xl bg-gradient-to-br from-orange-50 to-amber-50/60 border border-orange-100">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <div className="flex flex-col items-center text-center p-5 rounded-3xl bg-[#FFF0E6]/70">
               <Logo size="md" showTagline />
               <p className="mt-3 text-xs sm:text-sm font-bold text-slate-800 max-w-md">
                 {lang === 'bn'
@@ -1343,18 +1109,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'terms') {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveView('main')}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'শর্তাবলী ও রিফান্ড নীতিমালা' : 'Terms & Refund Policy'}
               </h1>
               <p className="text-xs text-slate-500">
@@ -1365,14 +1131,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
             <div className="space-y-1.5">
               <h3 className="text-sm font-extrabold text-slate-900">
                 {lang === 'bn' ? '১. অর্ডার কনফার্মেশন' : '1. Order Confirmation'}
               </h3>
               <p>
                 {lang === 'bn'
-                  ? 'অর্ডার প্লেস করার পর আমাদের টিম বা স্বয়ংক্রিয় সিস্টেমের মাধ্যমে অর্ডারটি যাচাই করা হয়। রেস্তোরাঁয় খাবার প্রস্তুত শুরু হয়ে গেলে অর্ডার বাতিল করা সম্ভব নয়।'
+                  ? 'রেস্তোরাঁয় খাবার প্রস্তুত শুরু হয়ে গেলে অর্ডার বাতিল করা সম্ভব নয়।'
                   : 'Once an order is placed and preparation begins at the restaurant, it cannot be cancelled.'}
               </p>
             </div>
@@ -1409,18 +1175,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'support') {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setActiveView('main')}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] shadow-2xs cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'হেল্প ও কাস্টমার সাপোর্ট' : 'Help & Customer Support'}
               </h1>
               <p className="text-xs text-slate-500">
@@ -1431,7 +1197,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
             <p className="text-xs sm:text-sm text-slate-600">
               {lang === 'bn'
                 ? 'অর্ডার ট্র্যাকিং, রেস্তোরাঁ পার্টনারশিপ বা যেকোনো জিজ্ঞাসায় সকাল ৯টা থেকে রাত ১০টা পর্যন্ত আমাদের কাস্টমার কেয়ারে যোগাযোগ করুন:'
@@ -1441,10 +1207,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             <button
               type="button"
               onClick={() => openLiveSupportChat()}
-              className="w-full p-4 rounded-xl bg-gradient-to-r from-[#FF6B1A] to-orange-500 hover:from-[#e55a0d] hover:to-orange-600 text-white flex items-center justify-between gap-3.5 transition-all shadow-sm cursor-pointer"
+              className="w-full p-4 rounded-2xl bg-gradient-to-r from-[#FF6B1A] to-orange-500 hover:from-[#e55a0d] hover:to-orange-600 text-white flex items-center justify-between gap-3.5 transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] cursor-pointer"
             >
               <div className="flex items-center gap-3.5 text-left">
-                <div className="w-11 h-11 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-full bg-white/20 text-white flex items-center justify-center shrink-0">
                   <Headphones className="w-5 h-5" />
                 </div>
                 <div>
@@ -1464,9 +1230,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <a
                 href={`tel:${hotlineNumber}`}
-                className="p-4 rounded-xl bg-orange-50 hover:bg-orange-100/80 border border-orange-200 flex items-center gap-3.5 transition-colors"
+                className="p-4 rounded-2xl bg-[#FFF0E6] hover:bg-orange-100/80 flex items-center gap-3.5 transition-colors"
               >
-                <div className="w-11 h-11 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
                   <Phone className="w-5 h-5" />
                 </div>
                 <div>
@@ -1483,9 +1249,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 href={`https://wa.me/88${whatsappNumber.replace(/\D/g, '')}`}
                 target="_blank"
                 rel="noreferrer"
-                className="p-4 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 flex items-center gap-3.5 transition-colors"
+                className="p-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 flex items-center gap-3.5 transition-colors"
               >
-                <div className="w-11 h-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
                   <MessageCircle className="w-5 h-5" />
                 </div>
                 <div>
@@ -1509,7 +1275,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'auth' && !isLoggedIn) {
     return (
-      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-md mx-auto px-4 sm:px-6 space-y-4">
           {/* Top Navigation Bar */}
           <div className="flex items-center gap-3">
@@ -1522,13 +1288,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                   navigate('/profile');
                 }
               }}
-              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] hover:border-[#FF6B1A] shadow-2xs transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
               aria-label="Back to Profile"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {authMode === 'login'
                   ? lang === 'bn'
                     ? 'লগইন করুন'
@@ -1546,9 +1312,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           </div>
 
           {/* Dedicated Login & Sign-Up Form Card */}
-          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-orange-100/80 text-[#FF6B1A] flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
                 {authMode === 'login' ? (
                   <LogIn className="w-5 h-5" />
                 ) : (
@@ -1734,7 +1500,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               <button
                 type="submit"
                 disabled={isAuthSubmitting}
-                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs font-extrabold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 cursor-pointer"
               >
                 {authMode === 'login' ? (
                   <>
@@ -1772,20 +1538,35 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   }
 
   // ============================================================================
-  // MAIN PROFILE VIEW (APP-STYLE PROFILE HUB)
+  // MAIN PROFILE VIEW matching Screen #13 (Mascot Avatar + Vertical Grouped List)
   // ============================================================================
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-16 pt-4 sm:pt-6">
-      <div className="max-w-xl mx-auto px-3.5 sm:px-6 space-y-4">
+    <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
+        {/* Top Header matching Screen #13 */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
+            aria-label={lang === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+            {lang === 'bn' ? 'আমার প্রোফাইল' : 'My Profile'}
+          </h1>
+        </div>
+
         {/* 1. Logged-In User Profile Card OR Clean Guest CTA Card */}
         {isLoggedIn && currentUser ? (
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs relative overflow-hidden">
-            <div className="flex items-center gap-3.5 sm:gap-4">
-              {/* Profile Image / Avatar with Clickable Pencil Icon Badge */}
+          <div className="bg-white p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] relative overflow-hidden">
+            <div className="flex items-center gap-4">
+              {/* Profile Image / Mascot Avatar with Pencil Edit Badge */}
               <div className="relative shrink-0">
                 <div
                   onClick={() => setActiveView('edit_profile')}
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-orange-100 to-amber-100 text-[#FF6B1A] border-2 border-orange-200/90 flex items-center justify-center text-2xl sm:text-3xl font-extrabold font-mono overflow-hidden cursor-pointer shadow-xs"
+                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-[#FFF0E6] text-[#FF6B1A] border-2 border-[#FF6B1A]/20 flex items-center justify-center overflow-hidden cursor-pointer shadow-xs"
                   title={lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
                 >
                   {currentUser.avatar_url ? (
@@ -1795,11 +1576,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span>{(currentUser.full_name || 'U').charAt(0).toUpperCase()}</span>
+                    <img
+                      src={MASCOT_AVATAR_URL}
+                      alt={currentUser.full_name}
+                      className="w-full h-full object-contain p-1"
+                    />
                   )}
                 </div>
 
-                {/* Single Pencil Icon on Profile Image */}
                 <button
                   type="button"
                   onClick={() => setActiveView('edit_profile')}
@@ -1813,10 +1597,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
               {/* User Info */}
               <div className="min-w-0 flex-1">
-                <h1 className="text-base sm:text-xl font-extrabold text-slate-900 truncate">
+                <h2 className="text-base sm:text-xl font-extrabold text-slate-900 truncate">
                   {currentUser.full_name}
-                </h1>
-                <p className="text-xs text-slate-600 font-mono font-semibold flex items-center gap-1.5 mt-0.5">
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 font-mono font-semibold flex items-center gap-1.5 mt-0.5">
                   <Phone className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
                   <span>{currentUser.phone}</span>
                 </p>
@@ -1834,141 +1618,179 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
         ) : (
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="bg-white p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-14 h-14 rounded-full bg-gradient-to-br from-orange-100 to-amber-100 text-[#FF6B1A] border border-orange-200/80 flex items-center justify-center shrink-0">
-                <User className="w-6 h-6" />
+              <div className="w-16 h-16 rounded-full bg-[#FFF0E6] border-2 border-[#FF6B1A]/15 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                <img
+                  src={MASCOT_AVATAR_URL}
+                  alt="PenguFood"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div>
-                <h1 className="text-base sm:text-lg font-extrabold text-slate-900">
+                <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
                   {lang === 'bn' ? 'স্বাগতম পেঙ্গুফুডে!' : 'Welcome to PenguFood!'}
-                </h1>
+                </h2>
                 <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed mt-0.5">
                   {lang === 'bn'
-                    ? 'অর্ডার হিস্ট্রি ও পছন্দের খাবার স্থায়ীভাবে সেভ রাখতে একাউন্টে প্রবেশ করুন'
-                    : 'Log in or create an account to save your order history & favorites'}
+                    ? 'অর্ডার হিস্ট্রি ও পছন্দের খাবার সেভ রাখতে একাউন্টে প্রবেশ করুন'
+                    : 'Sign in to save your order history & favorite meals'}
                 </p>
               </div>
             </div>
 
-            {/* Single Clean Button to Open Dedicated Login & Sign-Up Page */}
             <button
               type="button"
               onClick={() => {
                 setErrorMsg('');
                 setActiveView('auth');
               }}
-              className="w-full sm:w-auto px-5 py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs sm:text-sm font-extrabold shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
+              className="w-full sm:w-auto px-6 py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs sm:text-sm font-extrabold shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
             >
               <LogIn className="w-4 h-4" />
-              <span>{lang === 'bn' ? 'লগইন / একাউন্ট খুলুন' : 'Login or Create Account'}</span>
+              <span>{lang === 'bn' ? 'লগইন / একাউন্ট খুলুন' : 'Login / Sign Up'}</span>
             </button>
           </div>
         )}
 
-        {/* 2. 4 Small Square Cards in 1 Row (Orders, Favorites, Language, Support) */}
-        <div className="grid grid-cols-4 gap-2 sm:gap-3">
-          {/* Square Card 1: My Orders */}
+        {/* 2. Clean Grouped Vertical List Card matching Screen #13 */}
+        <div className="bg-white rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] overflow-hidden divide-y divide-slate-100">
+          {/* My Orders */}
           <button
             type="button"
             onClick={() => navigate('/orders')}
-            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-[#FF6B1A]/60 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
           >
-            {myOrdersCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF6B1A] text-white text-[9px] font-mono font-extrabold flex items-center justify-center shadow-2xs">
-                {myOrdersCount}
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                <Package className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Orders'}
               </span>
-            )}
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-blue-50 text-blue-600 group-hover:bg-blue-100 flex items-center justify-center mb-1.5 transition-colors">
-              <Package className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
-              {lang === 'bn' ? 'অর্ডারসমূহ' : 'Orders'}
-            </span>
-            <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium leading-tight mt-0.5 line-clamp-1">
-              {lang === 'bn' ? 'ট্র্যাকিং' : 'Track'}
-            </span>
+            <div className="flex items-center gap-2">
+              {myOrdersCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[#FF6B1A] text-white text-[11px] font-mono font-extrabold">
+                  {myOrdersCount}
+                </span>
+              )}
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </div>
           </button>
 
-          {/* Square Card 2: Saved Favorites */}
+          {/* Favorites */}
           <button
             type="button"
             onClick={() => navigate('/menu?favorites=true')}
-            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-rose-300 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
           >
-            {favoriteIds.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-mono font-extrabold flex items-center justify-center shadow-2xs">
-                {favoriteIds.length}
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
+                <Heart className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'পছন্দের খাবার (Favorites)' : 'Favorites'}
               </span>
-            )}
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-rose-50 text-rose-500 group-hover:bg-rose-100 flex items-center justify-center mb-1.5 transition-colors">
-              <Heart className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
-              {lang === 'bn' ? 'ফেভারিট' : 'Favorites'}
-            </span>
-            <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium leading-tight mt-0.5 line-clamp-1">
-              {lang === 'bn' ? 'পছন্দের' : 'Saved'}
-            </span>
+            <div className="flex items-center gap-2">
+              {favoriteIds.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-mono font-extrabold">
+                  {favoriteIds.length}
+                </span>
+              )}
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </div>
           </button>
 
-          {/* Square Card 3: App Language Toggle */}
+          {/* Language Toggle Row */}
           <button
             type="button"
             onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-violet-300 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
           >
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-violet-50 text-violet-600 group-hover:bg-violet-100 flex items-center justify-center mb-1.5 transition-colors">
-              <Globe className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                <Globe className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'অ্যাপের ভাষা (Language)' : 'Language'}
+              </span>
             </div>
-            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
-              {lang === 'bn' ? 'ভাষা' : 'Language'}
-            </span>
-            <span className="text-[9px] sm:text-[10px] text-[#FF6B1A] font-bold leading-tight mt-0.5 line-clamp-1">
-              {lang === 'bn' ? 'বাংলা' : 'English'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1 rounded-full bg-[#FFF0E6] text-[#FF6B1A] text-xs font-extrabold">
+                {lang === 'bn' ? 'বাংলা' : 'English'}
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </div>
           </button>
 
-          {/* Square Card 4: Help & Support */}
+          {/* Edit Profile (When Logged In) */}
+          {isLoggedIn && (
+            <button
+              type="button"
+              onClick={() => setActiveView('edit_profile')}
+              className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <Pencil className="w-4 h-4" />
+                </div>
+                <span className="text-sm font-bold text-slate-900">
+                  {lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+          )}
+
+          {/* Support */}
           <button
             type="button"
             onClick={() => setActiveView('support')}
-            className="aspect-square rounded-2xl bg-white border border-slate-200/90 shadow-2xs hover:border-cyan-300 hover:shadow-sm active:scale-95 transition-all p-2 flex flex-col items-center justify-center text-center relative cursor-pointer group"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
           >
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100 flex items-center justify-center mb-1.5 transition-colors">
-              <Headphones className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
+                <Headphones className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'সাপোর্ট ও হেল্পলাইন' : 'Support'}
+              </span>
             </div>
-            <span className="text-[11px] sm:text-xs font-extrabold text-slate-800 leading-tight line-clamp-1">
-              {lang === 'bn' ? 'সাপোর্ট' : 'Support'}
-            </span>
-            <span className="text-[9px] sm:text-[10px] text-slate-400 font-medium leading-tight mt-0.5 line-clamp-1">
-              {lang === 'bn' ? 'হেল্পলাইন' : 'Help'}
-            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           </button>
-        </div>
 
-        {/* 3. Privacy Policy & About Section */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden divide-y divide-slate-100">
           {/* Privacy Policy */}
           <button
             type="button"
             onClick={() => setActiveView('privacy_policy')}
-            className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer text-left"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4" />
               </div>
-              <div>
-                <span className="block text-xs sm:text-sm font-bold text-slate-800">
-                  {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
-                </span>
-                <span className="block text-[11px] text-slate-500">
-                  {lang === 'bn'
-                    ? 'ব্যক্তিগত তথ্যের সুরক্ষা, গোপনীয়তা ও শর্তাবলী'
-                    : 'Data security, customer privacy & order policy'}
-                </span>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
+              </span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+
+          {/* Terms & Refund */}
+          <button
+            type="button"
+            onClick={() => setActiveView('terms')}
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" />
               </div>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'শর্তাবলী ও রিফান্ড' : 'Terms & Refund'}
+              </span>
             </div>
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           </button>
@@ -1977,33 +1799,26 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           <button
             type="button"
             onClick={() => setActiveView('about_us')}
-            className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer text-left"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                 <Info className="w-4 h-4" />
               </div>
-              <div>
-                <span className="block text-xs sm:text-sm font-bold text-slate-800">
-                  {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
-                </span>
-                <span className="block text-[11px] text-slate-500">
-                  {lang === 'bn'
-                    ? 'আমাদের সার্ভিস, লক্ষ্য ও বিস্তারিত পরিচিতি'
-                    : 'Learn more about our mission and service'}
-                </span>
-              </div>
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
+              </span>
             </div>
             <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           </button>
         </div>
 
-        {/* 4. Logout Button (When Logged In) */}
+        {/* 3. Standalone Log Out Button matching Screen #13 (When Logged In) */}
         {isLoggedIn && (
           <button
             type="button"
             onClick={logout}
-            className="w-full py-3.5 px-4 rounded-2xl border border-red-200 bg-white hover:bg-red-50 text-red-600 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs"
+            className="w-full py-3.5 px-5 rounded-full bg-white hover:bg-red-50 text-red-600 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)]"
           >
             <LogOut className="w-4 h-4" />
             <span>{lang === 'bn' ? 'লগআউট করুন' : 'Log Out'}</span>

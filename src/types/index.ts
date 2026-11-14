@@ -122,6 +122,18 @@ export interface Restaurant {
   updated_at?: string;
 }
 
+export interface RestaurantReview {
+  id: string;
+  restaurant_id: string;
+  order_id?: string;
+  customer_id?: string;
+  customer_name: string;
+  customer_phone?: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
 export interface Category {
   id: string;
   name: string;

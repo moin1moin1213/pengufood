@@ -328,6 +328,11 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
       incomingState.custom_notifications,
       isDestructiveEvent
     ),
+    restaurant_reviews: mergeEntityArrays(
+      current.restaurant_reviews,
+      incomingState.restaurant_reviews,
+      isDestructiveEvent
+    ),
     site_settings: incomingState.site_settings
       ? { ...(current.site_settings || {}), ...incomingState.site_settings }
       : current.site_settings,

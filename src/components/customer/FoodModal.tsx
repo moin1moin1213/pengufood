@@ -13,7 +13,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useCart } from '../../context/CartContext';
 import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -37,6 +37,14 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedIndices, setFailedIndices] = useState<Record<number, boolean>>({});
   const [copiedShare, setCopiedShare] = useState(false);
+  const [isDescExpanded, setIsDescExpanded] = useState(false);
+
+  useEffect(() => {
+    setIsDescExpanded(false);
+    setQuantity(1);
+    setActiveImageIndex(0);
+    setFailedIndices({});
+  }, [food?.id]);
 
   if (!food) return null;
 
@@ -81,65 +89,71 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
+    >
       <div
-        className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]"
+        className="relative w-full sm:max-w-lg bg-white rounded-t-[28px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Header Buttons: Share, Favorite & Close */}
-        <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleShare}
-            className={`h-9 px-3 rounded-full flex items-center gap-1.5 shadow-md transition-all cursor-pointer text-xs font-bold ${
-              copiedShare
-                ? 'bg-emerald-600 text-white'
-                : 'bg-white/95 hover:bg-white text-slate-700 hover:text-[#FF6B1A]'
-            }`}
-            title={lang === 'bn' ? 'খাবারটি শেয়ার করুন' : 'Share this food'}
-            aria-label="Share food"
-          >
-            {copiedShare ? (
-              <>
-                <Check className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'লিংক কপি হয়েছে' : 'Copied'}</span>
-              </>
-            ) : (
-              <>
-                <Share2 className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                <span>{lang === 'bn' ? 'শেয়ার' : 'Share'}</span>
-              </>
-            )}
-          </button>
+        {/* Food Image Gallery Hero (Screen #8) */}
+        <div className="relative h-64 sm:h-72 w-full bg-slate-100 shrink-0 select-none">
+          {/* Top Floating Circular Controls */}
+          <div className="absolute top-3.5 left-3.5 right-3.5 z-10 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Back"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => toggleFavorite(food.id)}
-            className={`w-9 h-9 rounded-full flex items-center justify-center shadow-md transition-all cursor-pointer ${
-              isFav
-                ? 'bg-white text-rose-500 scale-105'
-                : 'bg-white/90 hover:bg-white text-slate-700 hover:text-rose-500'
-            }`}
-            title={isFav ? 'পছন্দের তালিকা থেকে সরান' : 'পছন্দের তালিকায় রাখুন'}
-            aria-label="Toggle favorite"
-          >
-            <Heart
-              className={`w-4 h-4 transition-transform ${
-                isFav ? 'fill-rose-500 text-rose-500 scale-110' : ''
-              }`}
-            />
-          </button>
-          <button
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-700 shadow-md flex items-center justify-center transition-colors cursor-pointer"
-            aria-label="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleShare}
+                className={`w-9 h-9 rounded-full flex items-center justify-center shadow-md transition-all cursor-pointer ${
+                  copiedShare
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white/90 hover:bg-white text-slate-700 hover:text-[#FF6B1A]'
+                }`}
+                title={lang === 'bn' ? 'খাবারটি শেয়ার করুন' : 'Share this food'}
+                aria-label="Share food"
+              >
+                {copiedShare ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+              </button>
 
-        {/* Food Image Gallery (Up to 4 Images) */}
-        <div className="relative h-60 sm:h-68 w-full bg-slate-100 shrink-0 select-none">
+              <button
+                type="button"
+                onClick={() => toggleFavorite(food.id)}
+                className={`w-9 h-9 rounded-full flex items-center justify-center shadow-md transition-all cursor-pointer ${
+                  isFav
+                    ? 'bg-white text-rose-500 scale-105'
+                    : 'bg-white/90 hover:bg-white text-slate-700 hover:text-rose-500'
+                }`}
+                title={isFav ? 'পছন্দের তালিকা থেকে সরান' : 'পছন্দের তালিকায় রাখুন'}
+                aria-label="Toggle favorite"
+              >
+                <Heart
+                  className={`w-4 h-4 transition-transform ${
+                    isFav ? 'fill-rose-500 text-rose-500 scale-110' : ''
+                  }`}
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-9 h-9 rounded-full bg-[#FF6B1A] hover:bg-[#e55a0d] text-white shadow-md flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+          </div>
+
           {!failedIndices[safeIndex] && activeImageUrl ? (
             <img
               src={activeImageUrl}
@@ -156,12 +170,11 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
           )}
 
           {food.is_popular && (
-            <span className="absolute top-4 left-4 text-xs font-semibold text-white bg-[#FF6B1A] px-2.5 py-1 rounded shadow-sm">
+            <span className="absolute bottom-8 left-4 text-[11px] font-bold text-white bg-[#FF6B1A] px-3 py-1 rounded-full shadow-sm">
               {t('food.popular')}
             </span>
           )}
 
-          {/* Prev/Next Navigation & Thumbnails when multiple images exist */}
           {galleryImages.length > 1 && (
             <>
               <button
@@ -185,16 +198,15 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
                 <ChevronRight className="w-4 h-4" />
               </button>
 
-              {/* Thumbnail strip at bottom of image */}
-              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/55 backdrop-blur-xs">
+              <div className="absolute bottom-8 right-3 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/50 backdrop-blur-xs">
                 {galleryImages.map((imgUrl, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => setActiveImageIndex(idx)}
-                    className={`relative w-10 h-10 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                    className={`relative w-7 h-7 rounded-full overflow-hidden border-2 transition-all cursor-pointer ${
                       idx === safeIndex
-                        ? 'border-[#FF6B1A] scale-105 shadow-sm'
+                        ? 'border-[#FF6B1A] scale-110'
                         : 'border-white/50 opacity-75 hover:opacity-100'
                     }`}
                   >
@@ -211,58 +223,97 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
           )}
         </div>
 
-        {/* Content */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+        {/* Overlapping Rounded-Top Content Sheet (Screen #8) */}
+        <div className="relative z-10 -mt-5 bg-white rounded-t-[28px] p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
           <div>
-            {restaurant && (
-              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between gap-3 mb-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-orange-100/80 text-[#FF6B1A] flex items-center justify-center shrink-0">
-                    <StoreIcon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-slate-900 leading-tight truncate">
-                      {lang === 'bn' ? restaurant.name_bn : restaurant.name}
-                    </h4>
-                    <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
-                      <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span className="truncate">
-                        {lang === 'bn' ? restaurant.address_bn : restaurant.address}
-                      </span>
-                    </p>
-                  </div>
-                </div>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-[#202124] leading-snug">
+              {displayName}
+            </h2>
 
-                {food.preparation_time && (
-                  <span className="text-[11px] font-medium text-slate-500 flex items-center gap-1 shrink-0 font-mono">
-                    <Clock className="w-3 h-3 text-slate-400" />
-                    {food.preparation_time}
-                  </span>
-                )}
-              </div>
-            )}
-
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-xl sm:text-2xl font-extrabold text-[#202124]">{displayName}</h2>
-              <span className="flex items-center gap-1 text-xs font-bold text-slate-700 bg-amber-50 px-2 py-0.5 rounded shrink-0">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                <span>{restaurant?.rating || 4.8}</span>
+            <div className="mt-1 flex items-center gap-3 text-xs font-bold text-slate-600">
+              <span className="inline-flex items-center gap-1">
+                <Star className="w-3.5 h-3.5 fill-[#FF6B1A] text-[#FF6B1A]" />
+                <span className="text-slate-800">{restaurant?.rating || 4.7}</span>
+                <span className="text-slate-400 font-medium">
+                  ({restaurant?.review_count || '1.2k+'})
+                </span>
               </span>
+              {food.preparation_time && (
+                <span className="inline-flex items-center gap-1 text-slate-500">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <span>{food.preparation_time}</span>
+                </span>
+              )}
             </div>
 
-            <div className="mt-1 text-xl font-extrabold text-[#FF6B1A] font-mono tabular-nums">
-              {formatPrice(food.price)}
+            <div className="mt-2.5 flex items-baseline gap-2.5">
+              <span className="text-2xl font-black text-[#FF6B1A] font-mono tabular-nums">
+                {formatPrice(food.price)}
+              </span>
+              {Boolean(food.original_price && food.original_price > food.price) && (
+                <span className="text-sm font-bold text-slate-400 line-through font-mono tabular-nums">
+                  {formatPrice(food.original_price!)}
+                </span>
+              )}
             </div>
           </div>
 
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{displayDesc}</p>
+          <div className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+            {displayDesc && displayDesc.length > 85 && !isDescExpanded ? (
+              <p>
+                {displayDesc.slice(0, 85).trimEnd()}...{' '}
+                <button
+                  type="button"
+                  onClick={() => setIsDescExpanded(true)}
+                  className="font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                >
+                  {lang === 'bn' ? 'আরও দেখুন' : 'more'}
+                </button>
+              </p>
+            ) : (
+              <p>
+                {displayDesc}
+                {displayDesc && displayDesc.length > 85 && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      onClick={() => setIsDescExpanded(false)}
+                      className="font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'সংক্ষেপে' : 'less'}
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
 
-          {/* Portion / Quantity Selection (১ জন / ২ জন / ৪ জন) */}
+          {restaurant && (
+            <div className="p-3 bg-[#FAFAFC] rounded-2xl flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                <StoreIcon className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                  {lang === 'bn' ? restaurant.name_bn : restaurant.name}
+                </h4>
+                <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
+                  <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span className="truncate">
+                    {lang === 'bn' ? restaurant.address_bn : restaurant.address}
+                  </span>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Portion / Quantity Selection */}
           <div className="space-y-2 pt-1">
-            <label className="block text-xs font-bold text-slate-800">
-              {lang === 'bn' ? 'পরিমাণ নির্বাচন করুন:' : 'Select Portion / Quantity:'}
+            <label className="block text-xs font-extrabold text-slate-800">
+              {lang === 'bn' ? 'পরিমাণ নির্বাচন করুন' : 'Select Portion'}
             </label>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               {[
                 { qty: 1, labelBn: '১ জন', labelEn: '1 Person' },
                 { qty: 2, labelBn: '২ জন', labelEn: '2 Persons' },
@@ -276,10 +327,10 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
                     onClick={() =>
                       handleSelectPortion(opt.qty, lang === 'bn' ? opt.labelBn : opt.labelEn)
                     }
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                    className={`py-2 px-3 rounded-full text-xs font-bold transition-all cursor-pointer ${
                       isSelected
-                        ? 'border-[#FF6B1A] bg-orange-50/80 text-[#FF6B1A] shadow-2xs'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                        ? 'bg-[#FFF0E6] text-[#FF6B1A] ring-1.5 ring-[#FF6B1A]'
+                        : 'bg-[#FAFAFC] text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {lang === 'bn' ? opt.labelBn : opt.labelEn}
@@ -289,12 +340,12 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
             </div>
           </div>
 
-          {/* Special Instructions Input (বিশেষ নির্দেশনা) */}
+          {/* Special Instructions Input */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-800">
+            <label className="block text-xs font-extrabold text-slate-800">
               {lang === 'bn'
-                ? 'বিশেষ নির্দেশনা (ঐচ্ছিক):'
-                : 'Special Instructions (Optional):'}
+                ? 'বিশেষ নির্দেশনা (ঐচ্ছিক)'
+                : 'Special Instructions (Optional)'}
             </label>
             <input
               type="text"
@@ -305,12 +356,12 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
                   ? 'যেমন: কম ঝাল, বেশি আলু, গরম পরিবেশন...'
                   : 'e.g. Less spicy, extra sauce...'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+              className="w-full px-4 py-2.5 rounded-2xl bg-[#FAFAFC] text-xs text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30"
             />
           </div>
 
           {currentCartQty > 0 && (
-            <div className="p-2.5 rounded-lg bg-orange-50 border border-orange-100 text-xs text-orange-800">
+            <div className="px-3.5 py-2 rounded-2xl bg-[#FFF0E6] text-xs font-bold text-[#FF6B1A]">
               {lang === 'bn'
                 ? `ইতিমধ্যে কার্টে ${currentCartQty} টি যোগ করা হয়েছে`
                 : `Currently ${currentCartQty} in your cart`}
@@ -318,36 +369,39 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
           )}
         </div>
 
-        {/* Footer Actions */}
-        <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-4">
-          {/* Quantity Stepper */}
-          <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-1.5 rounded-xl shadow-xs">
+        {/* Bottom Action Bar (Screen #8) */}
+        <div className="p-4 bg-white border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2 bg-[#FAFAFC] px-2.5 py-1.5 rounded-full">
             <button
+              type="button"
               onClick={() => setQuantity(Math.max(1, quantity - 1))}
-              className="w-7 h-7 rounded text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full bg-white text-slate-700 hover:text-[#FF6B1A] flex items-center justify-center shadow-2xs transition-colors cursor-pointer"
               aria-label="Decrease"
             >
-              <Minus className="w-4 h-4" />
+              <Minus className="w-3.5 h-3.5" />
             </button>
-            <span className="text-base font-bold font-mono min-w-6 text-center">{quantity}</span>
+            <span className="text-sm font-extrabold font-mono min-w-5 text-center text-[#202124]">
+              {quantity}
+            </span>
             <button
+              type="button"
               onClick={() => setQuantity(quantity + 1)}
-              className="w-7 h-7 rounded text-slate-600 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shadow-2xs transition-colors cursor-pointer"
               aria-label="Increase"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          {/* Add to Cart Button */}
           <button
+            type="button"
             onClick={handleAdd}
             disabled={!food.is_available || justAdded}
-            className={`flex-1 py-3 px-4 rounded-xl text-sm font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 py-3.5 px-5 rounded-full text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer ${
               justAdded
                 ? 'bg-emerald-600 text-white'
                 : food.is_available
-                ? 'bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-98 text-white'
+                ? 'bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-98 text-white shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)]'
                 : 'bg-slate-200 text-slate-400 cursor-not-allowed'
             }`}
           >
@@ -358,9 +412,9 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
               </>
             ) : food.is_available ? (
               <>
-                <span>Add to Cart • </span>
-                <span className="font-mono tabular-nums">
-                  {formatPrice(food.price * quantity)}
+                <span>{lang === 'bn' ? 'কার্টে যোগ করুন' : 'Add to Cart'}</span>
+                <span className="font-mono tabular-nums opacity-95">
+                  · {formatPrice(food.price * quantity)}
                 </span>
               </>
             ) : (

@@ -162,10 +162,10 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
 
   const borderClass =
     design.borderStyle === 'glow'
-      ? 'ring-2 ring-[#FF6B1A]/60 shadow-md shadow-orange-500/15'
+      ? 'ring-2 ring-[#FF6B1A]/60 shadow-[0_10px_28px_-8px_rgba(255,107,26,0.28)]'
       : design.borderStyle === 'solid'
-      ? 'border border-slate-200/90 shadow-xs'
-      : 'shadow-xs';
+      ? 'shadow-[0_6px_20px_-6px_rgba(15,23,42,0.14)]'
+      : 'shadow-[0_6px_20px_-6px_rgba(15,23,42,0.12)]';
 
   const gradientBg = `linear-gradient(145deg, ${design.bgColor || '#FF6B1A'}, ${
     design.bgGradientEnd || '#C2410C'
@@ -182,7 +182,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 flex flex-col justify-between ${borderClass} ${className}`}
+        className={`relative rounded-[20px] sm:rounded-3xl overflow-hidden cursor-pointer group select-none transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] h-46 sm:h-52 flex flex-col justify-between ${borderClass} ${className}`}
         style={{ background: gradientBg }}
       >
         <img
@@ -192,11 +192,10 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
 
-        {/* Minimal float action in top corner: only Share and optional tiny offer tag if present, no name on top */}
-        <div className="relative z-10 p-1.5 sm:p-2 flex items-center justify-between w-full pointer-events-none">
+        <div className="relative z-10 p-2.5 flex items-center justify-between w-full pointer-events-none">
           {design.badgeText ? (
             <span
-              className="px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-extrabold text-white truncate max-w-[65%] shadow-md pointer-events-auto"
+              className="px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white truncate max-w-[65%] shadow-md pointer-events-auto"
               style={{ backgroundColor: design.badgeColor || '#FF6B1A' }}
             >
               {design.badgeText}
@@ -204,9 +203,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           ) : (
             <span />
           )}
-          <div className="pointer-events-auto">
-            {shareBtn}
-          </div>
+          <div className="pointer-events-auto">{shareBtn}</div>
         </div>
       </div>
     );
@@ -217,29 +214,28 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 flex flex-col justify-between ${borderClass} ${className}`}
+        className={`relative rounded-[20px] sm:rounded-3xl overflow-hidden cursor-pointer group select-none transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] h-46 sm:h-52 flex flex-col justify-between ${borderClass} ${className}`}
         style={{ background: gradientBg }}
       >
         <img
-          src={restaurant.image_url}
+          src={restaurant.banner_url || restaurant.image_url}
           alt={rName}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
         />
         <div
           className="absolute inset-0"
           style={{
-            background: `linear-gradient(to top, ${design.bgGradientEnd || '#0F172A'}F2 12%, ${
+            background: `linear-gradient(to top, ${design.bgGradientEnd || '#0F172A'}F2 18%, ${
               design.bgColor || '#1E293B'
-            }88 55%, transparent 100%)`,
+            }77 58%, transparent 100%)`,
           }}
         />
 
-        {/* Top Row: Badge, Share & Rating */}
-        <div className="relative z-10 p-2 sm:p-2.5 flex items-center justify-between gap-1">
+        <div className="relative z-10 p-2.5 flex items-center justify-between gap-1">
           {design.badgeText ? (
             <span
-              className="px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-extrabold text-white truncate max-w-[55%] shadow-2xs"
+              className="px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white truncate max-w-[55%] shadow-xs"
               style={{ backgroundColor: design.badgeColor || '#FF6B1A' }}
             >
               {design.badgeText}
@@ -247,24 +243,26 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           ) : (
             <span />
           )}
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {shareBtn}
-            <span className="px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-xs text-white text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-              <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+            <span className="px-2 py-0.5 rounded-full bg-white/90 text-slate-900 text-[10px] font-extrabold flex items-center gap-0.5 shadow-xs">
+              <Star className="w-2.5 h-2.5 fill-[#FF6B1A] text-[#FF6B1A]" />
               {restaurant.rating}
             </span>
           </div>
         </div>
 
-        {/* Bottom Info */}
-        <div className="relative z-10 p-2 sm:p-3" style={{ color: design.textColor || '#FFFFFF' }}>
-          <h3 className="text-[11px] sm:text-sm font-extrabold leading-tight line-clamp-2 drop-shadow-xs">
+        <div className="relative z-10 p-3" style={{ color: design.textColor || '#FFFFFF' }}>
+          <h3 className="text-sm font-extrabold leading-tight line-clamp-1 drop-shadow-xs">
             {rName}
           </h3>
-          <div className="mt-1 flex items-center justify-between text-[9px] sm:text-[11px] opacity-90 font-medium">
-            <span className="truncate flex items-center gap-0.5">
-              <Clock className="w-2.5 h-2.5 shrink-0" />
-              <span className="truncate">{restaurant.delivery_time}</span>
+          {rAddress && (
+            <p className="text-[11px] opacity-85 truncate mt-0.5">{rAddress}</p>
+          )}
+          <div className="mt-1.5 flex items-center gap-2 text-[11px] opacity-90 font-semibold">
+            <span className="inline-flex items-center gap-1">
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>{restaurant.delivery_time}</span>
             </span>
           </div>
         </div>
@@ -277,14 +275,13 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 p-2 sm:p-2.5 flex flex-col items-center justify-between text-center ${borderClass} ${className}`}
+        className={`relative rounded-[20px] sm:rounded-3xl overflow-hidden cursor-pointer group select-none transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] h-46 sm:h-52 p-3 flex flex-col items-center justify-between text-center ${borderClass} ${className}`}
         style={{ background: gradientBg, color: design.textColor || '#FFFFFF' }}
       >
-        {/* Top Badge */}
         <div className="w-full flex items-center justify-between gap-1">
           {design.badgeText ? (
             <span
-              className="px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold text-white truncate max-w-[55%]"
+              className="px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white truncate max-w-[55%]"
               style={{ backgroundColor: design.badgeColor || '#1E293B' }}
             >
               {design.badgeText}
@@ -295,7 +292,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           <div className="flex items-center gap-1">
             {shareBtn}
             <span
-              className={`px-1 py-0.5 rounded text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5 ${
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-0.5 ${
                 isLightBg ? 'bg-slate-100 text-slate-800' : 'bg-black/25 text-white'
               }`}
             >
@@ -305,8 +302,7 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           </div>
         </div>
 
-        {/* Center Circular Photo */}
-        <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full p-0.5 bg-white/90 shadow-md overflow-hidden shrink-0 my-0.5">
+        <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full p-0.5 bg-white/95 shadow-md overflow-hidden shrink-0">
           <img
             src={restaurant.image_url}
             alt={rName}
@@ -315,12 +311,11 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           />
         </div>
 
-        {/* Bottom Title & Delivery */}
         <div className="w-full">
-          <h3 className="text-[11px] sm:text-sm font-extrabold leading-tight line-clamp-1">
+          <h3 className="text-xs sm:text-sm font-extrabold leading-tight line-clamp-1">
             {rName}
           </h3>
-          <p className="text-[9px] sm:text-[10px] opacity-80 truncate mt-0.5">
+          <p className="text-[11px] opacity-85 truncate mt-0.5">
             {restaurant.delivery_time}
           </p>
         </div>
@@ -333,34 +328,34 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     return (
       <div
         onClick={onClick}
-        className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 p-1.5 sm:p-2 flex flex-col justify-between ${borderClass} ${className}`}
+        className={`relative rounded-[20px] sm:rounded-3xl overflow-hidden cursor-pointer group select-none transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] h-46 sm:h-52 p-2.5 flex flex-col justify-between ${borderClass} ${className}`}
         style={{ background: gradientBg, color: design.textColor || '#FFFFFF' }}
       >
-        <div className="relative h-18 sm:h-22 w-full rounded-lg overflow-hidden bg-slate-900/20">
+        <div className="relative h-28 sm:h-31 w-full rounded-2xl overflow-hidden bg-slate-900/20">
           <img
-            src={restaurant.image_url}
+            src={restaurant.banner_url || restaurant.image_url}
             alt={rName}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
           {design.badgeText && (
             <span
-              className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[8px] sm:text-[10px] font-extrabold text-white shadow-2xs truncate max-w-[65%]"
+              className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white shadow-2xs truncate max-w-[65%]"
               style={{ backgroundColor: design.badgeColor || '#FF6B1A' }}
             >
               {design.badgeText}
             </span>
           )}
-          <div className="absolute top-1.5 right-1.5 z-10">{shareBtn}</div>
+          <div className="absolute top-2 right-2 z-10">{shareBtn}</div>
         </div>
 
-        <div className="px-1 pt-1 pb-0.5 flex-1 flex flex-col justify-between">
-          <h3 className="text-[11px] sm:text-sm font-extrabold leading-tight line-clamp-1">
+        <div className="px-1 pt-1.5 pb-0.5 flex-1 flex flex-col justify-between">
+          <h3 className="text-xs sm:text-sm font-extrabold leading-tight line-clamp-1">
             {rName}
           </h3>
-          <div className="flex items-center justify-between text-[9px] sm:text-[10px] opacity-90 font-semibold">
-            <span className="flex items-center gap-0.5">
-              <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+          <div className="flex items-center justify-between text-[11px] opacity-90 font-semibold">
+            <span className="flex items-center gap-1">
+              <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
               {restaurant.rating}
             </span>
             <span className="truncate ml-1">{restaurant.delivery_time}</span>
@@ -370,55 +365,104 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
     );
   }
 
-  // 4. DEFAULT: MODERN SPLIT CARD STYLE ('split')
+  // 4. DEFAULT: MODERN CLEAN WHITE STORE CARD ('split') matching Screen #2 & Clean Editorial UI
+  const useColoredSurface =
+    Boolean(restaurant.card_design) &&
+    design.themePreset !== 'clean_white' &&
+    design.themePreset !== 'orange_sunset';
+
   return (
     <div
       onClick={onClick}
-      className={`relative rounded-xl overflow-hidden cursor-pointer group select-none transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] h-32 sm:h-38 flex flex-col ${borderClass} ${className}`}
-      style={{ background: gradientBg, color: design.textColor || '#FFFFFF' }}
+      className={`relative rounded-[20px] sm:rounded-3xl overflow-hidden cursor-pointer group select-none transition-all duration-300 hover:-translate-y-0.5 active:scale-[0.98] h-46 sm:h-52 flex flex-col ${
+        useColoredSurface
+          ? borderClass
+          : 'bg-white shadow-[0_6px_22px_-6px_rgba(15,23,42,0.08)] hover:shadow-[0_14px_30px_-8px_rgba(255,107,26,0.16)]'
+      } ${className}`}
+      style={
+        useColoredSurface
+          ? { background: gradientBg, color: design.textColor || '#FFFFFF' }
+          : undefined
+      }
     >
-      {/* Top Image Half */}
-      <div className="relative h-18 sm:h-22 w-full bg-slate-100 overflow-hidden shrink-0">
+      {/* Top Full-Bleed Restaurant Cover */}
+      <div className="relative h-27 sm:h-31 w-full bg-slate-100 overflow-hidden shrink-0">
         <img
-          src={restaurant.image_url}
+          src={restaurant.banner_url || restaurant.image_url}
           alt={rName}
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
+
         {design.badgeText && (
           <span
-            className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold text-white shadow-xs truncate max-w-[65%]"
-            style={{ backgroundColor: design.badgeColor || '#1E293B' }}
+            className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-white shadow-xs truncate max-w-[60%]"
+            style={{ backgroundColor: useColoredSurface ? design.badgeColor || '#1E293B' : '#FF6B1A' }}
           >
             {design.badgeText}
           </span>
         )}
-        <div className="absolute top-1.5 right-1.5 z-10">{shareBtn}</div>
-        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur-xs text-white text-[9px] sm:text-[10px] font-bold flex items-center gap-0.5">
-          <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-          {restaurant.rating}
+
+        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+          {shareBtn}
+        </div>
+
+        <span className="absolute bottom-2 right-2.5 px-2 py-0.5 rounded-full bg-white/95 backdrop-blur-xs text-[#202124] text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1 shadow-xs">
+          <Star className="w-3 h-3 fill-[#FF6B1A] text-[#FF6B1A]" />
+          <span>{restaurant.rating}</span>
         </span>
       </div>
 
-      {/* Bottom Custom-Colored Info Panel */}
-      <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between">
-        <div>
-          <h3 className="text-[11px] sm:text-sm font-extrabold leading-tight line-clamp-1">
+      {/* Bottom Info Panel */}
+      <div
+        className={`p-3 sm:p-3.5 flex-1 flex flex-col justify-between ${
+          useColoredSurface ? '' : 'bg-white text-[#202124]'
+        }`}
+      >
+        <div className="min-w-0">
+          <h3 className="text-xs sm:text-sm font-extrabold leading-snug line-clamp-1 group-hover:text-[#FF6B1A] transition-colors">
             {rName}
           </h3>
           {rAddress && (
-            <p className="text-[9px] sm:text-[10px] opacity-80 truncate flex items-center gap-0.5 mt-0.5">
-              <MapPin className="w-2.5 h-2.5 shrink-0" />
+            <p
+              className={`text-[11px] truncate flex items-center gap-1 mt-0.5 ${
+                useColoredSurface ? 'opacity-85' : 'text-slate-500'
+              }`}
+            >
+              <MapPin
+                className={`w-3 h-3 shrink-0 ${
+                  useColoredSurface ? '' : 'text-[#FF6B1A]'
+                }`}
+              />
               <span className="truncate">{rAddress}</span>
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-semibold opacity-95 pt-1 border-t border-current/10">
-          <span className="flex items-center gap-0.5 truncate">
-            <Clock className="w-2.5 h-2.5 shrink-0" />
+        <div
+          className={`flex items-center justify-between text-[11px] font-bold pt-1.5 border-t ${
+            useColoredSurface
+              ? 'border-white/15 opacity-95'
+              : 'border-slate-100 text-slate-600'
+          }`}
+        >
+          <span className="flex items-center gap-1 truncate">
+            <Clock
+              className={`w-3 h-3 shrink-0 ${
+                useColoredSurface ? '' : 'text-[#FF6B1A]'
+              }`}
+            />
             <span className="truncate">{restaurant.delivery_time}</span>
           </span>
+          {restaurant.min_order > 0 && (
+            <span
+              className={`text-[10px] font-mono shrink-0 ${
+                useColoredSurface ? 'opacity-90' : 'text-slate-400'
+              }`}
+            >
+              ৳{restaurant.min_order} min
+            </span>
+          )}
         </div>
       </div>
     </div>

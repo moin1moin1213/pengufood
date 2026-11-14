@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   ArrowRight,
   Bike,
   CheckCircle2,
@@ -176,17 +177,17 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
       <div
         key={order.id}
         onClick={() => navigate(`/orders/${order.order_code}`)}
-        className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-orange-200 transition-all duration-200 overflow-hidden cursor-pointer group"
+        className="bg-white rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] hover:shadow-[0_12px_32px_-8px_rgba(255,107,26,0.14)] transition-all duration-200 overflow-hidden cursor-pointer group"
       >
         {/* Card Top Header: Restaurant Name, Order Code, Date & Status Badge */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3 bg-slate-50/40">
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-start justify-between gap-3 bg-[#FAFAFC]/70">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#FF6B1A] truncate">
               <StoreIcon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{restaurantTitle}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-1">
-              <span className="text-sm sm:text-base font-extrabold text-[#202124] font-mono group-hover:text-[#FF6B1A] transition-colors">
+              <span className="text-sm sm:text-base font-extrabold text-slate-900 font-mono group-hover:text-[#FF6B1A] transition-colors">
                 {order.order_code}
               </span>
               <span className="text-slate-300">•</span>
@@ -206,7 +207,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
           </div>
 
           <div
-            className={`px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold border flex items-center gap-1.5 shrink-0 ${currentStyle.badge}`}
+            className={`px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shrink-0 ${currentStyle.badge.replace(/\bborder-[^\s]+/g, '')}`}
           >
             {currentStyle.icon}
             <span>{getStatusText(order.status)}</span>
@@ -215,7 +216,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
 
         {/* Live Stepper Progress Bar (Only for Active Ongoing Orders) */}
         {!isHistoryCard && activeStageIdx >= 0 && (
-          <div className="px-4 sm:px-5 pt-3.5 pb-2 bg-orange-50/30 border-b border-orange-100/60">
+          <div className="px-4 sm:px-5 pt-3.5 pb-2.5 bg-[#FFF0E6]/45 border-b border-orange-100/50">
             <div className="grid grid-cols-5 gap-1.5">
               {ACTIVE_STAGE_STEPS.map((step, idx) => {
                 const isDone = activeStageIdx >= idx;
@@ -249,7 +250,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
 
             {/* Assigned Rider Strip if Rider is assigned */}
             {order.assigned_rider_name && (
-              <div className="mt-2.5 pt-2 border-t border-orange-100 flex items-center justify-between gap-2 text-xs">
+              <div className="mt-2.5 pt-2 border-t border-orange-100/80 flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 text-slate-700 font-semibold truncate">
                   <div className="w-6 h-6 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
                     <Bike className="w-3.5 h-3.5" />
@@ -262,7 +263,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                   <a
                     href={`tel:${order.assigned_rider_phone}`}
                     onClick={(e) => e.stopPropagation()}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+                    className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
                   >
                     <Phone className="w-3 h-3" />
                     <span>{lang === 'bn' ? 'কল করুন' : 'Call'}</span>
@@ -275,7 +276,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
 
         {/* Ordered Items List with Thumbnails */}
         <div className="p-4 sm:p-5 space-y-2.5">
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {order.items.slice(0, 3).map((item, idx) => {
               const foodObj = Store.getFoodById(item.food_id);
               const imgUrl = item.image_url || foodObj?.image_url;
@@ -287,7 +288,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                   className="flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FAFAFC] overflow-hidden shrink-0 flex items-center justify-center">
                       {imgUrl ? (
                         <img
                           src={imgUrl}
@@ -300,7 +301,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-bold text-slate-800 truncate">{itemName}</p>
+                      <p className="font-bold text-slate-900 truncate">{itemName}</p>
                       <p className="text-[11px] text-slate-500">
                         {formatPrice(item.unit_price)} × {item.quantity}
                         {item.portion_size ? ` • ${item.portion_size}` : ''}
@@ -308,7 +309,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                     </div>
                   </div>
 
-                  <span className="font-bold text-slate-800 whitespace-nowrap shrink-0">
+                  <span className="font-bold text-slate-900 font-mono tabular-nums whitespace-nowrap shrink-0">
                     {formatPrice(item.total_price)}
                   </span>
                 </div>
@@ -316,7 +317,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
             })}
 
             {order.items.length > 3 && (
-              <p className="text-[11px] font-semibold text-slate-400 pl-12">
+              <p className="text-[11px] font-semibold text-slate-400 pl-13">
                 + {order.items.length - 3}{' '}
                 {lang === 'bn' ? 'টি আরও আইটেম রয়েছে' : 'more item(s)'}
               </p>
@@ -334,13 +335,13 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                 <span className="text-[11px] text-slate-400 font-medium">
                   {lang === 'bn' ? 'সর্বমোট বিল:' : 'Total:'}
                 </span>
-                <span className="text-base sm:text-lg font-extrabold text-[#202124] whitespace-nowrap">
+                <span className="text-base sm:text-lg font-extrabold text-[#FF6B1A] font-mono tabular-nums whitespace-nowrap">
                   {formatPrice(order.total_amount)}
                 </span>
               </div>
             </div>
 
-            {/* Action Buttons */}
+            {/* Action Buttons matching Screen #11 */}
             <div className="flex items-center gap-2 ml-auto">
               {isHistoryCard ? (
                 <>
@@ -350,7 +351,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                       e.stopPropagation();
                       navigate(`/orders/${order.order_code}`);
                     }}
-                    className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-full bg-[#FAFAFC] hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <ReceiptText className="w-3.5 h-3.5 text-slate-500" />
                     <span>{lang === 'bn' ? 'রশিদ' : 'Receipt'}</span>
@@ -359,10 +360,10 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                   <button
                     type="button"
                     onClick={(e) => handleReorder(e, order)}
-                    className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                    className="px-4 py-2 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs font-bold shadow-[0_6px_16px_-4px_rgba(255,107,26,0.4)] flex items-center gap-1.5 transition-all cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{lang === 'bn' ? 'রি-অর্ডার করুন' : 'Re-Order'}</span>
+                    <span>{lang === 'bn' ? 'রি-অর্ডার' : 'Re-Order'}</span>
                   </button>
                 </>
               ) : (
@@ -372,7 +373,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                     e.stopPropagation();
                     navigate(`/orders/${order.order_code}`);
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="px-4.5 py-2 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs font-bold shadow-[0_6px_16px_-4px_rgba(255,107,26,0.4)] flex items-center gap-1.5 transition-all cursor-pointer"
                 >
                   <span>{lang === 'bn' ? 'লাইভ ট্র্যাক করুন' : 'Track Order'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -386,49 +387,57 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/70 pb-24 md:pb-16 pt-5 sm:pt-6">
+    <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-5">
-        {/* Clean App Page Header */}
+        {/* Clean App Page Header matching Screen #11 */}
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124]">
-              {lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Orders'}
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {lang === 'bn'
-                ? 'চলমান অর্ডারের লাইভ ট্র্যাকিং এবং পূর্বের অর্ডারের রি-অর্ডার'
-                : 'Track active deliveries and re-order your favorite meals'}
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
+              aria-label={lang === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 truncate">
+                {lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Orders'}
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">
+                {lang === 'bn'
+                  ? 'চলমান অর্ডারের লাইভ ট্র্যাকিং এবং পূর্বের অর্ডারের রি-অর্ডার'
+                  : 'Track active deliveries and re-order your favorite meals'}
+              </p>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => navigate('/menu')}
-            className="px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-[#FF6B1A] border border-orange-200/90 text-xs font-bold shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            className="px-4 py-2 rounded-full bg-[#FFF0E6] hover:bg-orange-100 text-[#FF6B1A] text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>{lang === 'bn' ? 'নতুন অর্ডার' : 'New Order'}</span>
           </button>
         </div>
 
-
-
-        {/* Single Clean Segmented Switcher (Active vs History) */}
-        <div className="grid grid-cols-2 p-1 bg-white border border-slate-200/90 rounded-2xl shadow-2xs text-xs font-bold">
+        {/* Single Clean Segmented Switcher (Ongoing vs Completed) */}
+        <div className="grid grid-cols-2 p-1.5 bg-white rounded-full shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] text-xs font-bold">
           <button
             type="button"
             onClick={() => setViewMode('active')}
-            className={`py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`py-2.5 px-3 rounded-full flex items-center justify-center gap-2 transition-all cursor-pointer ${
               viewMode === 'active'
-                ? 'bg-[#FF6B1A] text-white shadow-xs'
+                ? 'bg-[#FF6B1A] text-white shadow-[0_4px_12px_-2px_rgba(255,107,26,0.4)]'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span>{lang === 'bn' ? 'চলমান অর্ডার' : 'Active Orders'}</span>
+            <span>{lang === 'bn' ? 'চলমান অর্ডার' : 'Ongoing'}</span>
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
-                viewMode === 'active' ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-700'
+                viewMode === 'active' ? 'bg-white/25 text-white' : 'bg-[#FAFAFC] text-slate-700'
               }`}
             >
               {activeOrders.length}
@@ -438,17 +447,17 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
           <button
             type="button"
             onClick={() => setViewMode('history')}
-            className={`py-2.5 px-3 rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`py-2.5 px-3 rounded-full flex items-center justify-center gap-2 transition-all cursor-pointer ${
               viewMode === 'history'
-                ? 'bg-[#FF6B1A] text-white shadow-xs'
+                ? 'bg-[#FF6B1A] text-white shadow-[0_4px_12px_-2px_rgba(255,107,26,0.4)]'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <History className="w-3.5 h-3.5 shrink-0" />
-            <span>{lang === 'bn' ? 'অর্ডার হিস্টোরি' : 'Past Orders'}</span>
+            <span>{lang === 'bn' ? 'সম্পন্ন অর্ডার' : 'Completed'}</span>
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
-                viewMode === 'history' ? 'bg-white/25 text-white' : 'bg-slate-100 text-slate-700'
+                viewMode === 'history' ? 'bg-white/25 text-white' : 'bg-[#FAFAFC] text-slate-700'
               }`}
             >
               {historyOrders.length}
@@ -459,7 +468,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
         {/* Search Order Bar (Shown when user has orders) */}
         {customerOrders.length > 0 && (
           <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FF6B1A]" />
             <input
               type="text"
               value={searchQuery}
@@ -469,13 +478,13 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                   ? 'অর্ডার কোড (#PF-...) বা খাবারের নাম দিয়ে খুঁজুন...'
                   : 'Search by Order ID (#PF-...) or dish name...'
               }
-              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white border border-slate-200/90 text-xs text-slate-800 focus:outline-hidden focus:border-[#FF6B1A] shadow-2xs"
+              className="w-full pl-11 pr-10 py-3 rounded-full bg-white text-xs sm:text-sm text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/25 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -489,39 +498,39 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
             {displayedOrders.map((order) => renderOrderCard(order, viewMode === 'history'))}
           </div>
         ) : (
-          <div className="bg-white p-10 sm:p-12 rounded-2xl border border-slate-200/90 text-center space-y-3 shadow-2xs">
+          <div className="bg-white p-10 sm:p-12 rounded-3xl text-center space-y-3 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)]">
             {viewMode === 'active' ? (
               <>
-                <div className="w-14 h-14 rounded-2xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center mx-auto">
-                  <Package className="w-7 h-7" />
+                <div className="w-16 h-16 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center mx-auto">
+                  <Package className="w-8 h-8" />
                 </div>
-                <h3 className="text-base font-extrabold text-slate-800">
+                <h3 className="text-base font-extrabold text-slate-900">
                   {lang === 'bn' ? 'বর্তমানে কোনো চলমান অর্ডার নেই' : 'No active ongoing orders'}
                 </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
                   {lang === 'bn'
-                    ? 'আপনার ডেলিভারি সম্পন্ন হওয়া অর্ডারগুলো "অর্ডার হিস্টোরি" ট্যাবে সংরক্ষিত আছে। সেখান থেকে এক ক্লিকেই রি-অর্ডার করতে পারবেন।'
-                    : 'Completed orders are saved in your Past Orders tab for quick one-tap re-ordering.'}
+                    ? 'আপনার ডেলিভারি সম্পন্ন হওয়া অর্ডারগুলো "সম্পন্ন অর্ডার" ট্যাবে সংরক্ষিত আছে। সেখান থেকে এক ক্লিকেই রি-অর্ডার করতে পারবেন।'
+                    : 'Completed orders are saved in your Completed tab for quick one-tap re-ordering.'}
                 </p>
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   {historyOrders.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setViewMode('history')}
-                      className="px-4 py-2.5 bg-orange-50 text-[#FF6B1A] border border-orange-200 text-xs font-bold rounded-xl hover:bg-orange-100 transition-colors flex items-center gap-1.5 cursor-pointer"
+                      className="px-5 py-2.5 bg-[#FFF0E6] text-[#FF6B1A] text-xs font-bold rounded-full hover:bg-orange-100 transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <History className="w-4 h-4" />
                       <span>
                         {lang === 'bn'
-                          ? `অর্ডার হিস্টোরি দেখুন (${historyOrders.length})`
-                          : `View Past Orders (${historyOrders.length})`}
+                          ? `সম্পন্ন অর্ডার দেখুন (${historyOrders.length})`
+                          : `View Completed (${historyOrders.length})`}
                       </span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => navigate('/menu')}
-                    className="px-4 py-2.5 bg-[#FF6B1A] text-white text-xs font-bold rounded-xl hover:bg-[#E85B0D] transition-colors cursor-pointer"
+                    className="px-6 py-2.5 bg-[#FF6B1A] text-white text-xs font-bold rounded-full hover:bg-[#E85B0D] transition-colors cursor-pointer"
                   >
                     {t('cart.browse_food')}
                   </button>
@@ -529,10 +538,10 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
               </>
             ) : (
               <>
-                <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                  <History className="w-7 h-7" />
+                <div className="w-16 h-16 rounded-full bg-[#FAFAFC] text-slate-400 flex items-center justify-center mx-auto">
+                  <History className="w-8 h-8" />
                 </div>
-                <h3 className="text-base font-extrabold text-slate-800">
+                <h3 className="text-base font-extrabold text-slate-900">
                   {lang === 'bn' ? 'অর্ডার হিস্টোরি এখনো খালি' : 'No past orders found'}
                 </h3>
                 <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
@@ -544,7 +553,7 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
                   <button
                     type="button"
                     onClick={() => navigate('/menu')}
-                    className="px-4 py-2.5 bg-[#FF6B1A] text-white text-xs font-bold rounded-xl hover:bg-[#E85B0D] transition-colors cursor-pointer"
+                    className="px-6 py-2.5 bg-[#FF6B1A] text-white text-xs font-bold rounded-full hover:bg-[#E85B0D] transition-colors cursor-pointer"
                   >
                     {t('cart.browse_food')}
                   </button>

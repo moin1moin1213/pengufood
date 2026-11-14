@@ -6,6 +6,7 @@ import { LiveSupportWidget } from './components/customer/LiveSupportWidget';
 import { MobileBottomNav } from './components/customer/MobileBottomNav';
 import { Navbar } from './components/customer/Navbar';
 import { SplashScreen } from './components/customer/SplashScreen';
+import { PartnerSplashScreen } from './components/restaurant/PartnerSplashScreen';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { FavoritesProvider, useFavorites } from './context/FavoritesContext';
@@ -20,6 +21,12 @@ import { OrderTrackingPage } from './pages/customer/OrderTrackingPage';
 import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
+import { SearchPage } from './pages/customer/SearchPage';
+import {
+  RestaurantAuthPage,
+  RESTAURANT_SESSION_KEY,
+} from './pages/restaurant/RestaurantAuthPage';
+import { RestaurantDashboardPage } from './pages/restaurant/RestaurantDashboardPage';
 import { syncCatalogForSocialPreview } from './services/share';
 import { Store, subscribeToStore } from './services/store';
 import { Food } from './types';
@@ -346,6 +353,10 @@ function AppContent() {
           `/api/og-media/food/${encodeURIComponent(heroFood.id)}`
         );
       }
+    } else if (pathname === '/search') {
+      seoTitle = 'খাবার ও রেস্তোরাঁ খুঁজুন (Search) | PenguFood';
+      seoDesc =
+        'আপনার পছন্দের খাবার, রেস্তোরাঁ বা বাজেট অনুযায়ী দ্রুত সার্চ করে অর্ডার করুন PenguFood-এ।';
     }
 
     document.title = seoTitle;
@@ -432,6 +443,17 @@ function AppContent() {
       return <PopularItemsPage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
     }
 
+    if (pathname === '/search') {
+      const qParam = queryParams.get('q') || queryParams.get('search') || undefined;
+      return (
+        <SearchPage
+          navigate={navigate}
+          initialQuery={qParam}
+          onSelectFood={(food) => setSelectedFood(food)}
+        />
+      );
+    }
+
     if (pathname.startsWith('/restaurant/')) {
       const restId = pathname.replace('/restaurant/', '');
       return (
@@ -506,6 +528,50 @@ function AppContent() {
     // Default fallback to Customer Home
     return <HomePage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
   };
+
+  const isPartnerHostname =
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase().startsWith('partner.');
+  const isPartnerRoute =
+    isPartnerHostname ||
+    pathname === '/partner' ||
+    pathname.startsWith('/partner/') ||
+    pathname === '/restaurant/login' ||
+    pathname === '/restaurant/register' ||
+    pathname === '/restaurant/dashboard' ||
+    pathname === '/restaurant/portal';
+
+  if (isPartnerRoute) {
+    const hasPartnerSession =
+      typeof window !== 'undefined'
+        ? Boolean(localStorage.getItem(RESTAURANT_SESSION_KEY))
+        : false;
+    const isPartnerAuthRoute =
+      pathname === '/partner/login' ||
+      pathname === '/partner/register' ||
+      pathname === '/restaurant/login' ||
+      pathname === '/restaurant/register';
+
+    const showPartnerDashboard =
+      !isPartnerAuthRoute &&
+      (hasPartnerSession ||
+        pathname === '/partner/dashboard' ||
+        pathname === '/restaurant/dashboard');
+
+    return (
+      <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#202124]">
+        <PartnerSplashScreen />
+        <PhonePushNotificationBar role="partner" />
+        <main className="flex-1">
+          {showPartnerDashboard ? (
+            <RestaurantDashboardPage navigate={navigate} />
+          ) : (
+            <RestaurantAuthPage navigate={navigate} />
+          )}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col text-[#202124]">

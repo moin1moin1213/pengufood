@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChefHat,
   Clock,
   Eye,
   EyeOff,
@@ -529,7 +530,7 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
         if (onLoginSuccess) {
           onLoginSuccess(res.restaurant);
         }
-        navigate('/restaurant/portal');
+        navigate('/partner/dashboard');
       } else {
         setLoginError(res.message || 'ভুল মোবাইল নম্বর বা পাসওয়ার্ড!');
       }
@@ -608,11 +609,69 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-amber-50/50 via-white to-orange-50/60 py-10 px-4 sm:px-6">
-      <div className="max-w-xl mx-auto">
+    <div className="min-h-screen bg-white relative flex flex-col justify-between overflow-hidden">
+      {/* Bottom Orange Curved Footer Wave */}
+      <svg
+        viewBox="0 0 430 96"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        preserveAspectRatio="none"
+        className="pointer-events-none fixed bottom-0 left-0 right-0 w-full h-16 sm:h-24 z-0"
+        aria-hidden="true"
+      >
+        <path
+          d="M0 96H430V26C355 56 260 12 165 36C95 54 40 42 0 18V96Z"
+          fill="#FF6B1A"
+        />
+      </svg>
+
+      {/* Top Navigation & Brand Lockup */}
+      <div className="relative z-10 w-full max-w-xl mx-auto px-4 sm:px-6 pt-5 pb-20">
+        <div className="relative flex items-center justify-center mb-6">
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === 'register') {
+                setTab('login');
+                setRegError('');
+                return;
+              }
+              if (isForgotPassMode) {
+                setIsForgotPassMode(false);
+                return;
+              }
+              if (
+                typeof window !== 'undefined' &&
+                window.location.hostname.toLowerCase().startsWith('partner.')
+              ) {
+                window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
+                return;
+              }
+              navigate('/');
+            }}
+            className="absolute left-0 p-2 rounded-xl text-[#202124] hover:bg-slate-100 transition-colors cursor-pointer"
+            aria-label="Back"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+
+          <div className="text-center">
+            <div className="inline-flex items-center justify-center w-10 h-10 text-[#FF6B1A] mb-0.5">
+              <ChefHat className="w-9 h-9 stroke-[2]" />
+            </div>
+            <div className="text-2xl font-black tracking-tight leading-none">
+              <span className="text-[#202124]">Pengu</span>
+              <span className="text-[#FF6B1A]">Food</span>
+            </div>
+            <p className="text-xs font-bold text-[#202124] mt-1">
+              {lang === 'bn' ? 'পার্টনার পোর্টাল' : 'Partner Portal'}
+            </p>
+          </div>
+        </div>
+
         {/* Active Session Notification */}
         {existingSession && (
-          <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in duration-150">
+          <div className="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in duration-150">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                 <StoreIcon className="w-5 h-5" />
@@ -629,7 +688,7 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => navigate('/restaurant/dashboard')}
+                onClick={() => navigate('/partner/dashboard')}
                 className="py-2 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
               >
                 {lang === 'bn' ? 'ড্যাশবোর্ডে প্রবেশ করুন' : 'Go to Dashboard'}
@@ -648,64 +707,12 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
           </div>
         )}
 
-        {/* Brand Banner Card */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-orange-100/80 mb-6 text-center relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-orange-100/60 rounded-full blur-2xl pointer-events-none" />
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#FF6B1A] to-amber-500 text-white flex items-center justify-center mx-auto mb-4 shadow-lg shadow-orange-500/25">
-            <StoreIcon className="w-8 h-8" />
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-[#FF6B1A] text-xs font-extrabold mb-3">
-            <Sparkles className="w-3.5 h-3.5" />
-            {lang === 'bn' ? 'পেঙ্গুফুড মার্চেন্ট পার্টনার পোর্টাল' : 'PenguFood Merchant Partner Portal'}
-          </span>
-
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mb-2">
-            {lang === 'bn' ? 'রেস্তোরাঁ ও ফুড পার্টনার প্যানেল' : 'Restaurant & Food Partner Panel'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-            {lang === 'bn'
-              ? 'নিজে একাউন্ট খুলে মেন্যু সাজান। অ্যাডমিন অনুমোদন দিলেই আপনার খাবার হাজারো ভোজনরসিকের কাছে পৌঁছাবে।'
-              : 'Register your restaurant, upload dishes, and get online orders across your city upon Admin approval.'}
-          </p>
-
-          {/* Toggle Tabs */}
-          {!registeredRestaurant && (
-            <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 rounded-2xl mt-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('register');
-                  setRegError('');
-                }}
-                className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
-                  tab === 'register'
-                    ? 'bg-white text-[#FF6B1A] shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {lang === 'bn' ? 'নতুন পার্টনার রেজিস্ট্রেশন' : 'Register Restaurant'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('login');
-                  setLoginError('');
-                }}
-                className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
-                  tab === 'login'
-                    ? 'bg-white text-[#FF6B1A] shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {lang === 'bn' ? 'পার্টনার লগইন' : 'Partner Login'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Content Box */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-slate-200/80">
+        {/* Content Card */}
+        <div
+          className={`bg-white/95 backdrop-blur-xs rounded-3xl p-6 sm:p-8 shadow-[0_12px_40px_-14px_rgba(15,23,42,0.12)] border border-slate-100 ${
+            tab === 'login' && !registeredRestaurant && !isForgotPassMode ? 'max-w-md mx-auto' : ''
+          }`}
+        >
           {/* ================= SUCCESS MODAL / REVIEW CARD ================= */}
           {registeredRestaurant ? (
             <div className="space-y-6 text-center animate-in fade-in zoom-in-95 duration-200">
@@ -809,7 +816,7 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => navigate('/restaurant/portal')}
+                  onClick={() => navigate('/partner/dashboard')}
                   className="py-3 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold shadow-md shadow-orange-500/20 cursor-pointer"
                 >
                   {lang === 'bn' ? 'মার্চেন্ট পোর্টালে যান' : 'Go to Merchant Portal'}
@@ -1081,16 +1088,16 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                 )}
               </div>
             ) : (
-              /* ================= LOGIN FORM (NO OTP REQUIRED) ================= */
+              /* ================= LOGIN FORM (Screen 2 Design) ================= */
               <form onSubmit={handleLogin} className="space-y-4">
-                <div className="text-center mb-6">
-                  <h2 className="text-lg font-black text-slate-900">
-                    {lang === 'bn' ? 'রেস্তোরাঁ লগইন করুন' : 'Restaurant Partner Login'}
+                <div className="text-center mb-5">
+                  <h2 className="text-xl font-black text-[#202124]">
+                    {lang === 'bn' ? 'পার্টনার লগইন' : 'Partner Login'}
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
                     {lang === 'bn'
-                      ? 'আপনার নিবন্ধিত মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে প্রবেশ করুন (লগইনে OTP লাগবে না)'
-                      : 'Enter your registered phone and password (No OTP required for login)'}
+                      ? 'আপনার রেস্তোরাঁ ড্যাশবোর্ডে প্রবেশ করুন'
+                      : 'Access your restaurant dashboard'}
                   </p>
                 </div>
 
@@ -1108,89 +1115,104 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                   </div>
                 )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {lang === 'bn' ? 'মোবাইল নম্বর' : 'Phone Number'} *
-                  </label>
-                  <div className="relative">
-                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      required
-                      value={loginPhone}
-                      onChange={(e) => setLoginPhone(e.target.value)}
-                      placeholder="01712345678"
-                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A] transition-all font-mono"
-                    />
-                  </div>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    required
+                    value={loginPhone}
+                    onChange={(e) => setLoginPhone(e.target.value)}
+                    placeholder={lang === 'bn' ? 'মোবাইল নম্বর' : 'Phone Number'}
+                    className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/60 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A] focus:bg-white transition-all font-mono"
+                  />
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-bold text-slate-700">
-                      {lang === 'bn' ? 'পাসওয়ার্ড' : 'Password'} *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsForgotPassMode(true);
-                        setForgotPhone(loginPhone);
-                        setForgotStep('phone');
-                        setForgotError('');
-                        setForgotSuccessMsg('');
-                        setLoginError('');
-                      }}
-                      className="text-xs font-extrabold text-[#FF6B1A] hover:underline cursor-pointer"
-                    >
-                      {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showLoginPass ? 'text' : 'password'}
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A] transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowLoginPass(!showLoginPass)}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showLoginPass ? 'text' : 'password'}
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder={lang === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                    className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 bg-slate-50/60 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A] focus:bg-white transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPass(!showLoginPass)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    aria-label="Toggle password visibility"
+                  >
+                    {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
 
                 <button
                   type="submit"
                   disabled={isLoggingIn}
-                  className="w-full py-3.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white font-extrabold text-sm transition-all shadow-md shadow-orange-500/20 cursor-pointer disabled:opacity-50 mt-2"
+                  className="w-full py-3.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white font-extrabold text-sm transition-all shadow-md shadow-orange-500/20 cursor-pointer disabled:opacity-50"
                 >
                   {isLoggingIn
                     ? lang === 'bn'
                       ? 'যাচাই করা হচ্ছে...'
-                      : 'Verifying...'
+                      : 'Logging in...'
                     : lang === 'bn'
-                    ? 'ড্যাশবোর্ডে প্রবেশ করুন'
-                    : 'Enter Restaurant Dashboard'}
+                    ? 'লগইন করুন'
+                    : 'Login'}
                 </button>
 
-                <div className="text-center pt-2">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsForgotPassMode(true);
+                      setForgotPhone(loginPhone);
+                      setForgotStep('phone');
+                      setForgotError('');
+                      setForgotSuccessMsg('');
+                      setLoginError('');
+                    }}
+                    className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                  >
+                    {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
+                  </button>
+                </div>
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-1 border-t border-slate-200" />
+                  <span className="px-3 text-xs text-slate-400 font-medium">
+                    {lang === 'bn' ? 'অথবা' : 'or'}
+                  </span>
+                  <div className="flex-1 border-t border-slate-200" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('register');
+                    setRegError('');
+                  }}
+                  className="w-full py-3 px-4 rounded-xl border border-slate-200 bg-white hover:bg-orange-50/40 hover:border-orange-300 text-[#202124] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <StoreIcon className="w-4 h-4 text-[#202124]" />
+                  <span>
+                    {lang === 'bn'
+                      ? 'রেস্তোরাঁ পার্টনার হিসেবে আবেদন করুন'
+                      : 'Apply as a Restaurant Partner'}
+                  </span>
+                </button>
+
+                <div className="text-center pt-1 text-xs text-slate-500">
+                  <span>{lang === 'bn' ? 'PenguFood-এ নতুন?' : 'New to PenguFood?'} </span>
                   <button
                     type="button"
                     onClick={() => {
                       setTab('register');
                       setRegError('');
                     }}
-                    className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                    className="font-extrabold text-[#FF6B1A] hover:underline cursor-pointer"
                   >
-                    {lang === 'bn'
-                      ? 'নতুন রেস্তোরাঁ? একাউন্ট তৈরি করতে এখানে ক্লিক করুন'
-                      : 'New Restaurant? Click here to register'}
+                    {lang === 'bn' ? 'এখনই নিবন্ধন করুন' : 'Register Now'}
                   </button>
                 </div>
               </form>
@@ -1588,8 +1610,8 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                     <MapPin className="w-4 h-4 text-[#FF6B1A]" />
                     <span className="text-xs font-extrabold text-slate-900">
                       {lang === 'bn'
-                        ? 'রেস্তোরাঁর ম্যাপ / GPS অবস্থান (KM হিসেবের জন্য)'
-                        : 'Restaurant GPS Coordinates (for KM delivery)'}
+                        ? 'রেস্তোরাঁর জিপিএস অবস্থান'
+                        : 'Restaurant GPS Location'}
                     </span>
                   </div>
                   <button
@@ -1639,11 +1661,6 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                     />
                   </div>
                 </div>
-                <p className="text-[10px] text-slate-500">
-                  {lang === 'bn'
-                    ? 'গ্রাহক যখন অর্ডার করবে, এই পয়েন্ট থেকে গ্রাহকের দূরত্বের KM স্বয়ংক্রিয়ভাবে ম্যাপে হিসাব হবে।'
-                    : 'Customer delivery distance in KM will be automatically calculated from these coordinates.'}
-                </p>
               </div>
 
               {/* Delivery Time & Min Order */}
@@ -1679,34 +1696,21 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                 <div>
                   <span className="text-xs font-extrabold text-slate-900 block">
                     {lang === 'bn'
-                      ? '🖼️ রেস্তোরাঁর লোগো ও কভার ফটো (ঐচ্ছিক — ড্যাশবোর্ড থেকেও যোগ করা যাবে)'
-                      : '🖼️ Restaurant Logo & Cover Photo (Optional)'}
+                      ? 'লোগো ও কভার ফটো (ঐচ্ছিক)'
+                      : 'Logo & Cover Photo (Optional)'}
                   </span>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {lang === 'bn'
-                      ? 'আপনার রেস্তোরাঁর নিজস্ব লোগো এবং স্টোর পেজের কভার ব্যানার আপলোড করুন'
-                      : 'Upload your restaurant logo and cover banner for your store page'}
-                  </p>
                 </div>
 
                 <DirectImageUpload
                   value={imageUrl}
                   onChange={setImageUrl}
-                  label={
-                    lang === 'bn'
-                      ? 'রেস্তোরাঁর লোগো / প্রোফাইল ছবি (Logo Image)'
-                      : 'Restaurant Logo / Profile Image'
-                  }
+                  label={lang === 'bn' ? 'রেস্তোরাঁর লোগো' : 'Restaurant Logo'}
                 />
 
                 <DirectImageUpload
                   value={bannerUrl}
                   onChange={setBannerUrl}
-                  label={
-                    lang === 'bn'
-                      ? 'রেস্তোরাঁর কভার ফটো / ব্যানার (Cover Photo)'
-                      : 'Restaurant Cover Photo / Banner'
-                  }
+                  label={lang === 'bn' ? 'কভার ফটো' : 'Cover Photo'}
                 />
               </div>
 

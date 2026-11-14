@@ -1,71 +1,191 @@
-import { ArrowRight, ChevronLeft, ChevronRight, Store as StoreIcon, Utensils } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import { Tag } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store } from '../../services/store';
-import { CampaignBanner, Food } from '../../types';
+import { CampaignBanner, Food, PromoCode, Restaurant } from '../../types';
 
 interface HeroBannerSliderProps {
   banners: CampaignBanner[];
+  promotions?: PromoCode[];
+  restaurants?: Restaurant[];
+  foods?: Food[];
   slideMode?: 'auto' | 'manual';
   slideIntervalSeconds?: number;
   navigate: (route: string) => void;
   onSelectFood?: (food: Food) => void;
 }
 
-const DEFAULT_FALLBACK_BANNERS: CampaignBanner[] = [
+const CURATED_FOOD_PHOTOS = [
+  'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=900&auto=format&fit=crop&q=80', // Gourmet Burger
+  'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=900&auto=format&fit=crop&q=80', // Kacchi Biryani
+  'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=900&auto=format&fit=crop&q=80', // Cheesy Pizza
+  'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=900&auto=format&fit=crop&q=80', // Bangladeshi Platter
+];
+
+const DEFAULT_CURATED_BANNERS: CampaignBanner[] = [
   {
-    id: 'default-hero-1',
-    title: 'Hot & Fresh Food Delivered Fast',
-    title_bn: 'পছন্দের সেরা খাবার এখন গরম গরম ডেলিভারি!',
-    subtitle: 'Order Biriyani, Burgers, Pizza & Traditional meals with Cash on Delivery',
-    subtitle_bn: 'কাচ্চি বিরিয়ানি, বার্গার, পিৎজা ও ফাস্টফুড ঘরে বসেই অর্ডার করুন ক্যাশ অন ডেলিভারিতে',
-    promo_code: 'SPECIAL OFFER',
-    image_url:
-      'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1200&auto=format&fit=crop&q=80',
+    id: 'pengu-banner-1',
+    title: 'Order Fresh Meals &\nsave up to 40%',
+    title_bn: 'অর্ডার করুন প্রিয় খাবার\n৪০% পর্যন্ত ছাড়ে!',
+    subtitle: 'Juicy burgers, sizzling combos & fast delivery',
+    subtitle_bn: 'সেরা বার্গার ও ফাস্টফুড এখন দ্রুত হোম ডেলিভারিতে',
+    promo_code: '',
+    image_url: CURATED_FOOD_PHOTOS[0],
     is_active: true,
     link_type: 'menu',
     show_button: true,
-    button_text: 'Explore Menu',
-    button_text_bn: 'খাবার অর্ডার করুন',
+    button_text: 'Order now',
+    button_text_bn: 'অর্ডার করুন',
     button_color: '#FF6B1A',
-    created_at: new Date().toISOString(),
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'pengu-banner-2',
+    title: 'Authentic Biryani &\nKacchi Specials',
+    title_bn: 'সেরা কাচ্চি ও বিরিয়ানি\nগরম গরম ডেলিভারি',
+    subtitle: 'Handpicked top kitchens near you',
+    subtitle_bn: 'আপনার শহরের জনপ্রিয় কিচেন থেকে সরাসরি',
+    promo_code: 'FAST',
+    image_url: CURATED_FOOD_PHOTOS[1],
+    is_active: true,
+    link_type: 'custom',
+    target_url: '/popular',
+    show_button: true,
+    button_text: 'Order now',
+    button_text_bn: 'অর্ডার করুন',
+    button_color: '#FF6B1A',
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'pengu-banner-3',
+    title: 'Cheesy Pizza &\nFamily Combos',
+    title_bn: 'ফ্যামিলি কম্বো ও পিৎজায়\nবিশেষ অফার',
+    subtitle: 'Freshly baked from local restaurants',
+    subtitle_bn: 'পরিবারের সবার জন্য মজাদার সব আইটেম',
+    promo_code: 'PENGU',
+    image_url: CURATED_FOOD_PHOTOS[2],
+    is_active: true,
+    link_type: 'menu',
+    show_button: true,
+    button_text: 'Order now',
+    button_text_bn: 'অর্ডার করুন',
+    button_color: '#FF6B1A',
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'pengu-banner-4',
+    title: 'Deshi Flavors &\nDaily Specials',
+    title_bn: 'ঘরোয়া ও দেশি খাবারের\nপ্রতিদিনের আয়োজন',
+    subtitle: 'Track your rider live to your doorstep',
+    subtitle_bn: 'অর্ডার করে লাইভ ট্র্যাকিংয়ে দেখুন ডেলিভারি',
+    promo_code: '',
+    image_url: CURATED_FOOD_PHOTOS[3],
+    is_active: true,
+    link_type: 'menu',
+    show_button: true,
+    button_text: 'Explore menu',
+    button_text_bn: 'মেনু দেখুন',
+    button_color: '#FF6B1A',
+    created_at: '2026-01-01T00:00:00.000Z',
   },
 ];
 
 export const HeroBannerSlider: React.FC<HeroBannerSliderProps> = ({
   banners,
+  promotions = [],
   slideMode = 'auto',
-  slideIntervalSeconds = 4,
+  slideIntervalSeconds = 5.5,
   navigate,
   onSelectFood,
 }) => {
   const { lang, formatPrice } = useLanguage();
-  const slides = banners.length > 0 ? banners : DEFAULT_FALLBACK_BANNERS;
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const safeIndex = currentIndex >= slides.length ? 0 : currentIndex;
+  const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const swipeAxisLockedRef = useRef<'x' | 'y' | null>(null);
+  const didSwipeMoveRef = useRef(false);
+  const pointerActiveRef = useRef(false);
+
+  const slides: CampaignBanner[] = useMemo(() => {
+    const promoSlides: CampaignBanner[] = promotions.map((p, i) => ({
+      id: `promo-slide-${p.id}`,
+      title: `${p.title}\n${
+        p.discount_type === 'percentage'
+          ? `Save up to ${p.discount_value}%`
+          : `Save ${p.discount_value} Tk`
+      }`,
+      title_bn: `${p.title_bn || p.title}\n${
+        p.discount_type === 'percentage'
+          ? `${p.discount_value}% পর্যন্ত ছাড়`
+          : `৳${p.discount_value} ছাড়`
+      }`,
+      subtitle: `Min order ৳${p.min_order} · Code ${p.code}`,
+      subtitle_bn: `ন্যূনতম অর্ডার ৳${p.min_order} · কোড ${p.code}`,
+      promo_code: p.code,
+      image_url: CURATED_FOOD_PHOTOS[(i + 1) % CURATED_FOOD_PHOTOS.length],
+      is_active: true,
+      link_type: 'menu',
+      show_button: true,
+      button_text: 'Order now',
+      button_text_bn: 'অর্ডার করুন',
+      button_color: '#FF6B1A',
+      created_at: p.created_at,
+    }));
+
+    if (banners.length > 0) {
+      if (slideMode === 'manual' && banners.length === 1 && promoSlides.length === 0) {
+        return banners;
+      }
+      const combined = [...banners, ...promoSlides];
+      if (combined.length === 1 && slideMode === 'auto') {
+        return [...combined, ...DEFAULT_CURATED_BANNERS.slice(0, 2)];
+      }
+      return combined;
+    }
+
+    if (promoSlides.length > 0) {
+      return [DEFAULT_CURATED_BANNERS[0], ...promoSlides, ...DEFAULT_CURATED_BANNERS.slice(1, 3)];
+    }
+
+    return DEFAULT_CURATED_BANNERS;
+  }, [banners, promotions, slideMode]);
+
+  const total = Math.max(slides.length, 1);
+  const safeIndex = currentIndex >= total ? 0 : currentIndex;
+
+  // Smooth auto-slide every 5–6 seconds (default 5.5s)
+  const effectiveIntervalMs = useMemo(() => {
+    const rawSec = Number(slideIntervalSeconds);
+    if (!rawSec || isNaN(rawSec) || rawSec < 5) return 5500;
+    return Math.min(rawSec, 6) * 1000;
+  }, [slideIntervalSeconds]);
+
+  const goToSlide = useCallback(
+    (index: number) => {
+      if (total <= 1) return;
+      const next = ((index % total) + total) % total;
+      setCurrentIndex(next);
+    },
+    [total]
+  );
 
   useEffect(() => {
-    if (slideMode !== 'auto' || slides.length <= 1 || isPaused) return;
-    const ms = Math.max(2, slideIntervalSeconds || 4) * 1000;
-    const timer = setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % slides.length);
-    }, ms);
-    return () => clearInterval(timer);
-  }, [slideMode, slideIntervalSeconds, slides.length, isPaused]);
-
-  const goPrev = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCurrentIndex((prev) => (prev - 1 + slides.length) % slides.length);
-  };
-
-  const goNext = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCurrentIndex((prev) => (prev + 1) % slides.length);
-  };
+    if (slideMode !== 'auto' || total <= 1 || isPaused || isDragging) return;
+    const timer = window.setInterval(() => {
+      setCurrentIndex((prev) => (prev + 1) % total);
+    }, effectiveIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [slideMode, effectiveIntervalMs, total, isPaused, isDragging]);
 
   const handleBannerAction = (banner: CampaignBanner) => {
+    if (didSwipeMoveRef.current) {
+      didSwipeMoveRef.current = false;
+      return;
+    }
     const linkType = banner.link_type || 'menu';
     if (linkType === 'food' && banner.target_food_id) {
       const food = Store.getFoodById(banner.target_food_id);
@@ -91,165 +211,232 @@ export const HeroBannerSlider: React.FC<HeroBannerSliderProps> = ({
     navigate('/menu');
   };
 
-  const currentBanner = slides[safeIndex];
-  const linkedFood =
-    currentBanner.link_type === 'food' && currentBanner.target_food_id
-      ? Store.getFoodById(currentBanner.target_food_id)
-      : undefined;
-  const linkedRest =
-    currentBanner.link_type === 'restaurant' && currentBanner.target_restaurant_id
-      ? Store.getRestaurantById(currentBanner.target_restaurant_id)
-      : undefined;
+  // Touch Swipe Handlers
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (total <= 1) return;
+    const touch = e.touches[0];
+    touchStartXRef.current = touch.clientX;
+    touchStartYRef.current = touch.clientY;
+    swipeAxisLockedRef.current = null;
+    didSwipeMoveRef.current = false;
+    setIsPaused(true);
+  };
 
-  const headline =
-    lang === 'bn'
-      ? currentBanner.title_bn || currentBanner.title
-      : currentBanner.title || currentBanner.title_bn;
-  const subheadline =
-    lang === 'bn'
-      ? currentBanner.subtitle_bn || currentBanner.subtitle
-      : currentBanner.subtitle || currentBanner.subtitle_bn;
-  const btnLabel =
-    lang === 'bn'
-      ? currentBanner.button_text_bn || currentBanner.button_text || 'অর্ডার করুন'
-      : currentBanner.button_text || currentBanner.button_text_bn || 'Order Now';
-  const btnBg = currentBanner.button_color || '#FF6B1A';
-  const showBtn = currentBanner.show_button !== false;
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || touchStartYRef.current === null || total <= 1) {
+      return;
+    }
+    const touch = e.touches[0];
+    const dx = touch.clientX - touchStartXRef.current;
+    const dy = touch.clientY - touchStartYRef.current;
+
+    if (!swipeAxisLockedRef.current) {
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+        swipeAxisLockedRef.current = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+      }
+    }
+
+    if (swipeAxisLockedRef.current === 'x') {
+      didSwipeMoveRef.current = true;
+      setIsDragging(true);
+      setDragOffsetX(dx);
+    }
+  };
+
+  const finishSwipe = () => {
+    if (swipeAxisLockedRef.current === 'x') {
+      if (dragOffsetX < -40) {
+        goToSlide(safeIndex + 1);
+      } else if (dragOffsetX > 40) {
+        goToSlide(safeIndex - 1);
+      }
+    }
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+    swipeAxisLockedRef.current = null;
+    setIsDragging(false);
+    setDragOffsetX(0);
+    setIsPaused(false);
+    window.setTimeout(() => {
+      didSwipeMoveRef.current = false;
+    }, 80);
+  };
+
+  // Mouse Drag Swipe Handlers
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (total <= 1 || e.button !== 0) return;
+    pointerActiveRef.current = true;
+    touchStartXRef.current = e.clientX;
+    touchStartYRef.current = e.clientY;
+    swipeAxisLockedRef.current = 'x';
+    didSwipeMoveRef.current = false;
+    setIsPaused(true);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!pointerActiveRef.current || touchStartXRef.current === null) return;
+    const dx = e.clientX - touchStartXRef.current;
+    if (Math.abs(dx) > 6) {
+      didSwipeMoveRef.current = true;
+      setIsDragging(true);
+      setDragOffsetX(dx);
+    }
+  };
+
+  const handleMouseUpOrLeave = () => {
+    if (!pointerActiveRef.current) return;
+    pointerActiveRef.current = false;
+    finishSwipe();
+  };
 
   return (
-    <div
+    <section
+      aria-label="Featured Offers"
+      className="select-none"
       onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onTouchStart={() => setIsPaused(true)}
-      onTouchEnd={() => setIsPaused(false)}
-      className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-[#18191C] text-white h-48 sm:h-64 md:h-72 shadow-md border border-slate-800/80 select-none group"
+      onMouseLeave={() => {
+        setIsPaused(false);
+        handleMouseUpOrLeave();
+      }}
     >
-      {/* Slide Background Image */}
-      <img
-        key={currentBanner.id + '-' + currentBanner.image_url}
-        src={currentBanner.image_url}
-        alt={headline}
-        referrerPolicy="no-referrer"
-        onClick={() => handleBannerAction(currentBanner)}
-        className="absolute inset-0 w-full h-full object-cover opacity-65 group-hover:scale-105 transition-transform duration-700 ease-out cursor-pointer"
-      />
-
-      {/* Rich Gradient Overlay for Text Readability */}
+      {/* Clean Rounded Horizontal Promo Banner Carousel */}
       <div
-        onClick={() => handleBannerAction(currentBanner)}
-        className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-black/20 cursor-pointer"
-      />
-
-      {/* Content Container */}
-      <div
-        onClick={() => handleBannerAction(currentBanner)}
-        className="relative z-10 h-full px-5 py-4 sm:px-8 sm:py-7 flex flex-col justify-between max-w-xl cursor-pointer"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={finishSwipe}
+        onTouchCancel={finishSwipe}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUpOrLeave}
+        className="relative overflow-hidden rounded-[20px] sm:rounded-3xl bg-[#2A0E07] shadow-[0_12px_30px_-10px_rgba(15,23,42,0.24)] cursor-grab active:cursor-grabbing"
       >
-        <div className="space-y-1.5 sm:space-y-2.5">
-          {/* Top Badges Row: Promo Code & Linked Item/Restaurant Chip */}
-          <div className="flex flex-wrap items-center gap-2">
-            {currentBanner.promo_code && (
-              <span
-                style={{ backgroundColor: btnBg }}
-                className="inline-block px-2.5 py-0.5 rounded-full text-white text-[10px] sm:text-xs font-extrabold uppercase tracking-wider shadow-xs"
+        <div
+          className={`flex will-change-transform ${
+            isDragging
+              ? 'transition-none'
+              : 'transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          }`}
+          style={{
+            transform: `translate3d(calc(-${safeIndex * 100}% + ${dragOffsetX}px), 0, 0)`,
+          }}
+        >
+          {slides.map((banner, idx) => {
+            const linkedFood =
+              banner.link_type === 'food' && banner.target_food_id
+                ? Store.getFoodById(banner.target_food_id)
+                : undefined;
+            const linkedRest =
+              banner.link_type === 'restaurant' && banner.target_restaurant_id
+                ? Store.getRestaurantById(banner.target_restaurant_id)
+                : undefined;
+
+            const headline =
+              lang === 'bn'
+                ? banner.title_bn || banner.title
+                : banner.title || banner.title_bn;
+            const subheadline =
+              lang === 'bn'
+                ? banner.subtitle_bn || banner.subtitle
+                : banner.subtitle || banner.subtitle_bn;
+            const btnLabel =
+              lang === 'bn'
+                ? banner.button_text_bn || banner.button_text || 'অর্ডার করুন'
+                : banner.button_text || banner.button_text_bn || 'Order now';
+            const showBtn = banner.show_button !== false;
+
+            const bannerImage =
+              banner.image_url || CURATED_FOOD_PHOTOS[idx % CURATED_FOOD_PHOTOS.length];
+            const headlineLines = headline.split('\n');
+
+            return (
+              <div
+                key={banner.id}
+                onClick={() => handleBannerAction(banner)}
+                className="w-full shrink-0 relative h-40 sm:h-52 md:h-58 bg-[#2A0E07] overflow-hidden cursor-pointer flex items-center"
               >
-                {currentBanner.promo_code}
-              </span>
-            )}
+                {/* Right-Aligned Appetizing Food Image */}
+                <img
+                  src={bannerImage}
+                  alt={headlineLines.join(' ')}
+                  referrerPolicy="no-referrer"
+                  className="absolute right-0 top-0 h-full w-[62%] sm:w-[56%] object-cover object-center select-none pointer-events-none"
+                />
 
-            {linkedFood && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-xs font-bold">
-                <Utensils className="w-3 h-3 text-amber-400" />
-                <span className="truncate max-w-[150px]">
-                  {lang === 'bn' ? linkedFood.name_bn : linkedFood.name}
-                </span>
-                <span className="text-amber-300 font-extrabold">
-                  • {formatPrice(linkedFood.price)}
-                </span>
-              </span>
-            )}
+                {/* Warm Editorial Crimson-Dark Left-to-Right Scrim */}
+                <div className="absolute inset-0 bg-gradient-to-r from-[#2D0D05] via-[#2D0D05]/88 via-[46%] to-transparent pointer-events-none" />
 
-            {linkedRest && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-xs font-bold">
-                <StoreIcon className="w-3 h-3 text-amber-400" />
-                <span className="truncate max-w-[170px]">
-                  {lang === 'bn' ? linkedRest.name_bn : linkedRest.name}
-                </span>
-              </span>
-            )}
-          </div>
+                {/* Left Copy & CTA */}
+                <div className="relative z-10 max-w-[66%] sm:max-w-[58%] px-4.5 sm:px-7 md:px-9 py-3.5 flex flex-col justify-center gap-2 sm:gap-2.5">
+                  {banner.promo_code && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-xs text-[#FFD54F] text-[10px] sm:text-xs font-bold tracking-wide w-fit">
+                      <Tag className="w-2.5 h-2.5" />
+                      <span className="font-mono">{banner.promo_code}</span>
+                    </span>
+                  )}
 
-          {/* Banner Title */}
-          <h2 className="text-lg sm:text-2xl md:text-3xl font-black leading-tight line-clamp-2 drop-shadow-xs">
-            {headline}
-          </h2>
+                  <h2 className="text-[19px] sm:text-2xl md:text-3xl font-extrabold leading-tight tracking-tight text-white line-clamp-2">
+                    {headlineLines.map((line, i) => (
+                      <span key={i} className="block">
+                        {line.split(/(%\d+|\d+%|৳\d+|\d+৳|[০-৯]+%)/g).map((part, pIdx) =>
+                          /^(%\d+|\d+%|৳\d+|\d+৳|[০-৯]+%)$/.test(part) ? (
+                            <span key={pIdx} className="text-[#FFD54F]">
+                              {part}
+                            </span>
+                          ) : (
+                            <React.Fragment key={pIdx}>{part}</React.Fragment>
+                          )
+                        )}
+                      </span>
+                    ))}
+                  </h2>
 
-          {/* Banner Subtitle */}
-          {subheadline && (
-            <p className="text-xs sm:text-sm text-slate-200 line-clamp-2 leading-relaxed max-w-md">
-              {subheadline}
-            </p>
-          )}
+                  {linkedFood ? (
+                    <p className="text-[11px] sm:text-xs font-semibold text-orange-300 truncate">
+                      {lang === 'bn' ? linkedFood.name_bn : linkedFood.name} ·{' '}
+                      {formatPrice(linkedFood.price)}
+                    </p>
+                  ) : linkedRest ? (
+                    <p className="text-[11px] sm:text-xs font-semibold text-orange-300 truncate">
+                      {lang === 'bn' ? linkedRest.name_bn : linkedRest.name}
+                    </p>
+                  ) : subheadline ? (
+                    <p className="hidden sm:block text-xs md:text-sm text-white/75 line-clamp-1">
+                      {subheadline}
+                    </p>
+                  ) : null}
+
+                  {showBtn && (
+                    <div className="pt-0.5">
+                      <span className="inline-flex items-center justify-center px-4.5 py-2 sm:px-6 sm:py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#e55a0d] text-white text-xs sm:text-sm font-extrabold shadow-md transition-colors">
+                        {btnLabel}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
-
-        {/* Clickable CTA Button */}
-        {showBtn && (
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleBannerAction(currentBanner);
-              }}
-              style={{ backgroundColor: btnBg }}
-              className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-            >
-              <span>{btnLabel}</span>
-              <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
-          </div>
-        )}
       </div>
 
-      {/* Left / Right Manual Navigation Arrows (Shown when > 1 slide) */}
-      {slides.length > 1 && (
-        <>
-          <button
-            type="button"
-            onClick={goPrev}
-            aria-label="Previous Banner"
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/45 hover:bg-black/70 text-white border border-white/20 backdrop-blur-xs flex items-center justify-center transition-all cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={goNext}
-            aria-label="Next Banner"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/45 hover:bg-black/70 text-white border border-white/20 backdrop-blur-xs flex items-center justify-center transition-all cursor-pointer"
-          >
-            <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-
-          {/* Bottom Slide Indicator Dots */}
-          <div className="absolute bottom-3 right-4 z-20 flex items-center gap-1.5">
-            {slides.map((s, idx) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setCurrentIndex(idx);
-                }}
-                aria-label={`Slide ${idx + 1}`}
-                className={`h-2 rounded-full transition-all cursor-pointer ${
-                  idx === safeIndex ? 'w-6 bg-[#FF6B1A]' : 'w-2 bg-white/50 hover:bg-white/80'
-                }`}
-              />
-            ))}
-          </div>
-        </>
+      {/* Clean Circular Pagination Dots Directly Below Banner Card */}
+      {total > 1 && (
+        <div className="mt-2.5 flex items-center justify-center gap-2">
+          {slides.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => goToSlide(idx)}
+              aria-label={`Slide ${idx + 1}`}
+              className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
+                idx === safeIndex
+                  ? 'w-2.5 bg-[#FF6B1A] scale-110'
+                  : 'w-2.5 bg-slate-300/80 hover:bg-slate-400'
+              }`}
+            />
+          ))}
+        </div>
       )}
-    </div>
+    </section>
   );
 };

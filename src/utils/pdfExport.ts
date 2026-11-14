@@ -330,8 +330,7 @@ export function exportPayoutReportToPdf(options: PayoutPdfReportOptions): void {
     pCtx.fillStyle = '#64748B';
     pCtx.font = '500 13px "Hind Siliguri", "Inter", sans-serif';
     pCtx.fillText(
-      options.footerNote ||
-        'PenguFood Admin Official Accounting & Payout Statement • স্বয়ংক্রিয়ভাবে জেনারেটেড পিডিএফ রিপোর্ট',
+      options.footerNote || 'পেঙ্গুফুড অ্যাডমিন পে-আউট ও অ্যাকাউন্টিং স্টেটমেন্ট',
       MARGIN_X,
       footerY
     );

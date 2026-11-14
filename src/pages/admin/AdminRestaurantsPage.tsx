@@ -1167,11 +1167,8 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 </div>
                 <div>
                   <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
-                    রেস্তোরাঁ কার্ড ডিজাইন স্টুডিও — {editingRestaurant.name_bn || editingRestaurant.name}
+                    কার্ড ডিজাইন — {editingRestaurant.name_bn || editingRestaurant.name}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    রেস্তোরাঁ নিজেই তাদের লোগো ও কভার যোগ করবে; অ্যাডমিন এখান থেকে হোমপেজ স্লাইডার কার্ডটি ডিজাইন করতে পারবেন
-                  </p>
                 </div>
               </div>
               <button
@@ -1198,9 +1195,6 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     <div className="text-[11px] text-slate-500">
                       মালিক: {editingRestaurant.owner_name || 'N/A'} • {editingRestaurant.address_bn || editingRestaurant.address}
                     </div>
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
-                      ℹ️ লোগো ও কভার ফটো রেস্তোরাঁ তাদের নিজস্ব প্যানেল থেকে পরিবর্তন করতে পারবে
-                    </span>
                   </div>
                 </div>
                 {editingRestaurant.banner_url && (
@@ -1249,13 +1243,13 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
               <div className="bg-orange-50/50 border border-orange-200/80 rounded-2xl p-4 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-[#202124] uppercase tracking-wider">
                   <Palette className="w-4 h-4 text-[#FF6B1A]" />
-                  <span>কার্ড কাস্টমাইজেশন স্টুডিও (Card Design)</span>
+                  <span>কার্ড কাস্টমাইজেশন</span>
                 </div>
 
                 {/* 1. Card Layout Style */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-2">
-                    ১. কার্ডের লেআউট স্টাইল বেছে নিন (Layout Style)
+                    ১. কার্ডের লেআউট স্টাইল
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {(
@@ -1355,7 +1349,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      কার্ডের রঙ ১ (BG Start)
+                      কার্ডের রঙ ১
                     </label>
                     <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
                       <input
@@ -1376,7 +1370,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      গ্রেডিয়েন্ট রঙ ২ (BG End)
+                      গ্রেডিয়েন্ট রঙ ২
                     </label>
                     <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
                       <input
@@ -1399,7 +1393,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      লেখার রঙ (Text Color)
+                      লেখার রঙ
                     </label>
                     <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
                       <input
@@ -1422,7 +1416,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      ব্যাজের রঙ (Badge BG)
+                      ব্যাজের রঙ
                     </label>
                     <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
                       <input
@@ -1462,7 +1456,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      বর্ডার ফ্রেম স্টাইল (Border Style)
+                      বর্ডার ফ্রেম স্টাইল
                     </label>
                     <div className="grid grid-cols-3 gap-2">
                       {(
@@ -1496,7 +1490,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    অনুমোদন অবস্থা (Approval)
+                    অনুমোদন অবস্থা
                   </label>
                   <select
                     value={approvalStatus}
@@ -1509,9 +1503,9 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                         : 'border-rose-300 bg-rose-50 text-rose-800'
                     }`}
                   >
-                    <option value="approved">অনুমোদিত (Approved)</option>
-                    <option value="pending">অপেক্ষমান (Pending)</option>
-                    <option value="rejected">স্থগিত (Rejected)</option>
+                    <option value="approved">অনুমোদিত</option>
+                    <option value="pending">অপেক্ষমান</option>
+                    <option value="rejected">স্থগিত</option>
                   </select>
                 </div>
 
@@ -1563,7 +1557,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     onClick={() => setIsModalOpen(false)}
                     className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
-                    বাতিল (Cancel)
+                    বাতিল
                   </button>
                   <button
                     type="submit"
@@ -1604,7 +1598,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 onClick={() => setDeleteConfirmRest(null)}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                বাতিল (Cancel)
+                বাতিল
               </button>
               <button
                 type="button"
@@ -1712,11 +1706,8 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900">
-                    সকল রেস্তোরাঁর জন্য কমিশন নিয়ন্ত্রণ
+                    সকল রেস্তোরাঁর জন্য কমিশন নির্ধারণ
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    এক ক্লিকে সমস্ত রেস্তোরাঁর কমিশন হার আপডেট করুন
-                  </p>
                 </div>
               </div>
               <button

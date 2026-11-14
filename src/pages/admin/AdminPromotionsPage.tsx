@@ -294,9 +294,6 @@ export const AdminPromotionsPage: React.FC = () => {
               ? 'স্লাইড ব্যানার, নোটিফিকেশন ও প্রমোশন ম্যানেজমেন্ট'
               : 'Slide Banners, Notifications & Promotions'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            হোমপেজের টপ স্লাইড ব্যানার (অটো/ম্যানুয়াল স্লাইড, খাবার/রেস্তোরাঁ লিংক ও বাটন প্রিভিউ), প্রোমো কোড এবং নোটিফিকেশন নিয়ন্ত্রণ করুন
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -326,11 +323,8 @@ export const AdminPromotionsPage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                হোমপেজ টপ স্লাইড ব্যানার কন্ট্রোল ও লাইভ প্রিভিউ (Top Slide Banner Studio)
+                হোমপেজ স্লাইড ব্যানার
               </h2>
-              <p className="text-xs text-slate-500">
-                ব্যানার অটো স্লাইড হবে নাকি ম্যানুয়াল স্লাইড হবে তা সেট করুন এবং প্রতিটি ব্যানারে খাবার বা রেস্তোরাঁর লিংক যুক্ত করুন
-              </p>
             </div>
           </div>
 
@@ -354,7 +348,7 @@ export const AdminPromotionsPage: React.FC = () => {
                 }`}
               >
                 <Play className="w-3 h-3" />
-                <span>অটো স্লাইড (Auto)</span>
+                <span>অটো স্লাইড</span>
               </button>
               <button
                 type="button"
@@ -367,7 +361,7 @@ export const AdminPromotionsPage: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span>ম্যানুয়াল স্লাইড (Manual)</span>
+                <span>ম্যানুয়াল</span>
               </button>
             </div>
 
@@ -559,11 +553,8 @@ export const AdminPromotionsPage: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                কাস্টমারদের ইন-অ্যাপ নোটিফিকেশন পাঠান (Push In-App Notification)
+                কাস্টমারদের ইন-অ্যাপ নোটিফিকেশন পাঠান
               </h2>
-              <p className="text-xs text-slate-500">
-                এখান থেকে পাঠানো মেসেজ সাথে সাথে কাস্টমার অ্যাপের হেডারের নোটিফিকেশন বেল আইকনে দেখা যাবে
-              </p>
             </div>
           </div>
 
@@ -579,7 +570,7 @@ export const AdminPromotionsPage: React.FC = () => {
           <div className="md:col-span-5 space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                নোটিফিকেশন শিরোনাম (Title) *
+                নোটিফিকেশন শিরোনাম *
               </label>
               <input
                 type="text"
@@ -621,10 +612,10 @@ export const AdminPromotionsPage: React.FC = () => {
                   onChange={(e) => setNotifTargetRoute(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
                 >
-                  <option value="/">হোম পেজ (Home)</option>
-                  <option value="/menu">সকল খাবার (Menu)</option>
-                  <option value="/orders">অর্ডার পেজ (Orders)</option>
-                  <option value="/cart">শপিং কার্ট (Cart)</option>
+                  <option value="/">হোম পেজ</option>
+                  <option value="/menu">সকল খাবার</option>
+                  <option value="/orders">অর্ডার পেজ</option>
+                  <option value="/cart">কার্ট</option>
                 </select>
               </div>
             </div>
@@ -633,7 +624,7 @@ export const AdminPromotionsPage: React.FC = () => {
           <div className="md:col-span-7 flex flex-col justify-between space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                নোটিফিকেশনের বিস্তারিত বার্তা (Message) *
+                বিস্তারিত বার্তা *
               </label>
               <textarea
                 rows={2}
@@ -687,7 +678,7 @@ export const AdminPromotionsPage: React.FC = () => {
                 title="সকল পাঠানো নোটিফিকেশন মুছে ফেলুন"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>সব মুছুন (Clear All)</span>
+                <span>সব মুছুন</span>
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto pr-1">
@@ -786,7 +777,7 @@ export const AdminPromotionsPage: React.FC = () => {
               </div>
 
               <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400">Customer Checkout Coupon</span>
+                <span className="text-[11px] text-slate-400">চেকআউট কুপন</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -828,7 +819,7 @@ export const AdminPromotionsPage: React.FC = () => {
             <form onSubmit={handleSavePromo} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  প্রোমো কোড (Promo Code) *
+                  প্রোমো কোড *
                 </label>
                 <input
                   type="text"
@@ -910,7 +901,7 @@ export const AdminPromotionsPage: React.FC = () => {
                   onChange={(e) => setPromoActive(e.target.checked)}
                   className="w-4 h-4 text-[#FF6B1A] rounded"
                 />
-                <span>কুপনটি সচল (Active for Customer Checkout)</span>
+                <span>কুপনটি সচল রাখুন</span>
               </label>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
@@ -940,11 +931,8 @@ export const AdminPromotionsPage: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-lg font-extrabold text-slate-900">
-                  {editingCamp ? 'স্লাইড ব্যানার এডিট ও প্রিভিউ' : 'নতুন স্লাইড ব্যানার তৈরি করুন'}
+                  {editingCamp ? 'স্লাইড ব্যানার এডিট' : 'নতুন স্লাইড ব্যানার'}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  নিচের লাইভ প্রিভিউ দেখে ব্যানারের লেখা, ছবি, খাবার/রেস্তোরাঁর লিংক ও বাটন সেট করুন
-                </p>
               </div>
               <button
                 onClick={() => setIsCampModalOpen(false)}
@@ -959,7 +947,7 @@ export const AdminPromotionsPage: React.FC = () => {
               <div className="flex items-center justify-between text-[11px] font-extrabold text-[#FF6B1A] uppercase tracking-wider px-1">
                 <span className="flex items-center gap-1.5">
                   <Eye className="w-3.5 h-3.5" />
-                  <span>লাইভ ব্যানার প্রিভিউ (Live Customer Preview)</span>
+                  <span>লাইভ ব্যানার প্রিভিউ</span>
                 </span>
                 <span className="text-slate-500 font-semibold">
                   {campLinkType === 'food'
@@ -982,7 +970,7 @@ export const AdminPromotionsPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    ব্যানার হেডলাইন (Headline) *
+                    ব্যানার হেডলাইন *
                   </label>
                   <input
                     type="text"
@@ -1030,7 +1018,7 @@ export const AdminPromotionsPage: React.FC = () => {
               {/* Target Link Selection: Food Item, Restaurant, Menu, or Custom URL */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/90 space-y-3">
                 <label className="block text-xs font-extrabold text-slate-800">
-                  ব্যানারে বা বাটনে ক্লিক করলে কোথায় নিয়ে যাবে? (Target Link)
+                  ব্যানারে ক্লিক করলে কোথায় নিয়ে যাবে?
                 </label>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-bold">
@@ -1178,7 +1166,7 @@ export const AdminPromotionsPage: React.FC = () => {
                       onChange={(e) => setCampShowButton(e.target.checked)}
                       className="w-4 h-4 text-[#FF6B1A] rounded"
                     />
-                    <span>ব্যানারে ক্লিকেবল বাটন দেখান (Clickable Action Button)</span>
+                    <span>ব্যানারে বাটন দেখান</span>
                   </label>
                 </div>
 
@@ -1186,7 +1174,7 @@ export const AdminPromotionsPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        বাটনের লেখা (Button Text)
+                        বাটনের লেখা
                       </label>
                       <input
                         type="text"
@@ -1202,7 +1190,7 @@ export const AdminPromotionsPage: React.FC = () => {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        বাটনের রঙ (Button Color)
+                        বাটনের রঙ
                       </label>
                       <div className="flex items-center gap-2">
                         {BUTTON_COLOR_PRESETS.map((preset) => (
@@ -1246,7 +1234,7 @@ export const AdminPromotionsPage: React.FC = () => {
                   onChange={(e) => setCampActive(e.target.checked)}
                   className="w-4 h-4 text-[#FF6B1A] rounded"
                 />
-                <span>হোমপেজের টপ স্লাইডারে প্রদর্শন করুন (Active Slide Banner)</span>
+                <span>হোমপেজ স্লাইডারে দেখান</span>
               </label>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">

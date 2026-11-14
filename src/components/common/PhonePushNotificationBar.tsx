@@ -1,41 +1,17 @@
-import { Bell, BellRing, Download, X } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Store, subscribeToStore } from '../../services/store';
 import {
   getOrderStatusNotificationContent,
   registerPushServiceWorker,
-  requestBrowserNotificationPermission,
   showBrowserNotification,
   subscribeToPushNotifications,
 } from '../../utils/notifications';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
 
 interface PhonePushNotificationBarProps {
   role: 'customer' | 'admin' | 'rider' | 'partner';
 }
 
 export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> = ({ role }) => {
-  const [permission, setPermission] = useState<NotificationPermission>(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      return Notification.permission;
-    }
-    return 'default';
-  });
-
-  const [dismissed, setDismissed] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return sessionStorage.getItem(`pengufood_push_bar_dismissed_${role}`) === '1';
-    }
-    return false;
-  });
-
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalone, setIsStandalone] = useState(false);
-
   // Track previous orders & custom notifications to detect real-time changes
   const prevOrdersMapRef = useRef<
     Map<string, { status: string; assignedRiderId?: string }>
@@ -44,27 +20,92 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
   const initializedRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
+    let promptTimer: number | null = null;
+    let inFlight = false;
+    const promptedStorageKey = `pengufood_notif_prompted_${role}_v1`;
+
+    const cleanupGestureListeners = () => {
+      if (typeof window === 'undefined') return;
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+
+    const requestNativeSystemPermission = async (fromUserGesture: boolean) => {
+      if (cancelled || inFlight) return;
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission !== 'default') {
+        cleanupGestureListeners();
+        return;
+      }
+
+      inFlight = true;
+      try {
+        await subscribeToPushNotifications(role);
+      } finally {
+        inFlight = false;
+      }
+
+      const currentPerm = Notification.permission;
+      if (currentPerm !== 'default' || fromUserGesture) {
+        try {
+          localStorage.setItem(promptedStorageKey, '1');
+        } catch {
+          // ignore
+        }
+        cleanupGestureListeners();
+      }
+    };
+
+    function handleFirstGesture() {
+      if (typeof window === 'undefined' || !('Notification' in window)) {
+        cleanupGestureListeners();
+        return;
+      }
+      if (Notification.permission !== 'default') {
+        cleanupGestureListeners();
+        return;
+      }
+      void requestNativeSystemPermission(true);
+    }
+
     registerPushServiceWorker().then(() => {
+      if (cancelled) return;
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         subscribeToPushNotifications(role);
       }
     });
 
-    if (typeof window !== 'undefined') {
-      const standalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as any).standalone === true;
-      setIsStandalone(standalone);
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      let alreadyPrompted = false;
+      try {
+        alreadyPrompted = localStorage.getItem(promptedStorageKey) === '1';
+      } catch {
+        alreadyPrompted = false;
+      }
+
+      if (!alreadyPrompted) {
+        // Attach fallback gesture listener in case mobile browser blocks non-gesture prompt on load
+        window.addEventListener('pointerdown', handleFirstGesture, { capture: true, passive: true });
+        window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
+
+        // Trigger native Allow / Deny system prompt automatically on first app entry
+        const splashPending =
+          role === 'customer' && sessionStorage.getItem('pengufood_splash_seen') !== 'true';
+        const delayMs = splashPending ? 1750 : 250;
+
+        promptTimer = window.setTimeout(() => {
+          void requestNativeSystemPermission(false);
+        }, delayMs);
+      }
     }
 
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      cancelled = true;
+      if (promptTimer !== null) {
+        window.clearTimeout(promptTimer);
+      }
+      cleanupGestureListeners();
     };
   }, [role]);
 
@@ -450,86 +491,5 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
     return () => unsub();
   }, [role]);
 
-  const handleEnableNotifications = async () => {
-    await requestBrowserNotificationPermission(role);
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setPermission(Notification.permission);
-    }
-  };
-
-  const handleInstallApp = async () => {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    await deferredPrompt.userChoice;
-    setDeferredPrompt(null);
-  };
-
-  const handleDismiss = () => {
-    setDismissed(true);
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem(`pengufood_push_bar_dismissed_${role}`, '1');
-    }
-  };
-
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return null;
-  }
-
-  // If permission already granted or user dismissed, stay hidden while listening silently in background
-  if (permission === 'granted' || dismissed) {
-    return null;
-  }
-
-  return (
-    <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2 shadow-sm border-b border-emerald-500/20 relative z-50">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center shrink-0">
-            <BellRing className="w-3.5 h-3.5 text-emerald-400" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-white leading-tight truncate">
-              {permission === 'denied'
-                ? 'ব্রাউজার সেটিংস থেকে Notification "Allow" করুন'
-                : 'লাইভ অর্ডার ও ডেলিভারি আপডেট পেতে চান?'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {permission !== 'denied' && (
-            <button
-              type="button"
-              onClick={handleEnableNotifications}
-              className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-sm transition-all cursor-pointer active:scale-95"
-            >
-              <Bell className="w-3 h-3 fill-slate-950" />
-              <span>Allow</span>
-            </button>
-          )}
-
-          {deferredPrompt && !isStandalone && (
-            <button
-              type="button"
-              onClick={handleInstallApp}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-medium text-xs border border-white/15 transition-all cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">ইনস্টল</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="p-1 text-slate-400 hover:text-white rounded-full transition-colors cursor-pointer"
-            aria-label="Dismiss notification prompt"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return null;
 };
-

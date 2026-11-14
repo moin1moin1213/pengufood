@@ -434,7 +434,7 @@ export const AdminRidersPage: React.FC = () => {
                   <th className="py-2.5 px-3 text-center">স্ট্যাটাস</th>
                   <th className="py-2.5 px-3 text-right">ডেলিভারি</th>
                   <th className="py-2.5 px-3 text-right">বাইক দূরত্ব</th>
-                  <th className="py-2.5 px-3 text-right">মোট আয় (Earned)</th>
+                  <th className="py-2.5 px-3 text-right">মোট আয়</th>
                   <th className="py-2.5 px-3 text-right">বকেয়া পে-আউট</th>
                   <th className="py-2.5 px-3 text-right">হাতে জমা COD</th>
                   <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
@@ -845,7 +845,7 @@ export const AdminRidersPage: React.FC = () => {
             <form onSubmit={handleSave} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  শহর / লোকেশন পার্টিশন (`location_id`) *
+                  শহর / এলাকা *
                 </label>
                 <select
                   value={locationId}
@@ -854,7 +854,7 @@ export const AdminRidersPage: React.FC = () => {
                 >
                   {cities.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name_bn} ({c.name}) — [{c.id}]
+                      {c.name_bn} ({c.name})
                     </option>
                   ))}
                 </select>
@@ -894,7 +894,7 @@ export const AdminRidersPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    মোবাইল নম্বর (Phone) *
+                    মোবাইল নম্বর *
                   </label>
                   <input
                     type="tel"
@@ -907,7 +907,7 @@ export const AdminRidersPage: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    লগইন পাসওয়ার্ড (Password)
+                    লগইন পাসওয়ার্ড
                   </label>
                   <input
                     type="text"
@@ -948,16 +948,16 @@ export const AdminRidersPage: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    স্ট্যাটাস (Status)
+                    স্ট্যাটাস
                   </label>
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value as 'online' | 'offline' | 'busy')}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
                   >
-                    <option value="online">অনলাইন (Online)</option>
-                    <option value="offline">অফলাইন (Offline)</option>
-                    <option value="busy">ব্যস্ত (Busy)</option>
+                    <option value="online">অনলাইন</option>
+                    <option value="offline">অফলাইন</option>
+                    <option value="busy">ব্যস্ত</option>
                   </select>
                 </div>
               </div>
@@ -1002,7 +1002,7 @@ export const AdminRidersPage: React.FC = () => {
                   onChange={(e) => setIsVerified(e.target.checked)}
                   className="w-4 h-4 text-[#FF6B1A] rounded"
                 />
-                <span>রাইডার ভেরিফাইড (Verified & Approved for Dispatch)</span>
+                <span>ভেরিফাইড ও অনুমোদিত</span>
               </label>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
@@ -1250,7 +1250,7 @@ export const AdminRidersPage: React.FC = () => {
                 onClick={() => setDeleteConfirmRider(null)}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
-                বাতিল (Cancel)
+                বাতিল
               </button>
               <button
                 type="button"

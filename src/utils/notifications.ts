@@ -70,12 +70,18 @@ export async function subscribeToPushNotifications(
     return { granted: false, registration: null, subscription: null };
   }
 
-  const registration = await registerPushServiceWorker();
+  const registrationPromise = registerPushServiceWorker();
 
   let permission = Notification.permission;
   if (permission === 'default') {
-    permission = await Notification.requestPermission();
+    try {
+      permission = await Notification.requestPermission();
+    } catch {
+      permission = Notification.permission;
+    }
   }
+
+  const registration = await registrationPromise;
 
   if (permission !== 'granted') {
     return { granted: false, registration, subscription: null };

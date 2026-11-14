@@ -5,8 +5,9 @@ import { AuthProvider } from '../../src/context/AuthContext';
 import { CartProvider } from '../../src/context/CartContext';
 import { FavoritesProvider } from '../../src/context/FavoritesContext';
 import { LanguageProvider } from '../../src/context/LanguageContext';
-import { RestaurantAuthPage } from '../../src/pages/restaurant/RestaurantAuthPage';
+import { RestaurantAuthPage, RESTAURANT_SESSION_KEY } from '../../src/pages/restaurant/RestaurantAuthPage';
 import { RestaurantDashboardPage } from '../../src/pages/restaurant/RestaurantDashboardPage';
+import { PartnerSplashScreen } from '../../src/components/restaurant/PartnerSplashScreen';
 import { Store, subscribeToStore } from '../../src/services/store';
 
 function PartnerWebsiteContent() {
@@ -43,27 +44,38 @@ function PartnerWebsiteContent() {
   const [pathname] = currentRoute.split('?');
   const hasSession =
     typeof window !== 'undefined'
-      ? Boolean(localStorage.getItem('pengufood_restaurant_session_v1'))
+      ? Boolean(localStorage.getItem(RESTAURANT_SESSION_KEY))
       : false;
 
+  const isAuthPath =
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname === '/partner/login' ||
+    pathname === '/partner/register' ||
+    pathname === '/restaurant/login' ||
+    pathname === '/restaurant/register';
+
   const showDashboard =
-    hasSession &&
-    pathname !== '/login' &&
-    pathname !== '/register' &&
-    pathname !== '/restaurant/login' &&
-    pathname !== '/restaurant/register';
+    !isAuthPath &&
+    (hasSession ||
+      pathname === '/dashboard' ||
+      pathname === '/partner/dashboard' ||
+      pathname === '/restaurant/dashboard');
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col text-[#202124]">
+    <div className="min-h-screen bg-[#FAFAFA] flex flex-col text-[#202124]">
+      <PartnerSplashScreen />
       <PhonePushNotificationBar role="partner" />
-      <div className="flex-1 flex flex-col pb-20 md:pb-0">
-        {showDashboard || pathname === '/dashboard' || pathname === '/restaurant/dashboard' ? (
+      <div className="flex-1 flex flex-col">
+        {showDashboard ? (
           <RestaurantDashboardPage navigate={navigate} />
         ) : (
           <RestaurantAuthPage navigate={navigate} />
         )}
       </div>
-      <PortalFooter portal="partner" />
+      <div className="hidden md:block">
+        <PortalFooter portal="partner" />
+      </div>
     </div>
   );
 }
