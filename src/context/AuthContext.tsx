@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Store } from '../services/store';
 import { Profile } from '../types';
+import {
+  hashPasswordOneWay,
+  sanitizeCustomerProfile,
+  verifyPasswordOneWay,
+} from '../utils/passwordHash';
 
 interface AuthContextType {
   currentUser: Profile | null;
@@ -11,14 +16,22 @@ interface AuthContextType {
     oldPass: string,
     newPass: string
   ) => Promise<{ success: boolean; message?: string }>;
-  loginCustomer: (phone: string, password?: string) => { success: boolean; message?: string };
+  loginCustomer: (
+    phone: string,
+    password?: string
+  ) => Promise<{ success: boolean; message?: string }>;
   registerCustomer: (
     name: string,
     phone: string,
     password?: string,
     address?: string,
     area?: string
-  ) => { success: boolean; message?: string };
+  ) => Promise<{ success: boolean; message?: string }>;
+  changeCustomerPassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ success: boolean; message?: string }>;
+  syncResetCustomerPasswordLocal: (phone: string, newPassword: string) => Promise<void>;
   logout: () => void;
   updateCurrentUser: (updates: Partial<Profile>) => void;
 }
@@ -28,6 +41,12 @@ const LEGACY_AUTH_STORAGE_KEY = 'pengufood_auth_session_v2_prod';
 const ADMIN_TOKEN_SESSION_KEY = 'pengufood_admin_hmac_token_v4';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function normalizeCustomerPhone(phone: string): string {
+  const digits = String(phone || '').trim().replace(/[-\s+]/g, '');
+  if (digits.startsWith('8801') && digits.length === 13) return digits.slice(2);
+  return digits.slice(-11);
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<Profile | null>(() => {
@@ -46,7 +65,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             parsed.id !== 'admin-master' &&
             parsed.full_name !== 'PenguFood Administrator'
           ) {
-            return parsed;
+            return sanitizeCustomerProfile(parsed);
           }
         }
       } catch {
@@ -67,10 +86,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return false;
   });
 
+  // Automatically upgrade any legacy plaintext customer passwords in local storage to one-way PBKDF2 hashes
+  useEffect(() => {
+    let cancelled = false;
+    const migrateLegacyLocalPasswords = async () => {
+      try {
+        const profiles = Store.getProfiles();
+        for (const prof of profiles) {
+          if (cancelled) return;
+          if (prof && prof.role === 'customer' && prof.password) {
+            const legacyPlain = prof.password;
+            const verifier = prof.password_verifier || (await hashPasswordOneWay(legacyPlain));
+            const upgraded: Profile = { ...prof, password_verifier: verifier };
+            delete upgraded.password;
+            Store.saveProfile(upgraded);
+          }
+        }
+      } catch {
+        // ignore migration error
+      }
+    };
+    void migrateLegacyLocalPasswords();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       if (currentUser && currentUser.role === 'customer') {
-        localStorage.setItem(CUSTOMER_AUTH_STORAGE_KEY, JSON.stringify(currentUser));
+        localStorage.setItem(
+          CUSTOMER_AUTH_STORAGE_KEY,
+          JSON.stringify(sanitizeCustomerProfile(currentUser))
+        );
       } else {
         localStorage.removeItem(CUSTOMER_AUTH_STORAGE_KEY);
       }
@@ -162,9 +210,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Strict Customer Login
-  const loginCustomer = (phone: string, password = ''): { success: boolean; message?: string } => {
-    const cleanPhone = phone.trim().replace(/[-\s]/g, '');
+  // One-Way Cryptographic Customer Login (Server Scrypt + Local PBKDF2 Offline Fallback)
+  const loginCustomer = async (
+    phone: string,
+    password = ''
+  ): Promise<{ success: boolean; message?: string }> => {
+    const cleanPhone = normalizeCustomerPhone(phone);
+    const cleanPass = password.trim();
+
     if (!cleanPhone || cleanPhone.length < 11) {
       return {
         success: false,
@@ -172,7 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    if (!password.trim()) {
+    if (!cleanPass) {
       return {
         success: false,
         message: 'অনুগ্রহ করে আপনার পাসওয়ার্ড দিন / Please enter your password',
@@ -180,11 +233,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const profiles = Store.getProfiles();
-    const existing = profiles.find(
-      (p) => p.phone === cleanPhone && p.role === 'customer' && p.id !== 'admin-master'
+    const localExisting = profiles.find(
+      (p) =>
+        normalizeCustomerPhone(p.phone) === cleanPhone &&
+        p.role === 'customer' &&
+        p.id !== 'admin-master'
     );
 
-    if (!existing) {
+    // 1. Verify against server-side Scrypt vault first
+    try {
+      const response = await fetch('/api/customer/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone, password: cleanPass }),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (response.ok && data?.success && data?.profile) {
+        const oneWayVerifier = await hashPasswordOneWay(cleanPass);
+        const mergedProfile: Profile = {
+          ...(localExisting || {}),
+          ...sanitizeCustomerProfile(data.profile),
+          password_verifier: oneWayVerifier,
+        };
+        delete mergedProfile.password;
+        Store.saveProfile(mergedProfile);
+        setCurrentUser(sanitizeCustomerProfile(mergedProfile));
+        return { success: true };
+      }
+
+      if (response.status === 401) {
+        return {
+          success: false,
+          message:
+            data?.message ||
+            'পাসওয়ার্ড সঠিক নয়! আবার চেষ্টা করুন। / Incorrect password! Please try again.',
+        };
+      }
+
+      // If not yet in server vault, fall through to check local one-way verifier (or legacy profile)
+      if (!data?.notFoundOnServer && response.status !== 404) {
+        if (data?.message && !localExisting) {
+          return { success: false, message: data.message };
+        }
+      }
+    } catch {
+      // Offline / network fallback handled below
+    }
+
+    // 2. Fallback check against local one-way PBKDF2 verifier (for offline / legacy local accounts)
+    if (!localExisting) {
       return {
         success: false,
         message:
@@ -192,26 +290,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    if (!existing.password || existing.password !== password.trim()) {
+    let localVerified = false;
+    if (localExisting.password_verifier) {
+      localVerified = await verifyPasswordOneWay(cleanPass, localExisting.password_verifier);
+    } else if (localExisting.password) {
+      localVerified = localExisting.password === cleanPass;
+    }
+
+    if (!localVerified) {
       return {
         success: false,
         message: 'পাসওয়ার্ড সঠিক নয়! আবার চেষ্টা করুন। / Incorrect password! Please try again.',
       };
     }
 
-    setCurrentUser(existing);
+    // Upgrade & sync local account cleanly into server Scrypt vault + remove any plaintext password
+    const oneWayVerifier =
+      localExisting.password_verifier || (await hashPasswordOneWay(cleanPass));
+    const upgraded: Profile = {
+      ...localExisting,
+      password_verifier: oneWayVerifier,
+    };
+    delete upgraded.password;
+    Store.saveProfile(upgraded);
+
+    fetch('/api/customer/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: upgraded.id,
+        name: upgraded.full_name,
+        phone: cleanPhone,
+        password: cleanPass,
+        address: upgraded.address,
+        delivery_area: upgraded.delivery_area,
+      }),
+    }).catch(() => {});
+
+    setCurrentUser(sanitizeCustomerProfile(upgraded));
     return { success: true };
   };
 
-  // Customer Sign Up
-  const registerCustomer = (
+  // Customer Sign Up with One-Way Scrypt & PBKDF2 Hashing (never stores plaintext password)
+  const registerCustomer = async (
     name: string,
     phone: string,
     password = '',
     address?: string,
     area?: string
-  ): { success: boolean; message?: string } => {
-    const cleanPhone = phone.trim().replace(/[-\s]/g, '');
+  ): Promise<{ success: boolean; message?: string }> => {
+    const cleanPhone = normalizeCustomerPhone(phone);
     const cleanName = name.trim();
     const cleanPassword = password.trim();
 
@@ -236,9 +364,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const profiles = Store.getProfiles();
     const alreadyExists = profiles.find(
-      (p) => p.phone === cleanPhone && p.role === 'customer' && p.id !== 'admin-master'
+      (p) =>
+        normalizeCustomerPhone(p.phone) === cleanPhone &&
+        p.role === 'customer' &&
+        p.id !== 'admin-master'
     );
-    if (alreadyExists && alreadyExists.password) {
+    if (alreadyExists && (alreadyExists.password_verifier || alreadyExists.password)) {
       return {
         success: false,
         message:
@@ -246,20 +377,176 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
+    const profileId = alreadyExists?.id || `cust-${Date.now()}`;
+    const oneWayVerifier = await hashPasswordOneWay(cleanPassword);
+
+    try {
+      const response = await fetch('/api/customer/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: profileId,
+          name: cleanName,
+          phone: cleanPhone,
+          password: cleanPassword,
+          address: address?.trim() || alreadyExists?.address || '',
+          delivery_area: area || alreadyExists?.delivery_area || '',
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (response.status === 409) {
+        return {
+          success: false,
+          message:
+            data?.message ||
+            'এই মোবাইল নম্বর দিয়ে আগেই সাইন আপ করা হয়েছে! অনুগ্রহ করে লগইন করুন। / This phone number is already registered! Please Login.',
+        };
+      }
+      if (!response.ok && data?.message && response.status >= 400 && response.status < 500) {
+        return { success: false, message: data.message };
+      }
+    } catch {
+      // Offline fallback proceeds with PBKDF2 one-way hash
+    }
+
     const newProfile: Profile = {
-      id: alreadyExists?.id || `cust-${Date.now()}`,
+      id: profileId,
       full_name: cleanName,
       phone: cleanPhone,
-      password: cleanPassword,
+      password_verifier: oneWayVerifier,
       role: 'customer',
       address: address?.trim() || alreadyExists?.address || '',
       delivery_area: area || alreadyExists?.delivery_area || '',
       created_at: alreadyExists?.created_at || new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     };
 
     Store.saveProfile(newProfile);
-    setCurrentUser(newProfile);
+    setCurrentUser(sanitizeCustomerProfile(newProfile));
     return { success: true };
+  };
+
+  // Change Password (Requires verification of currentPassword — existing password is never readable)
+  const changeCustomerPassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message?: string }> => {
+    if (!currentUser) {
+      return { success: false, message: 'অনুগ্রহ করে প্রথমে লগইন করুন।' };
+    }
+    const cleanCurrent = currentPassword.trim();
+    const cleanNew = newPassword.trim();
+
+    if (!cleanCurrent) {
+      return {
+        success: false,
+        message: 'বর্তমান পাসওয়ার্ড দিন / Please enter your current password',
+      };
+    }
+    if (cleanNew.length < 4) {
+      return {
+        success: false,
+        message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে / New password must be at least 4 characters',
+      };
+    }
+
+    const cleanPhone = normalizeCustomerPhone(currentUser.phone);
+    const localRec = Store.getProfiles().find(
+      (p) => p.id === currentUser.id || normalizeCustomerPhone(p.phone) === cleanPhone
+    );
+
+    if (localRec?.password_verifier) {
+      const localOk = await verifyPasswordOneWay(cleanCurrent, localRec.password_verifier);
+      if (!localOk) {
+        // Double check server vault in case password was reset on another device via OTP
+        try {
+          const checkRes = await fetch('/api/customer/change-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              phone: cleanPhone,
+              currentPassword: cleanCurrent,
+              newPassword: cleanNew,
+            }),
+          });
+          const checkData = await checkRes.json().catch(() => null);
+          if (!checkRes.ok || !checkData?.success) {
+            return {
+              success: false,
+              message:
+                checkData?.message ||
+                'বর্তমান পাসওয়ার্ডটি সঠিক নয়! / Current password is incorrect!',
+            };
+          }
+          const nextVerifier = await hashPasswordOneWay(cleanNew);
+          Store.saveProfile({ ...localRec, password_verifier: nextVerifier, updated_at: new Date().toISOString() });
+          return { success: true, message: checkData.message };
+        } catch {
+          return {
+            success: false,
+            message: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়! / Current password is incorrect!',
+          };
+        }
+      }
+    }
+
+    try {
+      const response = await fetch('/api/customer/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: cleanPhone,
+          currentPassword: cleanCurrent,
+          newPassword: cleanNew,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok && response.status === 401) {
+        return {
+          success: false,
+          message:
+            data?.message ||
+            'বর্তমান পাসওয়ার্ডটি সঠিক নয়! / Current password is incorrect!',
+        };
+      }
+    } catch {
+      // Offline fallback continues with local PBKDF2 update
+    }
+
+    const nextVerifier = await hashPasswordOneWay(cleanNew);
+    if (localRec) {
+      const updated = { ...localRec, password_verifier: nextVerifier, updated_at: new Date().toISOString() };
+      delete updated.password;
+      Store.saveProfile(updated);
+    }
+
+    return {
+      success: true,
+      message: 'পাসওয়ার্ড নিরাপদে (One-Way Encrypted) পরিবর্তন করা হয়েছে!',
+    };
+  };
+
+  // Sync one-way password verifier locally after SMS OTP reset succeeds on backend
+  const syncResetCustomerPasswordLocal = async (
+    phone: string,
+    newPassword: string
+  ): Promise<void> => {
+    const cleanPhone = normalizeCustomerPhone(phone);
+    const cleanNew = newPassword.trim();
+    if (!cleanPhone || cleanNew.length < 4) return;
+    const verifier = await hashPasswordOneWay(cleanNew);
+    const existing = Store.getProfiles().find(
+      (p) => normalizeCustomerPhone(p.phone) === cleanPhone && p.role === 'customer'
+    );
+    if (existing) {
+      const updated: Profile = {
+        ...existing,
+        password_verifier: verifier,
+        updated_at: new Date().toISOString(),
+      };
+      delete updated.password;
+      Store.saveProfile(updated);
+    }
   };
 
   const logout = () => {
@@ -276,9 +563,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateCurrentUser = (updates: Partial<Profile>) => {
     if (!currentUser) return;
-    const updated = { ...currentUser, ...updates };
-    setCurrentUser(updated);
-    Store.saveProfile(updated);
+    const sanitizedUpdates = sanitizeCustomerProfile(updates);
+    const merged = sanitizeCustomerProfile({
+      ...currentUser,
+      ...sanitizedUpdates,
+      updated_at: new Date().toISOString(),
+    });
+    setCurrentUser(merged);
+
+    // Preserve local one-way verifier without exposing it on currentUser state
+    const stored = Store.getProfiles().find(
+      (p) => p.id === merged.id || normalizeCustomerPhone(p.phone) === normalizeCustomerPhone(merged.phone)
+    );
+    Store.saveProfile({
+      ...(stored?.password_verifier ? { password_verifier: stored.password_verifier } : {}),
+      ...merged,
+    });
   };
 
   const isLoggedIn = currentUser !== null && currentUser.role === 'customer';
@@ -293,6 +593,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         changeAdminPassword,
         loginCustomer,
         registerCustomer,
+        changeCustomerPassword,
+        syncResetCustomerPasswordLocal,
         logout,
         updateCurrentUser,
       }}

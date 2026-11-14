@@ -62,6 +62,7 @@ export function stripSensitiveFields(data: any): any {
     const copy = { ...data };
     delete copy.admin_password_hash;
     delete copy.password_hash;
+    delete copy.password_verifier;
     return copy;
   }
   return data;

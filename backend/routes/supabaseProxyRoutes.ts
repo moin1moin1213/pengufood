@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -281,9 +282,7 @@ supabaseProxyRouter.post('/supabase/storage', async (req: Request, res: Response
     const buffer = Buffer.from(cleanBase64, 'base64');
 
     const safeExt = (fileName || 'jpg').split('.').pop() || 'jpg';
-    const storagePath = `public/${Date.now()}_${Math.random()
-      .toString(36)
-      .substring(2, 8)}.${safeExt}`;
+    const storagePath = `public/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${safeExt}`;
 
     const { error: uploadError } = await serverSupabase.storage
       .from(bucketName)
@@ -569,7 +568,7 @@ supabaseProxyRouter.post('/restaurant/otp/send', async (req: Request, res: Respo
     }
   }
 
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes validity
   const otpToken = createSignedOtpToken(normalizedPhone, otpCode, purpose, expiresAt);
 
@@ -973,7 +972,7 @@ supabaseProxyRouter.post('/rider/otp/send', async (req: Request, res: Response) 
   }
 
   const normalizedPhone = normalizeBdMobile(String(phone));
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(normalizedPhone, otpCode, 'rider_reset_password', expiresAt);
 

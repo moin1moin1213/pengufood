@@ -230,8 +230,43 @@ function getClientIp(req: Request): string {
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
+const STATIC_ALLOWED_HOSTS = new Set([
+  'pengufood.com',
+  'www.pengufood.com',
+  'admin.pengufood.com',
+  'partner.pengufood.com',
+  'rider.pengufood.com',
+  'localhost',
+  '127.0.0.1',
+]);
+
+function isAllowedCorsOrigin(origin?: string): boolean {
+  if (!origin) return false;
+  const trimmed = origin.trim();
+  if (trimmed === 'capacitor://localhost' || trimmed === 'ionic://localhost') return true;
+  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (envOrigins.includes(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (STATIC_ALLOWED_HOSTS.has(host)) return true;
+    if (host.endsWith('.pengufood.com')) return true;
+    if (host.endsWith('.vercel.app') || host.endsWith('.run.app')) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 app.use((req: Request, res: Response, next: NextFunction) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (isAllowedCorsOrigin(reqOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Portal-Source');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -667,7 +702,7 @@ async function getAdminRecoveryPhone(): Promise<string> {
 
 router.post('/admin/otp/send', async (_req: Request, res: Response) => {
   const adminPhone = await getAdminRecoveryPhone();
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(adminPhone, otpCode, 'admin_reset_password', expiresAt);
 
@@ -937,9 +972,7 @@ router.post('/supabase/storage', async (req: Request, res: Response) => {
     const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
     const buffer = Buffer.from(cleanBase64, 'base64');
     const safeExt = (fileName || 'jpg').split('.').pop() || 'jpg';
-    const storagePath = `public/${Date.now()}_${Math.random()
-      .toString(36)
-      .substring(2, 8)}.${safeExt}`;
+    const storagePath = `public/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${safeExt}`;
 
     const { error: uploadError } = await serverSupabase.storage
       .from(bucketName)
@@ -1297,7 +1330,7 @@ router.post('/restaurant/otp/send', async (req: Request, res: Response) => {
     }
   }
 
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(normalizedPhone, otpCode, purpose, expiresAt);
 
@@ -1648,7 +1681,7 @@ router.post('/rider/otp/send', async (req: Request, res: Response) => {
   }
 
   const normalizedPhone = cleanPhone.slice(-11);
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(normalizedPhone, otpCode, 'rider_reset', expiresAt);
 

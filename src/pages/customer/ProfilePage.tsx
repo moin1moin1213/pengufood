@@ -21,6 +21,7 @@ import {
   Package,
   Pencil,
   Phone,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -46,6 +47,7 @@ interface ProfilePageProps {
 type ProfileSubView =
   | 'main'
   | 'auth'
+  | 'forgot_password'
   | 'edit_profile'
   | 'privacy_policy'
   | 'about_us'
@@ -54,8 +56,16 @@ type ProfileSubView =
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const { lang, setLang, t } = useLanguage();
-  const { currentUser, isLoggedIn, loginCustomer, registerCustomer, logout, updateCurrentUser } =
-    useAuth();
+  const {
+    currentUser,
+    isLoggedIn,
+    loginCustomer,
+    registerCustomer,
+    changeCustomerPassword,
+    syncResetCustomerPasswordLocal,
+    logout,
+    updateCurrentUser,
+  } = useAuth();
   const { favoriteIds } = useFavorites();
   const [tick, setTick] = useState(0);
 
@@ -109,18 +119,46 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const [address, setAddress] = useState('');
   const [area, setArea] = useState(defaultAreaName);
   const [errorMsg, setErrorMsg] = useState('');
+  const [authSuccessMsg, setAuthSuccessMsg] = useState('');
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
 
-  // Profile edit state when logged in
+  // Forgot Password OTP states (Customer)
+  const [resetPhone, setResetPhone] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetOtpToken, setResetOtpToken] = useState('');
+  const [resetVerifiedToken, setResetVerifiedToken] = useState('');
+  const [resetCustomerName, setResetCustomerName] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [showResetNewPassword, setShowResetNewPassword] = useState(false);
+  const [resetStep, setResetStep] = useState<'phone' | 'otp' | 'new_password'>('phone');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetNotice, setResetNotice] = useState('');
+  const [resetResendCooldown, setResetResendCooldown] = useState(0);
+
+  // Profile edit state when logged in (NEVER stores or pre-fills any password)
   const [editName, setEditName] = useState(currentUser?.full_name || '');
   const [editPhone, setEditPhone] = useState(currentUser?.phone || '');
   const [editAddress, setEditAddress] = useState(currentUser?.address || '');
   const [editArea, setEditArea] = useState(
     currentUser?.delivery_area || defaultAreaName
   );
-  const [editPassword, setEditPassword] = useState(currentUser?.password || '');
   const [editAvatar, setEditAvatar] = useState(currentUser?.avatar_url || '');
-  const [showEditPassword, setShowEditPassword] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // One-way password change panel inside Edit Profile
+  const [showChangePasswordForm, setShowChangePasswordForm] = useState(false);
+  const [curPasswordInput, setCurPasswordInput] = useState('');
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [showCurPassToggle, setShowCurPassToggle] = useState(false);
+  const [showNewPassToggle, setShowNewPassToggle] = useState(false);
+  const [passwordChangeLoading, setPasswordChangeLoading] = useState(false);
+  const [passwordChangeFeedback, setPasswordChangeFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (currentUser) {
@@ -128,10 +166,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
       setEditPhone(currentUser.phone || '');
       setEditAddress(currentUser.address || '');
       setEditArea(currentUser.delivery_area || defaultAreaName);
-      setEditPassword(currentUser.password || '');
       setEditAvatar(currentUser.avatar_url || '');
     }
   }, [currentUser, defaultAreaName]);
+
+  useEffect(() => {
+    if (resetResendCooldown <= 0) return;
+    const tmr = setTimeout(() => setResetResendCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(tmr);
+  }, [resetResendCooldown]);
 
   const settings = Store.getSiteSettings();
   const hotlineNumber = settings.hotline_number || '01813097020';
@@ -148,30 +191,231 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     return msg;
   };
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setAuthSuccessMsg('');
+    setIsAuthSubmitting(true);
 
-    if (authMode === 'login') {
-      const res = loginCustomer(phone, password);
-      if (!res.success) {
-        setErrorMsg(formatAuthError(res.message, 'লগইন ব্যর্থ হয়েছে', 'Login failed'));
+    try {
+      if (authMode === 'login') {
+        const res = await loginCustomer(phone, password);
+        if (!res.success) {
+          setErrorMsg(formatAuthError(res.message, 'লগইন ব্যর্থ হয়েছে', 'Login failed'));
+        } else {
+          setPassword('');
+          setActiveView('main');
+          if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
+            navigate('/profile');
+          }
+        }
       } else {
-        setActiveView('main');
-        if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
-          navigate('/profile');
+        const res = await registerCustomer(name, phone, password, address, area);
+        if (!res.success) {
+          setErrorMsg(formatAuthError(res.message, 'সাইন আপ ব্যর্থ হয়েছে', 'Sign up failed'));
+        } else {
+          setPassword('');
+          setActiveView('main');
+          if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
+            navigate('/profile');
+          }
         }
       }
-    } else {
-      const res = registerCustomer(name, phone, password, address, area);
-      if (!res.success) {
-        setErrorMsg(formatAuthError(res.message, 'সাইন আপ ব্যর্থ হয়েছে', 'Sign up failed'));
-      } else {
-        setActiveView('main');
-        if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
-          navigate('/profile');
-        }
+    } finally {
+      setIsAuthSubmitting(false);
+    }
+  };
+
+  const openForgotPasswordFlow = (prefillPhone = '') => {
+    setResetPhone(prefillPhone || phone || currentUser?.phone || '');
+    setResetOtp('');
+    setResetOtpToken('');
+    setResetVerifiedToken('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setResetError('');
+    setResetNotice('');
+    setResetStep('phone');
+    setActiveView('forgot_password');
+  };
+
+  const handleSendCustomerOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    const digits = resetPhone.trim().replace(/[-\s+]/g, '');
+    const cleanPhone = digits.startsWith('8801') && digits.length === 13 ? digits.slice(2) : digits.slice(-11);
+
+    if (!/^01[3-9]\d{8}$/.test(cleanPhone)) {
+      setResetError(
+        lang === 'bn'
+          ? 'সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন (যেমন: 01712345678)।'
+          : 'Enter a valid 11-digit Bangladeshi mobile number.'
+      );
+      return;
+    }
+
+    const localMatch = Store.getProfiles().find(
+      (p) =>
+        p.role === 'customer' &&
+        String(p.phone || '').replace(/\D/g, '').slice(-10) === cleanPhone.slice(-10)
+    );
+
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/customer/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: cleanPhone,
+          customerName: localMatch?.full_name || currentUser?.full_name || '',
+          clientHasAccount: Boolean(localMatch || currentUser),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || !data?.otpToken) {
+        setResetError(
+          data?.message ||
+            (lang === 'bn'
+              ? 'এই নম্বরে ওটিপি পাঠানো সম্ভব হয়নি।'
+              : 'Could not send OTP to this number.')
+        );
+        return;
       }
+
+      setResetPhone(cleanPhone);
+      setResetOtpToken(data.otpToken);
+      setResetCustomerName(data.customerName || localMatch?.full_name || '');
+      setResetStep('otp');
+      setResetResendCooldown(60);
+      setResetNotice(
+        data.message ||
+          (lang === 'bn'
+            ? `${cleanPhone} নম্বরে ৬ ডিজিটের ওটিপি (OTP) পাঠানো হয়েছে।`
+            : `6-digit OTP sent to ${cleanPhone}.`)
+      );
+    } catch {
+      setResetError(
+        lang === 'bn'
+          ? 'সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।'
+          : 'Network error. Please check your connection and try again.'
+      );
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleVerifyCustomerOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    if (!resetOtp.trim() || resetOtp.trim().length < 6) {
+      setResetError(
+        lang === 'bn' ? '৬ ডিজিটের ওটিপি কোডটি লিখুন।' : 'Please enter the 6-digit OTP code.'
+      );
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/customer/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: resetPhone,
+          otp: resetOtp.trim(),
+          otpToken: resetOtpToken,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || !data?.verifiedToken) {
+        setResetError(data?.message || (lang === 'bn' ? 'ভুল ওটিপি কোড!' : 'Invalid OTP code!'));
+        return;
+      }
+
+      setResetVerifiedToken(data.verifiedToken);
+      setResetStep('new_password');
+      setResetNotice(
+        lang === 'bn'
+          ? 'ওটিপি যাচাই সফল হয়েছে! এখন আপনার নতুন পাসওয়ার্ড সেট করুন।'
+          : 'OTP verified! Now set your new password.'
+      );
+    } catch {
+      setResetError(lang === 'bn' ? 'ওটিপি যাচাই করা যায়নি।' : 'Failed to verify OTP.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleCompleteCustomerResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError('');
+    setResetNotice('');
+    const nextPass = resetNewPassword.trim();
+    if (nextPass.length < 4) {
+      setResetError(
+        lang === 'bn'
+          ? 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।'
+          : 'New password must be at least 4 characters.'
+      );
+      return;
+    }
+    if (resetConfirmPassword.trim() && nextPass !== resetConfirmPassword.trim()) {
+      setResetError(
+        lang === 'bn'
+          ? 'নতুন পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড মিলছে না!'
+          : 'Passwords do not match!'
+      );
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/customer/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: resetPhone,
+          newPassword: nextPass,
+          verifiedToken: resetVerifiedToken,
+          customerName: resetCustomerName,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setResetError(
+          data?.message ||
+            (lang === 'bn' ? 'পাসওয়ার্ড রিসেট করা যায়নি।' : 'Could not reset password.')
+        );
+        return;
+      }
+
+      await syncResetCustomerPasswordLocal(resetPhone, nextPass);
+
+      // Always require fresh login after Forgot Password reset
+      if (isLoggedIn) {
+        logout();
+      }
+      setPhone(resetPhone);
+      setPassword('');
+      setAuthMode('login');
+      setErrorMsg('');
+      setAuthSuccessMsg(
+        lang === 'bn'
+          ? 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে (One-Way Encrypted)! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
+          : 'Password reset successful! Please sign in with your new password.'
+      );
+      setResetStep('phone');
+      setResetOtp('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      setActiveView('auth');
+    } catch {
+      setResetError(
+        lang === 'bn' ? 'পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে।' : 'Failed to reset password.'
+      );
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -227,13 +471,66 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
       address: editAddress.trim(),
       delivery_area: editArea,
       avatar_url: editAvatar,
-      ...(editPassword.trim() ? { password: editPassword.trim() } : {}),
     });
     setSavedSuccess(true);
     setTimeout(() => {
       setSavedSuccess(false);
       setActiveView('main');
     }, 1200);
+  };
+
+  const handleChangeCustomerPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordChangeFeedback(null);
+    if (newPasswordInput.trim().length < 4) {
+      setPasswordChangeFeedback({
+        type: 'error',
+        text:
+          lang === 'bn'
+            ? 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।'
+            : 'New password must be at least 4 characters.',
+      });
+      return;
+    }
+    if (newPasswordInput.trim() !== confirmNewPasswordInput.trim()) {
+      setPasswordChangeFeedback({
+        type: 'error',
+        text:
+          lang === 'bn'
+            ? 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।'
+            : 'New password and confirm password do not match.',
+      });
+      return;
+    }
+
+    setPasswordChangeLoading(true);
+    try {
+      const res = await changeCustomerPassword(curPasswordInput, newPasswordInput);
+      if (!res.success) {
+        setPasswordChangeFeedback({
+          type: 'error',
+          text: formatAuthError(
+            res.message,
+            'পাসওয়ার্ড পরিবর্তন করা যায়নি।',
+            'Failed to change password.'
+          ),
+        });
+        return;
+      }
+
+      setCurPasswordInput('');
+      setNewPasswordInput('');
+      setConfirmNewPasswordInput('');
+      setPasswordChangeFeedback({
+        type: 'success',
+        text:
+          lang === 'bn'
+            ? 'পাসওয়ার্ড নিরাপদে (One-Way Encrypted) আপডেট হয়েছে! এই পাসওয়ার্ড আর কেউ দেখতে পারবে না।'
+            : 'Password updated securely (One-Way Encrypted).',
+      });
+    } finally {
+      setPasswordChangeLoading(false);
+    }
   };
 
   // ============================================================================
@@ -413,29 +710,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  {lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন / আপডেট' : 'Account Password'}
-                </label>
-                <div className="relative">
-                  <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type={showEditPassword ? 'text' : 'password'}
-                    value={editPassword}
-                    onChange={(e) => setEditPassword(e.target.value)}
-                    placeholder={lang === 'bn' ? 'আপনার একাউন্ট পাসওয়ার্ড' : 'Your account password'}
-                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword(!showEditPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showEditPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
               <div className="pt-2 flex items-center gap-3">
                 <button
                   type="button"
@@ -453,6 +727,391 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* One-Way Password Security Card (Never reveals stored password) */}
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    {lang === 'bn' ? 'পাসওয়ার্ড নিরাপত্তা (One-Way)' : 'Password Security (One-Way)'}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {lang === 'bn'
+                      ? 'ডাটাবেজে সেভ হওয়ার পর পাসওয়ার্ড একমুখী (One-Way) এনক্রিপ্টেড থাকে — কেউ দেখতে পারবে না।'
+                      : 'Stored as a one-way cryptographic hash. Nobody can view your password.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div>
+                <span className="block text-[10px] font-semibold text-slate-500">
+                  {lang === 'bn' ? 'সংরক্ষিত পাসওয়ার্ড' : 'Stored Password'}
+                </span>
+                <span className="font-mono text-sm tracking-widest font-bold text-slate-700 select-none">
+                  ••••••••••••
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasswordChangeFeedback(null);
+                    setShowChangePasswordForm((v) => !v);
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {showChangePasswordForm
+                    ? lang === 'bn'
+                      ? 'বন্ধ করুন'
+                      : 'Close'
+                    : lang === 'bn'
+                    ? 'পাসওয়ার্ড পরিবর্তন'
+                    : 'Change Password'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openForgotPasswordFlow(currentUser.phone)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#FF6B1A] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  {lang === 'bn' ? 'OTP দিয়ে রিসেট' : 'Reset via OTP'}
+                </button>
+              </div>
+            </div>
+
+            {showChangePasswordForm && (
+              <form onSubmit={handleChangeCustomerPasswordSubmit} className="space-y-3 pt-1">
+                {passwordChangeFeedback && (
+                  <div
+                    className={`p-3 rounded-xl text-xs font-bold ${
+                      passwordChangeFeedback.type === 'success'
+                        ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {passwordChangeFeedback.text}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'বর্তমান পাসওয়ার্ড *' : 'Current Password *'}
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type={showCurPassToggle ? 'text' : 'password'}
+                      required
+                      value={curPasswordInput}
+                      onChange={(e) => setCurPasswordInput(e.target.value)}
+                      placeholder={lang === 'bn' ? 'আপনার বর্তমান পাসওয়ার্ড' : 'Current password'}
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurPassToggle((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showCurPassToggle ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {lang === 'bn' ? 'নতুন পাসওয়ার্ড *' : 'New Password *'}
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type={showNewPassToggle ? 'text' : 'password'}
+                        required
+                        minLength={4}
+                        value={newPasswordInput}
+                        onChange={(e) => setNewPasswordInput(e.target.value)}
+                        placeholder={lang === 'bn' ? 'কমপক্ষে ৪ অক্ষর' : 'Min 4 characters'}
+                        className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassToggle((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showNewPassToggle ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {lang === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত *' : 'Confirm Password *'}
+                    </label>
+                    <input
+                      type={showNewPassToggle ? 'text' : 'password'}
+                      required
+                      minLength={4}
+                      value={confirmNewPasswordInput}
+                      onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
+                      placeholder={lang === 'bn' ? 'পুনরায় লিখুন' : 'Repeat password'}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={passwordChangeLoading}
+                  className="w-full min-h-[44px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-extrabold transition-colors cursor-pointer"
+                >
+                  {passwordChangeLoading
+                    ? lang === 'bn'
+                      ? 'আপডেট হচ্ছে...'
+                      : 'Updating...'
+                    : lang === 'bn'
+                    ? 'নতুন পাসওয়ার্ড সেভ করুন'
+                    : 'Update Password'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // SUB-VIEW 1B: FORGOT PASSWORD VIA SMS OTP
+  // ============================================================================
+  if (activeView === 'forgot_password') {
+    return (
+      <div className="min-h-screen bg-slate-50/80 pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-md mx-auto px-4 sm:px-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView(isLoggedIn ? 'edit_profile' : 'auth')}
+              className="w-10 h-10 rounded-xl bg-white border border-slate-200/90 flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] hover:border-[#FF6B1A] shadow-2xs transition-colors cursor-pointer"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'পাসওয়ার্ড রিসেট (SMS OTP)' : 'Reset Password (SMS OTP)'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? 'মোবাইলে OTP কোড দিয়ে নতুন পাসওয়ার্ড সেট করুন'
+                  : 'Verify your mobile via SMS OTP to set a new password'}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+              <div className="w-11 h-11 rounded-2xl bg-orange-100/80 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                  {resetStep === 'phone'
+                    ? lang === 'bn'
+                      ? 'ধাপ ১: মোবাইল নম্বর দিন'
+                      : 'Step 1: Enter Mobile Number'
+                    : resetStep === 'otp'
+                    ? lang === 'bn'
+                      ? 'ধাপ ২: OTP কোড যাচাই'
+                      : 'Step 2: Verify OTP Code'
+                    : lang === 'bn'
+                    ? 'ধাপ ৩: নতুন পাসওয়ার্ড সেট'
+                    : 'Step 3: Set New Password'}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {resetStep === 'phone'
+                    ? lang === 'bn'
+                      ? 'আপনার নিবন্ধিত নম্বরে ৬ ডিজিটের ওটিপি এসএমএস পাঠানো হবে'
+                      : 'We will send a 6-digit SMS OTP to your registered phone'
+                    : resetStep === 'otp'
+                    ? `${resetPhone} ${lang === 'bn' ? 'নম্বরে পাঠানো ৬ ডিজিটের কোডটি লিখুন' : 'OTP sent'}`
+                    : lang === 'bn'
+                    ? 'নতুন পাসওয়ার্ড সেভ করে পুনরায় লগইন করুন'
+                    : 'Save your new password and log in again'}
+                </p>
+              </div>
+            </div>
+
+            {resetNotice && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>{resetNotice}</span>
+              </div>
+            )}
+
+            {resetError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {resetError}
+              </div>
+            )}
+
+            {resetStep === 'phone' && (
+              <form onSubmit={handleSendCustomerOtp} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    {lang === 'bn' ? 'নিবন্ধিত মোবাইল নাম্বার *' : 'Registered Mobile Number *'}
+                  </label>
+                  <div className="relative">
+                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="tel"
+                      required
+                      value={resetPhone}
+                      onChange={(e) => setResetPhone(e.target.value)}
+                      placeholder="01712345678"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all cursor-pointer"
+                >
+                  {resetLoading
+                    ? lang === 'bn'
+                      ? 'ওটিপি পাঠানো হচ্ছে...'
+                      : 'Sending OTP...'
+                    : lang === 'bn'
+                    ? 'ওটিপি (OTP) পাঠান'
+                    : 'Send OTP'}
+                </button>
+              </form>
+            )}
+
+            {resetStep === 'otp' && (
+              <form onSubmit={handleVerifyCustomerOtp} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    {lang === 'bn' ? '৬ ডিজিটের ওটিপি কোড লিখুন *' : 'Enter 6-Digit OTP Code *'}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={6}
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
+                    placeholder="123456"
+                    className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-slate-50 text-center tracking-[0.35em] text-lg font-mono font-extrabold focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all cursor-pointer"
+                >
+                  {resetLoading
+                    ? lang === 'bn'
+                      ? 'যাচাই হচ্ছে...'
+                      : 'Verifying...'
+                    : lang === 'bn'
+                    ? 'ওটিপি যাচাই করুন'
+                    : 'Verify OTP'}
+                </button>
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetStep('phone');
+                      setResetError('');
+                    }}
+                    className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+                  >
+                    ← {lang === 'bn' ? 'নম্বর পরিবর্তন' : 'Change number'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resetLoading || resetResendCooldown > 0}
+                    onClick={() => void handleSendCustomerOtp()}
+                    className="text-[#FF6B1A] font-bold disabled:text-slate-400 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      {resetResendCooldown > 0
+                        ? `${resetResendCooldown}s`
+                        : lang === 'bn'
+                        ? 'আবার ওটিপি পাঠান'
+                        : 'Resend OTP'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {resetStep === 'new_password' && (
+              <form onSubmit={handleCompleteCustomerResetPassword} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    {lang === 'bn' ? 'নতুন পাসওয়ার্ড *' : 'New Password *'}
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type={showResetNewPassword ? 'text' : 'password'}
+                      required
+                      minLength={4}
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder={lang === 'bn' ? 'কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড' : 'At least 4 characters'}
+                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetNewPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showResetNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    {lang === 'bn' ? 'পাসওয়ার্ড নিশ্চিত করুন *' : 'Confirm New Password *'}
+                  </label>
+                  <input
+                    type={showResetNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    value={resetConfirmPassword}
+                    onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    placeholder={lang === 'bn' ? 'পুনরায় পাসওয়ার্ড লিখুন' : 'Repeat password'}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all cursor-pointer"
+                >
+                  {resetLoading
+                    ? lang === 'bn'
+                      ? 'সংরক্ষণ হচ্ছে...'
+                      : 'Saving...'
+                    : lang === 'bn'
+                    ? 'নতুন পাসওয়ার্ড সেভ করুন ও লগইন করুন'
+                    : 'Save New Password & Login'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </div>
@@ -946,6 +1605,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               </button>
             </div>
 
+            {authSuccessMsg && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>{authSuccessMsg}</span>
+              </div>
+            )}
+
             {errorMsg && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold leading-relaxed">
                 {errorMsg}
@@ -990,9 +1656,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'bn' ? 'পাসওয়ার্ড *' : 'Password *'}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    {lang === 'bn' ? 'পাসওয়ার্ড *' : 'Password *'}
+                  </label>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => openForgotPasswordFlow(phone)}
+                      className="text-[11px] font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                    >
+                      {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <input
@@ -1056,17 +1733,34 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isAuthSubmitting}
+                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs font-extrabold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 {authMode === 'login' ? (
                   <>
                     <LogIn className="w-4 h-4" />
-                    <span>{lang === 'bn' ? 'লগইন করুন' : 'Login Now'}</span>
+                    <span>
+                      {isAuthSubmitting
+                        ? lang === 'bn'
+                          ? 'লগইন হচ্ছে...'
+                          : 'Signing in...'
+                        : lang === 'bn'
+                        ? 'লগইন করুন'
+                        : 'Login Now'}
+                    </span>
                   </>
                 ) : (
                   <>
                     <UserPlus className="w-4 h-4" />
-                    <span>{lang === 'bn' ? 'সাইন আপ সম্পন্ন করুন' : 'Complete Sign Up'}</span>
+                    <span>
+                      {isAuthSubmitting
+                        ? lang === 'bn'
+                          ? 'অ্যাকাউন্ট তৈরি হচ্ছে...'
+                          : 'Creating account...'
+                        : lang === 'bn'
+                        ? 'সাইন আপ সম্পন্ন করুন'
+                        : 'Complete Sign Up'}
+                    </span>
                   </>
                 )}
               </button>

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import type { Server as HttpServer } from 'http';
 import path from 'path';
@@ -210,7 +211,7 @@ export async function addSupportMessage(params: {
   const msgId =
     params.id && String(params.id).trim()
       ? String(params.id).trim()
-      : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      : `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 
   let conv = conversationsMap.get(roomId);
   if (!conv) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bike,
   Phone,
@@ -24,6 +24,11 @@ import {
   Copy,
   Check,
   Gauge,
+  Camera,
+  Star,
+  Trash2,
+  Shield,
+  ChevronRight,
 } from 'lucide-react';
 import { Store, subscribeToStore } from '../../services/store';
 import { Rider, Order, Restaurant } from '../../types';
@@ -109,6 +114,9 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   const [profileVehicleNumber, setProfileVehicleNumber] = useState('');
   const [profileNid, setProfileNid] = useState('');
   const [profileImageUrl, setProfileImageUrl] = useState('');
+  const [profilePhotoUploading, setProfilePhotoUploading] = useState(false);
+  const [showImageUrlInput, setShowImageUrlInput] = useState(false);
+  const riderPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [profileFeedback, setProfileFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -677,6 +685,96 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       text: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে! পরবর্তীতে নতুন পাসওয়ার্ড দিয়ে লগইন করবেন।',
     });
     showToast('পাসওয়ার্ড সফলভাবে আপডেট হয়েছে!');
+  };
+
+  const handleRiderPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentRider) return;
+    if (!file.type.startsWith('image/')) {
+      setProfileFeedback({
+        type: 'error',
+        text: 'অনুগ্রহ করে একটি বৈধ ছবি (JPG/PNG/WebP) নির্বাচন করুন।',
+      });
+      return;
+    }
+
+    setProfilePhotoUploading(true);
+    setProfileFeedback(null);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSize = 320;
+          const scale = Math.min(maxSize / img.width, maxSize / img.height, 1);
+          const targetW = Math.max(1, Math.round(img.width * scale));
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas unavailable');
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+
+          setProfileImageUrl(compressedDataUrl);
+          const updated: Rider = {
+            ...currentRider,
+            image_url: compressedDataUrl,
+          };
+          Store.saveRider(updated);
+          setCurrentRider(updated);
+          setProfileFeedback({
+            type: 'success',
+            text: 'প্রোফাইল ছবি সফলভাবে আপডেট হয়েছে!',
+          });
+          showToast('প্রোফাইল ছবি সেভ হয়েছে!');
+        } catch {
+          setProfileFeedback({
+            type: 'error',
+            text: 'ছবি প্রসেস করতে সমস্যা হয়েছে। অনুগ্রহ করে অন্য ছবি চেষ্টা করুন।',
+          });
+        } finally {
+          setProfilePhotoUploading(false);
+          if (riderPhotoInputRef.current) {
+            riderPhotoInputRef.current.value = '';
+          }
+        }
+      };
+      img.onerror = () => {
+        setProfilePhotoUploading(false);
+        setProfileFeedback({
+          type: 'error',
+          text: 'ছবি পড়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+        });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => {
+      setProfilePhotoUploading(false);
+      setProfileFeedback({
+        type: 'error',
+        text: 'ফাইল পড়তে সমস্যা হয়েছে।',
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveRiderPhoto = () => {
+    if (!currentRider) return;
+    setProfileImageUrl('');
+    const updated: Rider = {
+      ...currentRider,
+      image_url: undefined,
+    };
+    Store.saveRider(updated);
+    setCurrentRider(updated);
+    setProfileFeedback({
+      type: 'success',
+      text: 'প্রোফাইল ছবি সরানো হয়েছে।',
+    });
+    showToast('প্রোফাইল ছবি মুছে ফেলা হয়েছে।');
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {
@@ -1961,266 +2059,550 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         )}
 
         {/* ===================================================================== */}
-        {/* TAB 4: PROFILE & PASSWORD CHANGE                                      */}
+        {/* TAB 4: PROFILE & SECURITY HUB                                         */}
         {/* ===================================================================== */}
         {activeTab === 'profile' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Card 1: Change Password */}
-            <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-              <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-                <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center">
-                  <KeyRound className="w-5 h-5" />
+          <div className="space-y-5">
+            {/* Hidden file input for direct rider photo upload */}
+            <input
+              ref={riderPhotoInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleRiderPhotoUpload}
+              className="hidden"
+            />
+
+            {/* Rider Identity Hero Card */}
+            <section className="bg-gradient-to-br from-[#202124] via-slate-900 to-slate-800 text-white rounded-2xl p-5 sm:p-6 border border-slate-800 shadow-sm">
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+                <div className="flex items-start sm:items-center gap-4 min-w-0">
+                  {/* Interactive Avatar with Upload Button */}
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => riderPhotoInputRef.current?.click()}
+                      disabled={profilePhotoUploading}
+                      aria-label="প্রোফাইল ছবি পরিবর্তন করুন"
+                      className="group relative w-20 h-20 rounded-2xl overflow-hidden border-2 border-[#FF6B1A]/80 bg-slate-800 flex items-center justify-center cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    >
+                      {profileImageUrl || currentRider.image_url ? (
+                        <img
+                          src={profileImageUrl || currentRider.image_url}
+                          alt={currentRider.name_bn || currentRider.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-[#FF6B1A]/15 text-[#FF6B1A] flex items-center justify-center">
+                          <Bike className="w-8 h-8" />
+                        </div>
+                      )}
+                      <span className="absolute inset-x-0 bottom-0 h-7 bg-black/65 text-white text-[10px] font-bold flex items-center justify-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity">
+                        <Camera className="w-3 h-3" />
+                        <span>{profilePhotoUploading ? '...' : 'ছবি'}</span>
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Identity & Unboxed Metadata */}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
+                        {currentRider.name_bn || currentRider.name}
+                      </h2>
+                      {currentRider.is_verified && (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400">
+                          <ShieldCheck className="w-4 h-4 shrink-0" />
+                          <span>ভেরিফাইড রাইডার</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {currentRider.name &&
+                      currentRider.name_bn &&
+                      currentRider.name !== currentRider.name_bn && (
+                        <p className="text-xs text-neutral-400 truncate">
+                          {currentRider.name}
+                        </p>
+                      )}
+
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-300">
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                        <Phone className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                        {currentRider.phone}
+                      </span>
+                      <span className="text-neutral-600">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Bike className="w-3.5 h-3.5 text-neutral-400" />
+                        {profileVehicleType === 'bike' ? 'মোটরসাইকেল' : 'বাইসাইকেল'}
+                        {currentRider.vehicle_number ? ` (${currentRider.vehicle_number})` : ''}
+                      </span>
+                      <span className="text-neutral-600">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-neutral-400" />
+                        {currentRider.zone || 'সদর জোন'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    পাসওয়ার্ড পরিবর্তন করুন (Change Password)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    অ্যাডমিন থেকে প্রাপ্ত পাসওয়ার্ড পরিবর্তন করে আপনার নিজের গোপন পাসওয়ার্ড সেট করুন
-                  </p>
+
+                {/* Availability Switcher */}
+                <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+                  <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
+                    ডিউটি স্ট্যাটাস
+                  </span>
+                  <div className="inline-flex items-center bg-white/10 p-1 rounded-xl border border-white/10">
+                    {(
+                      [
+                        { id: 'online', label: 'অনলাইন', activeClass: 'bg-emerald-500 text-white' },
+                        { id: 'busy', label: 'ব্যস্ত', activeClass: 'bg-amber-500 text-white' },
+                        { id: 'offline', label: 'অফলাইন', activeClass: 'bg-neutral-600 text-white' },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleStatusChange(st.id)}
+                        className={`min-h-[40px] px-3.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                          currentRider.status === st.id
+                            ? st.activeClass
+                            : 'text-neutral-300 hover:text-white'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              {passwordFeedback && (
-                <div
-                  className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${
-                    passwordFeedback.type === 'success'
-                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
-                      : 'bg-rose-50 border border-rose-200 text-rose-700'
-                  }`}
-                >
-                  {passwordFeedback.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              {/* Performance Stats Strip (Tabular Numerals) */}
+              <div className="mt-5 pt-4 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div>
+                  <p className="text-[11px] font-bold text-neutral-400">মোট ডেলিভারি</p>
+                  <p className="mt-0.5 text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white">
+                    {Math.max(completedOrders.length, currentRider.total_deliveries || 0)} টি
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-neutral-400">রাইডার রেটিং</p>
+                  <p className="mt-0.5 text-lg sm:text-xl font-extrabold font-mono tabular-nums text-amber-400 flex items-center gap-1">
+                    <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
+                    <span>{(currentRider.rating || 5.0).toFixed(1)}</span>
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-neutral-400">প্রতি ট্রিপ ফি</p>
+                  <p className="mt-0.5 text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-400">
+                    {formatPrice(currentRider.per_delivery_fee || 40)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-neutral-400">মোট অতিক্রান্ত দূরত্ব</p>
+                  <p className="mt-0.5 text-lg sm:text-xl font-extrabold font-mono tabular-nums text-white">
+                    {(currentRider.total_distance_km || 0).toFixed(1)} কিমি
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* 2-Column Main Settings Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column (7/12): Personal & Vehicle Information */}
+              <section className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
+                <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                      <User className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                        ব্যক্তিগত ও যানবাহনের তথ্য
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        নাম, ছবি, ডেলিভারি জোন ও গাড়ির তথ্য হালনাগাদ করুন
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {profileFeedback && (
+                  <div
+                    className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                      profileFeedback.type === 'success'
+                        ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {profileFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                    )}
+                    <span>{profileFeedback.text}</span>
+                  </div>
+                )}
+
+                {/* Photo Upload Action Bar */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                        {profileImageUrl ? (
+                          <img
+                            src={profileImageUrl}
+                            alt="প্রিভিউ"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <User className="w-5 h-5 text-slate-400" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-xs font-extrabold text-slate-800">প্রোফাইল ছবি</p>
+                        <p className="text-[11px] text-slate-500">
+                          গ্যালারি থেকে ছবি আপলোড বা লিংক ব্যবহার করুন
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => riderPhotoInputRef.current?.click()}
+                        disabled={profilePhotoUploading}
+                        className="min-h-[44px] px-3.5 rounded-xl bg-white border border-slate-200 hover:border-[#FF6B1A] text-slate-800 text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Camera className="w-4 h-4 text-[#FF6B1A]" />
+                        <span>{profilePhotoUploading ? 'আপলোড হচ্ছে...' : 'ছবি আপলোড'}</span>
+                      </button>
+
+                      {profileImageUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveRiderPhoto}
+                          aria-label="ছবি মুছুন"
+                          className="min-h-[44px] px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          <span className="hidden sm:inline">মুছুন</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowImageUrlInput((v) => !v)}
+                      className="text-[11px] font-bold text-slate-500 hover:text-[#FF6B1A] cursor-pointer"
+                    >
+                      {showImageUrlInput ? 'ছবির লিংক বক্স লুকান' : 'অথবা ছবির সরাসরি URL দিন'}
+                    </button>
+                  </div>
+
+                  {showImageUrlInput && (
+                    <input
+                      type="url"
+                      value={profileImageUrl.startsWith('data:') ? '' : profileImageUrl}
+                      onChange={(e) => setProfileImageUrl(e.target.value)}
+                      placeholder="https://example.com/rider-photo.jpg"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                    />
                   )}
-                  <span>{passwordFeedback.text}</span>
                 </div>
-              )}
 
-              <form onSubmit={handleChangePasswordSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    বর্তমান পাসওয়ার্ড (Current Password) *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showCurrentPass ? 'text' : 'password'}
-                      required
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="আপনার বর্তমান পাসওয়ার্ড লিখুন"
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCurrentPass((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                <form onSubmit={handleSaveProfile} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        নাম (বাংলায়) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={profileNameBn}
+                        onChange={(e) => setProfileNameBn(e.target.value)}
+                        placeholder="আপনার বাংলা নাম"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        নাম (English) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={profileNameEn}
+                        onChange={(e) => setProfileNameEn(e.target.value)}
+                        placeholder="Your English Name"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    নতুন পাসওয়ার্ড (New Password) *
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showNewPass ? 'text' : 'password'}
-                      required
-                      minLength={4}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="কমপক্ষে ৪ অক্ষরের নতুন পাসওয়ার্ড"
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPass((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        মোবাইল নম্বর (লগইন আইডি)
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          disabled
+                          value={currentRider.phone}
+                          className="w-full min-h-[44px] pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 text-sm font-mono tabular-nums cursor-not-allowed"
+                        />
+                        <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        ডেলিভারি জোন / এলাকা
+                      </label>
+                      <input
+                        type="text"
+                        value={profileZone}
+                        onChange={(e) => setProfileZone(e.target.value)}
+                        placeholder="যেমন: সদর জোন / পৌরসভা"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    নতুন পাসওয়ার্ড নিশ্চিত করুন (Confirm New Password) *
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type={showNewPass ? 'text' : 'password'}
-                      required
-                      minLength={4}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন"
-                      className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
+                  {/* Vehicle Type Segmented Control */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        যানবাহনের ধরন
+                      </label>
+                      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
+                        <button
+                          type="button"
+                          onClick={() => setProfileVehicleType('bike')}
+                          className={`min-h-[40px] rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            profileVehicleType === 'bike'
+                              ? 'bg-[#202124] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Bike className="w-4 h-4" />
+                          <span>মোটরসাইকেল</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setProfileVehicleType('cycle')}
+                          className={`min-h-[40px] rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            profileVehicleType === 'cycle'
+                              ? 'bg-[#202124] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Gauge className="w-4 h-4" />
+                          <span>বাইসাইকেল</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        গাড়ির রেজিস্ট্রেশন নম্বর
+                      </label>
+                      <input
+                        type="text"
+                        value={profileVehicleNumber}
+                        onChange={(e) => setProfileVehicleNumber(e.target.value)}
+                        placeholder="পিরোজপুর-হ-১১-xxxx"
+                        className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={passwordSaving}
-                  className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all shadow-sm cursor-pointer"
-                >
-                  {passwordSaving ? 'পাসওয়ার্ড আপডেট হচ্ছে...' : 'পাসওয়ার্ড পরিবর্তন সেভ করুন'}
-                </button>
-              </form>
-            </div>
-
-            {/* Card 2: Rider Profile Information */}
-            <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-              <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <User className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    রাইডার প্রোফাইল তথ্য (Profile Settings)
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    আপনার নাম, যানবাহনের তথ্য ও ডেলিভারি জোন আপডেট করুন
-                  </p>
-                </div>
-              </div>
-
-              {profileFeedback && (
-                <div
-                  className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${
-                    profileFeedback.type === 'success'
-                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
-                      : 'bg-rose-50 border border-rose-200 text-rose-700'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{profileFeedback.text}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSaveProfile} className="space-y-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      নাম (বাংলায়) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileNameBn}
-                      onChange={(e) => setProfileNameBn(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      নাম (English) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileNameEn}
-                      onChange={(e) => setProfileNameEn(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      মোবাইল নম্বর (লগইন আইডি)
-                    </label>
-                    <input
-                      type="text"
-                      disabled
-                      value={currentRider.phone}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 text-xs sm:text-sm font-mono cursor-not-allowed"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      ডেলিভারি জোন / এলাকা
-                    </label>
-                    <input
-                      type="text"
-                      value={profileZone}
-                      onChange={(e) => setProfileZone(e.target.value)}
-                      placeholder="যেমন: সদর জোন / পৌরসভা"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      যানবাহনের ধরন
-                    </label>
-                    <select
-                      value={profileVehicleType}
-                      onChange={(e) => setProfileVehicleType(e.target.value as 'bike' | 'cycle')}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    >
-                      <option value="bike">মোটরসাইকেল (Motorcycle)</option>
-                      <option value="cycle">বাইসাইকেল (Bicycle)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      গাড়ির রেজিস্ট্রেশন নম্বর (যদি থাকে)
-                    </label>
-                    <input
-                      type="text"
-                      value={profileVehicleNumber}
-                      onChange={(e) => setProfileVehicleNumber(e.target.value)}
-                      placeholder="পিরোজপুর-হ-১১-xxxx"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       জাতীয় পরিচয়পত্র (NID) নম্বর
                     </label>
                     <input
                       type="text"
                       value={profileNid}
                       onChange={(e) => setProfileNid(e.target.value)}
-                      placeholder="NID Number"
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                      placeholder="আপনার NID নম্বর লিখুন"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono tabular-nums focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      প্রোফাইল ছবি লিংক (Image URL)
-                    </label>
-                    <input
-                      type="url"
-                      value={profileImageUrl}
-                      onChange={(e) => setProfileImageUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
 
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-[#202124] hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold transition-all shadow-sm cursor-pointer"
-                >
-                  প্রোফাইল তথ্য আপডেট করুন
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    className="w-full min-h-[48px] py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold transition-colors shadow-xs cursor-pointer"
+                  >
+                    প্রোফাইল তথ্য সেভ করুন
+                  </button>
+                </form>
+              </section>
+
+              {/* Right Column (5/12): Security & Quick Account Controls */}
+              <div className="lg:col-span-5 space-y-5">
+                {/* Security / Change Password Card */}
+                <section className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
+                  <div className="flex items-center gap-3 pb-3.5 border-b border-slate-100">
+                    <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                        পাসওয়ার্ড ও নিরাপত্তা
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        আপনার রাইডার লগইন পাসওয়ার্ড পরিবর্তন করুন
+                      </p>
+                    </div>
+                  </div>
+
+                  {passwordFeedback && (
+                    <div
+                      className={`p-3.5 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                        passwordFeedback.type === 'success'
+                          ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border border-rose-200 text-rose-700'
+                      }`}
+                    >
+                      {passwordFeedback.type === 'success' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                      )}
+                      <span>{passwordFeedback.text}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleChangePasswordSubmit} className="space-y-3.5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        বর্তমান পাসওয়ার্ড *
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type={showCurrentPass ? 'text' : 'password'}
+                          required
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="বর্তমান পাসওয়ার্ড লিখুন"
+                          className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrentPass((v) => !v)}
+                          aria-label={showCurrentPass ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        >
+                          {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        নতুন পাসওয়ার্ড *
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type={showNewPass ? 'text' : 'password'}
+                          required
+                          minLength={4}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="কমপক্ষে ৪ অক্ষর"
+                          className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPass((v) => !v)}
+                          aria-label={showNewPass ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        >
+                          {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        নতুন পাসওয়ার্ড নিশ্চিত করুন *
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type={showNewPass ? 'text' : 'password'}
+                          required
+                          minLength={4}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন"
+                          className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={passwordSaving}
+                      className="w-full min-h-[46px] py-2.5 rounded-xl bg-[#202124] hover:bg-slate-800 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
+                    >
+                      {passwordSaving ? 'আপডেট হচ্ছে...' : 'পাসওয়ার্ড পরিবর্তন করুন'}
+                    </button>
+                  </form>
+                </section>
+
+                {/* Quick Controls & Account Card */}
+                <section className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    দ্রুত নিয়ন্ত্রণ ও অ্যাকাউন্ট
+                  </h3>
+
+                  <button
+                    type="button"
+                    onClick={handleManualLocationSync}
+                    disabled={isUpdatingLocation || isBgGpsSyncing}
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-slate-800 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 text-xs sm:text-sm font-bold">
+                      <Navigation className="w-4 h-4 text-[#FF6B1A] shrink-0" />
+                      <span>
+                        {isUpdatingLocation ? 'লোকেশন আপডেট হচ্ছে...' : 'জিপিএস লোকেশন সিঙ্ক করুন'}
+                      </span>
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                      {riderLat.toFixed(3)}, {riderLng.toFixed(3)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('earnings-report')}
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-slate-800 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5 text-xs sm:text-sm font-bold">
+                      <Wallet className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>আমার আয় ও পেআউট লেজার দেখুন</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                  </button>
+
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>রাইডার অ্যাকাউন্ট থেকে লগআউট করুন</span>
+                    </button>
+                  </div>
+                </section>
+              </div>
             </div>
           </div>
         )}

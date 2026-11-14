@@ -1281,13 +1281,25 @@ function pushToBackendHub(
   }
 
   const executePush = () => {
+    const sanitizedState = {
+      ...data,
+      profiles: Array.isArray(data.profiles)
+        ? data.profiles.map((p) => {
+            if (!p || typeof p !== 'object') return p;
+            const copy = { ...p } as Record<string, any>;
+            delete copy.password;
+            delete copy.password_verifier;
+            return copy as Profile;
+          })
+        : [],
+    };
     fetch('/api/hub/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         actor: detectCurrentPortalActor(),
         eventType,
-        state: data,
+        state: sanitizedState,
       }),
     })
       .then((r) => r.json())
@@ -4097,14 +4109,24 @@ export const Store = {
   },
   saveProfile(profile: Profile): Profile {
     const data = getLocalData();
-    const idx = data.profiles.findIndex((p) => p.id === profile.id || p.phone === profile.phone);
+    const cleanProfile: Profile = { ...profile };
+    delete cleanProfile.password;
+    const idx = data.profiles.findIndex(
+      (p) => p.id === cleanProfile.id || p.phone === cleanProfile.phone
+    );
     if (idx >= 0) {
-      data.profiles[idx] = { ...data.profiles[idx], ...profile };
+      const merged = { ...data.profiles[idx], ...cleanProfile };
+      delete merged.password;
+      data.profiles[idx] = merged;
     } else {
-      data.profiles.push(profile);
+      data.profiles.push(cleanProfile);
     }
     saveLocalData(data);
-    notifyStoreChange('PROFILE_UPDATED', profile);
+    pushToBackendHub(data, 'PROFILE_UPDATED');
+
+    const safeEventProfile: Profile = { ...cleanProfile };
+    delete safeEventProfile.password_verifier;
+    notifyStoreChange('PROFILE_UPDATED', safeEventProfile);
 
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
@@ -4112,18 +4134,18 @@ export const Store = {
         client
           .from('profiles')
           .upsert({
-            id: profile.id,
-            full_name: profile.full_name,
-            phone: profile.phone,
-            role: profile.role,
-            address: profile.address,
-            delivery_area: profile.delivery_area,
+            id: cleanProfile.id,
+            full_name: cleanProfile.full_name,
+            phone: cleanProfile.phone,
+            role: cleanProfile.role,
+            address: cleanProfile.address,
+            delivery_area: cleanProfile.delivery_area,
           })
           .then();
       }
     }
 
-    return profile;
+    return safeEventProfile;
   },
 
   // Push all local catalog and settings to Supabase

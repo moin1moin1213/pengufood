@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { applySecurityHeaders } from './middleware/security.ts';
 import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
+import { customerAuthRouter } from './routes/customerAuthRoutes.ts';
 import { hubRouter } from './routes/hubRoutes.ts';
 import { seoMediaRouter } from './routes/seoMediaRoutes.ts';
 import { supabaseProxyRouter } from './routes/supabaseProxyRoutes.ts';
@@ -24,6 +25,9 @@ backendApiRouter.use(applySecurityHeaders);
 
 // 1. Administrative Authentication & Password Vault Routes (/api/admin/*)
 backendApiRouter.use('/admin', adminAuthRouter);
+
+// 1b. Customer Authentication, One-Way Scrypt Vault & SMS OTP Routes (/api/customer/*)
+backendApiRouter.use('/customer', customerAuthRouter);
 
 // 2. Central 4-Website Synchronization Hub (/api/hub/*)
 backendApiRouter.use('/hub', hubRouter);

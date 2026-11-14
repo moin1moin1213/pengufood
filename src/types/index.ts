@@ -16,6 +16,7 @@ export interface Profile {
   full_name: string;
   phone: string;
   password?: string;
+  password_verifier?: string;
   role: UserRole;
   avatar_url?: string;
   address?: string;

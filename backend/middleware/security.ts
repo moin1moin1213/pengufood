@@ -14,11 +14,47 @@ export function getClientIp(req: Request): string {
   return req.socket.remoteAddress || 'unknown-ip';
 }
 
+const STATIC_ALLOWED_HOSTS = new Set([
+  'pengufood.com',
+  'www.pengufood.com',
+  'admin.pengufood.com',
+  'partner.pengufood.com',
+  'rider.pengufood.com',
+  'localhost',
+  '127.0.0.1',
+]);
+
+export function isAllowedCorsOrigin(origin?: string): boolean {
+  if (!origin) return false;
+  const trimmed = origin.trim();
+  if (trimmed === 'capacitor://localhost' || trimmed === 'ionic://localhost') return true;
+  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (envOrigins.includes(trimmed)) return true;
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (STATIC_ALLOWED_HOSTS.has(host)) return true;
+    if (host.endsWith('.pengufood.com')) return true;
+    if (host.endsWith('.vercel.app') || host.endsWith('.run.app')) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 /**
  * Global HTTP Security Headers Middleware for Web & Android WebView
  */
 export function applySecurityHeaders(req: Request, res: Response, next: NextFunction): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (isAllowedCorsOrigin(reqOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Portal-Source');
   res.setHeader('X-Content-Type-Options', 'nosniff');

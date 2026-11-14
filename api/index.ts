@@ -212,6 +212,7 @@ function stripSensitiveFields(data: any): any {
     const copy = { ...data };
     delete copy.admin_password_hash;
     delete copy.password_hash;
+    delete copy.password_verifier;
     return copy;
   }
   return data;
@@ -230,8 +231,43 @@ function getClientIp(req: Request): string {
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
+const STATIC_ALLOWED_HOSTS = new Set([
+  'pengufood.com',
+  'www.pengufood.com',
+  'admin.pengufood.com',
+  'partner.pengufood.com',
+  'rider.pengufood.com',
+  'localhost',
+  '127.0.0.1',
+]);
+
+function isAllowedCorsOrigin(origin?: string): boolean {
+  if (!origin) return false;
+  const trimmed = origin.trim();
+  if (trimmed === 'capacitor://localhost' || trimmed === 'ionic://localhost') return true;
+  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (envOrigins.includes(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (STATIC_ALLOWED_HOSTS.has(host)) return true;
+    if (host.endsWith('.pengufood.com')) return true;
+    if (host.endsWith('.vercel.app') || host.endsWith('.run.app')) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 app.use((req: Request, res: Response, next: NextFunction) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (isAllowedCorsOrigin(reqOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Portal-Source');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -335,6 +371,19 @@ function mergeHubArrays(
   return Array.from(map.values());
 }
 
+function sanitizeVercelHubProfiles(profiles: any): any[] {
+  if (!Array.isArray(profiles)) return [];
+  return profiles.map((p: any) => {
+    if (!p || typeof p !== 'object') return p;
+    const copy = { ...p };
+    delete copy.password;
+    delete copy.password_hash;
+    delete copy.password_verifier;
+    delete copy.admin_password_hash;
+    return copy;
+  });
+}
+
 router.get('/hub/state', async (req: Request, res: Response) => {
   const clientSince = Number(req.query.since) || 0;
 
@@ -399,13 +448,20 @@ router.get('/hub/state', async (req: Request, res: Response) => {
     return;
   }
 
+  const safeState = {
+    ...(vercelHubMemory.state || {}),
+    ...(Array.isArray(vercelHubMemory.state?.profiles)
+      ? { profiles: sanitizeVercelHubProfiles(vercelHubMemory.state.profiles) }
+      : {}),
+  };
+
   res.json({
     connected: true,
     unchanged: false,
     version: vercelHubMemory.version,
     updatedAt: vercelHubMemory.updatedAt,
     lastActor: vercelHubMemory.lastActor,
-    state: vercelHubMemory.state,
+    state: safeState,
   });
 });
 
@@ -453,7 +509,9 @@ router.post('/hub/sync', async (req: Request, res: Response) => {
     restaurants: mergeHubArrays(current.restaurants, incomingState.restaurants, isDestructiveEvent),
     foods: mergeHubArrays(current.foods, incomingState.foods, isDestructiveEvent),
     categories: mergeHubArrays(current.categories, incomingState.categories, isDestructiveEvent),
-    profiles: mergeHubArrays(current.profiles, incomingState.profiles, isDestructiveEvent),
+    profiles: sanitizeVercelHubProfiles(
+      mergeHubArrays(current.profiles, incomingState.profiles, isDestructiveEvent)
+    ),
     rider_payouts: mergeHubArrays(current.rider_payouts, incomingState.rider_payouts, isDestructiveEvent),
     restaurant_payouts: mergeHubArrays(current.restaurant_payouts, incomingState.restaurant_payouts, isDestructiveEvent),
     promotions: mergeHubArrays(current.promotions, incomingState.promotions, isDestructiveEvent),
@@ -667,7 +725,7 @@ async function getAdminRecoveryPhone(): Promise<string> {
 
 router.post('/admin/otp/send', async (_req: Request, res: Response) => {
   const adminPhone = await getAdminRecoveryPhone();
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(adminPhone, otpCode, 'admin_reset_password', expiresAt);
 
@@ -937,9 +995,7 @@ router.post('/supabase/storage', async (req: Request, res: Response) => {
     const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
     const buffer = Buffer.from(cleanBase64, 'base64');
     const safeExt = (fileName || 'jpg').split('.').pop() || 'jpg';
-    const storagePath = `public/${Date.now()}_${Math.random()
-      .toString(36)
-      .substring(2, 8)}.${safeExt}`;
+    const storagePath = `public/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${safeExt}`;
 
     const { error: uploadError } = await serverSupabase.storage
       .from(bucketName)
@@ -1297,7 +1353,7 @@ router.post('/restaurant/otp/send', async (req: Request, res: Response) => {
     }
   }
 
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(normalizedPhone, otpCode, purpose, expiresAt);
 
@@ -1648,7 +1704,7 @@ router.post('/rider/otp/send', async (req: Request, res: Response) => {
   }
 
   const normalizedPhone = cleanPhone.slice(-11);
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000;
   const otpToken = createSignedOtpToken(normalizedPhone, otpCode, 'rider_reset', expiresAt);
 
@@ -1893,7 +1949,7 @@ router.post('/support/messages', async (req: Request, res: Response) => {
   const cleanRoom = roomId.trim();
   const role: 'customer' | 'admin' = senderRole === 'admin' ? 'admin' : 'customer';
   const nowIso = new Date().toISOString();
-  const msgId = id ? String(id) : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const msgId = id ? String(id) : `msg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
 
   const convs = await loadVercelSupportChats();
   let conv = convs.find((c) => c.roomId === cleanRoom);
@@ -1963,6 +2019,440 @@ router.post('/support/status', async (req: Request, res: Response) => {
     await saveVercelSupportChats(convs);
   }
   res.json({ success: true, conversation: conv });
+});
+
+// =========================================================================
+// CUSTOMER ONE-WAY SCRYPT AUTH & FORGOT PASSWORD SMS OTP ENDPOINTS
+// =========================================================================
+interface ServerlessCustomerAuthRecord {
+  id: string;
+  phone: string;
+  full_name: string;
+  salt: string;
+  hash: string;
+  algorithm: 'scrypt-64-hex';
+  createdAt: string;
+  updatedAt: string;
+}
+
+let vercelCustomerVault: Record<string, ServerlessCustomerAuthRecord> = {};
+
+function normalizeCustomerPhone(phone: string): string {
+  const digits = String(phone || '').trim().replace(/[-\s+]/g, '');
+  if (digits.startsWith('8801') && digits.length === 13) return digits.slice(2);
+  return digits.slice(-11);
+}
+
+function createCustomerScryptPair(plain: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyCustomerScryptPair(plain: string, rec?: { salt?: string; hash?: string } | null): boolean {
+  try {
+    if (!plain || !rec?.salt || !rec?.hash) return false;
+    const derived = crypto.scryptSync(plain, rec.salt, 64);
+    const stored = Buffer.from(rec.hash, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+async function syncServerlessCustomerVault(): Promise<Record<string, ServerlessCustomerAuthRecord>> {
+  if (!serverSupabase) return vercelCustomerVault;
+  try {
+    const { data } = await serverSupabase
+      .from('admin_security_vault')
+      .select('password_hash')
+      .eq('id', 'customer_auth_vault')
+      .maybeSingle();
+    if (data?.password_hash) {
+      const parsed = JSON.parse(data.password_hash) as Record<string, ServerlessCustomerAuthRecord>;
+      if (parsed && typeof parsed === 'object') {
+        vercelCustomerVault = { ...vercelCustomerVault, ...parsed };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return vercelCustomerVault;
+}
+
+async function persistServerlessCustomerVault(): Promise<void> {
+  if (!serverSupabase) return;
+  try {
+    await serverSupabase.from('admin_security_vault').upsert(
+      {
+        id: 'customer_auth_vault',
+        password_salt: String(Object.keys(vercelCustomerVault).length),
+        password_hash: JSON.stringify(vercelCustomerVault),
+        algorithm: 'scrypt-customer-map-v1',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+async function resolveServerlessCustomerName(phone: string, fallbackName?: string): Promise<string> {
+  const cleanPhone = normalizeCustomerPhone(phone);
+  await syncServerlessCustomerVault();
+  if (vercelCustomerVault[cleanPhone]?.full_name && vercelCustomerVault[cleanPhone].full_name !== 'Customer') {
+    return vercelCustomerVault[cleanPhone].full_name;
+  }
+  if (Array.isArray(vercelHubMemory.state?.profiles)) {
+    const m = vercelHubMemory.state.profiles.find(
+      (p: any) => p && normalizeCustomerPhone(p.phone) === cleanPhone && p.role === 'customer'
+    );
+    if (m?.full_name) return m.full_name;
+  }
+  if (serverSupabase) {
+    try {
+      const { data: profList } = await serverSupabase.from('profiles').select('*');
+      const m = Array.isArray(profList)
+        ? profList.find((p: any) => p && normalizeCustomerPhone(p.phone) === cleanPhone && p.role === 'customer')
+        : null;
+      if (m?.full_name) return m.full_name;
+    } catch {
+      // ignore
+    }
+  }
+  if (Array.isArray(vercelHubMemory.state?.orders)) {
+    const ord = vercelHubMemory.state.orders.find(
+      (o: any) => o && normalizeCustomerPhone(o.customer_phone) === cleanPhone && o.customer_name
+    );
+    if (ord?.customer_name) return ord.customer_name;
+  }
+  return fallbackName?.trim() || 'Customer';
+}
+
+router.post('/customer/register', async (req: Request, res: Response) => {
+  const { name, phone, password, address, delivery_area, id } = req.body || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const cleanPass = typeof password === 'string' ? password.trim() : '';
+  const normalizedPhone = normalizeCustomerPhone(String(phone || ''));
+  const bdPhoneRegex = /^(?:\+?88)?01[3-9]\d{8}$/;
+
+  if (!cleanName) {
+    res.status(400).json({ success: false, message: 'অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন / Please provide your full name' });
+    return;
+  }
+  if (!normalizedPhone || !bdPhoneRegex.test(normalizedPhone)) {
+    res.status(400).json({ success: false, message: 'অনুগ্রহ করে সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 01712345678)' });
+    return;
+  }
+  if (cleanPass.length < 4) {
+    res.status(400).json({ success: false, message: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে / Password must be at least 4 characters' });
+    return;
+  }
+
+  await syncServerlessCustomerVault();
+  if (vercelCustomerVault[normalizedPhone]) {
+    res.status(409).json({
+      success: false,
+      message: 'এই মোবাইল নম্বর দিয়ে আগেই সাইন আপ করা হয়েছে! অনুগ্রহ করে লগইন করুন। / This phone number is already registered! Please Login.',
+    });
+    return;
+  }
+
+  const profileId = (typeof id === 'string' && id.trim()) || `cust-${Date.now()}`;
+  const { salt, hash } = createCustomerScryptPair(cleanPass);
+  const now = new Date().toISOString();
+  vercelCustomerVault[normalizedPhone] = {
+    id: profileId,
+    phone: normalizedPhone,
+    full_name: cleanName,
+    salt,
+    hash,
+    algorithm: 'scrypt-64-hex',
+    createdAt: now,
+    updatedAt: now,
+  };
+  await persistServerlessCustomerVault();
+
+  const safeProfile = stripSensitiveFields({
+    id: profileId,
+    full_name: cleanName,
+    phone: normalizedPhone,
+    role: 'customer',
+    address: typeof address === 'string' ? address.trim() : '',
+    delivery_area: typeof delivery_area === 'string' ? delivery_area.trim() : '',
+    created_at: now,
+    updated_at: now,
+  });
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('profiles').upsert(
+        {
+          id: safeProfile.id,
+          full_name: safeProfile.full_name,
+          phone: safeProfile.phone,
+          role: 'customer',
+          address: safeProfile.address || null,
+          delivery_area: safeProfile.delivery_area || null,
+        },
+        { onConflict: 'phone' }
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  res.status(201).json({ success: true, profile: safeProfile });
+});
+
+router.post('/customer/login', async (req: Request, res: Response) => {
+  const { phone, password } = req.body || {};
+  const normalizedPhone = normalizeCustomerPhone(String(phone || ''));
+  const cleanPass = typeof password === 'string' ? password.trim() : '';
+
+  if (!normalizedPhone || normalizedPhone.length < 11) {
+    res.status(400).json({ success: false, message: 'অনুগ্রহ করে সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন / Enter a valid 11-digit mobile number' });
+    return;
+  }
+  if (!cleanPass) {
+    res.status(400).json({ success: false, message: 'অনুগ্রহ করে আপনার পাসওয়ার্ড দিন / Please enter your password' });
+    return;
+  }
+
+  await syncServerlessCustomerVault();
+  const vaultRec = vercelCustomerVault[normalizedPhone];
+  if (!vaultRec) {
+    res.status(404).json({
+      success: false,
+      notFoundOnServer: true,
+      message: 'এই নম্বরে কোনো অ্যাকাউন্ট নেই! লগইন করার আগে অনুগ্রহ করে সাইন আপ করুন। / Account not found! Please Sign Up first.',
+    });
+    return;
+  }
+
+  if (!verifyCustomerScryptPair(cleanPass, vaultRec)) {
+    res.status(401).json({
+      success: false,
+      message: 'পাসওয়ার্ড সঠিক নয়! আবার চেষ্টা করুন। / Incorrect password! Please try again.',
+    });
+    return;
+  }
+
+  const resolvedName = await resolveServerlessCustomerName(normalizedPhone, vaultRec.full_name);
+  let matchedProf: any = null;
+  if (serverSupabase) {
+    try {
+      const { data } = await serverSupabase.from('profiles').select('*').eq('phone', normalizedPhone).maybeSingle();
+      if (data) matchedProf = data;
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    profile: stripSensitiveFields(
+      matchedProf || {
+        id: vaultRec.id,
+        full_name: resolvedName,
+        phone: normalizedPhone,
+        role: 'customer',
+        created_at: vaultRec.createdAt,
+      }
+    ),
+  });
+});
+
+router.post('/customer/change-password', async (req: Request, res: Response) => {
+  const { phone, currentPassword, newPassword } = req.body || {};
+  const normalizedPhone = normalizeCustomerPhone(String(phone || ''));
+  const cleanCurrent = typeof currentPassword === 'string' ? currentPassword.trim() : '';
+  const cleanNew = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!normalizedPhone || normalizedPhone.length < 11 || !cleanCurrent || cleanNew.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'বর্তমান ও কমপক্ষে ৪ অক্ষরের নতুন পাসওয়ার্ড দিন। / Valid current and new password required.',
+    });
+    return;
+  }
+
+  await syncServerlessCustomerVault();
+  const vaultRec = vercelCustomerVault[normalizedPhone];
+  if (vaultRec && !verifyCustomerScryptPair(cleanCurrent, vaultRec)) {
+    res.status(401).json({
+      success: false,
+      message: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়! / Current password is incorrect!',
+    });
+    return;
+  }
+
+  const { salt, hash } = createCustomerScryptPair(cleanNew);
+  const now = new Date().toISOString();
+  vercelCustomerVault[normalizedPhone] = {
+    id: vaultRec?.id || `cust-${Date.now()}`,
+    phone: normalizedPhone,
+    full_name: vaultRec?.full_name || 'Customer',
+    salt,
+    hash,
+    algorithm: 'scrypt-64-hex',
+    createdAt: vaultRec?.createdAt || now,
+    updatedAt: now,
+  };
+  await persistServerlessCustomerVault();
+
+  res.json({
+    success: true,
+    message: 'পাসওয়ার্ড নিরাপদে (One-Way Encrypted) আপডেট হয়েছে!',
+  });
+});
+
+router.post('/customer/otp/send', async (req: Request, res: Response) => {
+  const { phone, customerName, clientHasAccount } = req.body || {};
+  const normalizedPhone = normalizeCustomerPhone(String(phone || ''));
+  const bdPhoneRegex = /^(?:\+?88)?01[3-9]\d{8}$/;
+
+  if (!normalizedPhone || !bdPhoneRegex.test(normalizedPhone)) {
+    res.status(400).json({
+      success: false,
+      message: 'সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন (যেমন: 01712345678)।',
+    });
+    return;
+  }
+
+  await syncServerlessCustomerVault();
+  const resolvedName = await resolveServerlessCustomerName(
+    normalizedPhone,
+    typeof customerName === 'string' ? customerName : undefined
+  );
+
+  if (!vercelCustomerVault[normalizedPhone] && resolvedName === 'Customer' && !clientHasAccount) {
+    res.status(404).json({
+      success: false,
+      message: 'এই মোবাইল নম্বরে কোনো কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি! অনুগ্রহ করে সাইন আপ করুন।',
+    });
+    return;
+  }
+
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const expiresAt = Date.now() + 5 * 60 * 1000;
+  const otpToken = createSignedOtpToken(normalizedPhone, otpCode, 'customer_reset_password', expiresAt);
+
+  const smsText = `Hello, ${resolvedName} sir! your pengufood OTP :${otpCode}`;
+  const smsResult = await sendRtcomSms(normalizedPhone, smsText);
+
+  if (!smsResult.sent) {
+    res.status(502).json({
+      success: false,
+      gatewayStatus: smsResult.gatewayMessage,
+      message: `ওটিপি এসএমএস পাঠানো যায়নি (${smsResult.gatewayMessage || 'SMS Gateway Error'})।`,
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    otpToken,
+    customerName: resolvedName,
+    message: `${normalizedPhone} নম্বরে ৬ ডিজিটের ওটিপি (OTP) এসএমএস পাঠানো হয়েছে।`,
+  });
+});
+
+router.post('/customer/otp/verify', (req: Request, res: Response) => {
+  const { phone, otp, otpToken } = req.body || {};
+  const cleanPhone = normalizeCustomerPhone(String(phone || ''));
+  const cleanOtp = typeof otp === 'string' ? otp.trim() : '';
+
+  if (!cleanPhone || !cleanOtp || !otpToken) {
+    res.status(400).json({
+      success: false,
+      message: 'মোবাইল নম্বর এবং ৬ ডিজিটের ওটিপি কোড প্রদান করুন।',
+    });
+    return;
+  }
+
+  const verification = verifySignedOtpToken(
+    String(otpToken),
+    cleanPhone,
+    cleanOtp,
+    'customer_reset_password'
+  );
+  if (!verification.valid) {
+    res.status(400).json({
+      success: false,
+      message: verification.message || 'ভুল ওটিপি কোড!',
+    });
+    return;
+  }
+
+  const verifiedToken = createSignedOtpToken(
+    cleanPhone,
+    'VERIFIED',
+    'customer_reset_password_verified',
+    Date.now() + 15 * 60 * 1000
+  );
+
+  res.json({
+    success: true,
+    verifiedToken,
+    message: 'মোবাইল নম্বর সফলভাবে যাচাইকৃত হয়েছে!',
+  });
+});
+
+router.post('/customer/reset-password', async (req: Request, res: Response) => {
+  const { phone, newPassword, verifiedToken, customerName } = req.body || {};
+  const cleanPhone = normalizeCustomerPhone(String(phone || ''));
+  const cleanPass = typeof newPassword === 'string' ? newPassword.trim() : '';
+
+  if (!cleanPhone || cleanPass.length < 4) {
+    res.status(400).json({
+      success: false,
+      message: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    });
+    return;
+  }
+
+  const check = verifySignedOtpToken(
+    String(verifiedToken || ''),
+    cleanPhone,
+    'VERIFIED',
+    'customer_reset_password_verified'
+  );
+  if (!check.valid) {
+    res.status(403).json({
+      success: false,
+      message: 'ওটিপি যাচাইকরণ সেশন শেষ হয়ে গেছে। অনুগ্রহ করে আবার ওটিপি দিয়ে চেষ্টা করুন।',
+    });
+    return;
+  }
+
+  await syncServerlessCustomerVault();
+  const existingRec = vercelCustomerVault[cleanPhone];
+  const resolvedName = await resolveServerlessCustomerName(
+    cleanPhone,
+    typeof customerName === 'string' ? customerName : undefined
+  );
+  const { salt, hash } = createCustomerScryptPair(cleanPass);
+  const now = new Date().toISOString();
+
+  vercelCustomerVault[cleanPhone] = {
+    id: existingRec?.id || `cust-${Date.now()}`,
+    phone: cleanPhone,
+    full_name: resolvedName,
+    salt,
+    hash,
+    algorithm: 'scrypt-64-hex',
+    createdAt: existingRec?.createdAt || now,
+    updatedAt: now,
+  };
+  await persistServerlessCustomerVault();
+
+  res.json({
+    success: true,
+    message: 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
+  });
 });
 
 router.post('/seo-sync', (_req: Request, res: Response) => {

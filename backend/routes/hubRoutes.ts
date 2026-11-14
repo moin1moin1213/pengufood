@@ -162,6 +162,19 @@ function mergeEntityArrays(
   return Array.from(map.values());
 }
 
+function sanitizeHubProfiles(profiles: any): any[] {
+  if (!Array.isArray(profiles)) return [];
+  return profiles.map((p: any) => {
+    if (!p || typeof p !== 'object') return p;
+    const copy = { ...p };
+    delete copy.password;
+    delete copy.password_hash;
+    delete copy.password_verifier;
+    delete copy.admin_password_hash;
+    return copy;
+  });
+}
+
 // 1. GET /api/hub/state — Central Backend State Pull for all 4 Websites (Customer, Partner, Rider, Admin)
 hubRouter.get('/state', async (req: Request, res: Response) => {
   const clientSince = Number(req.query.since) || 0;
@@ -232,13 +245,20 @@ hubRouter.get('/state', async (req: Request, res: Response) => {
     return;
   }
 
+  const safeState = {
+    ...(hubMemory.state || {}),
+    ...(Array.isArray(hubMemory.state?.profiles)
+      ? { profiles: sanitizeHubProfiles(hubMemory.state.profiles) }
+      : {}),
+  };
+
   res.json({
     connected: true,
     unchanged: false,
     version: hubMemory.version,
     updatedAt: hubMemory.updatedAt,
     lastActor: hubMemory.lastActor,
-    state: hubMemory.state,
+    state: safeState,
   });
 });
 
@@ -290,7 +310,9 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
     restaurants: mergeEntityArrays(current.restaurants, incomingState.restaurants, isDestructiveEvent),
     foods: mergeEntityArrays(current.foods, incomingState.foods, isDestructiveEvent),
     categories: mergeEntityArrays(current.categories, incomingState.categories, isDestructiveEvent),
-    profiles: mergeEntityArrays(current.profiles, incomingState.profiles, isDestructiveEvent),
+    profiles: sanitizeHubProfiles(
+      mergeEntityArrays(current.profiles, incomingState.profiles, isDestructiveEvent)
+    ),
     rider_payouts: mergeEntityArrays(current.rider_payouts, incomingState.rider_payouts, isDestructiveEvent),
     restaurant_payouts: mergeEntityArrays(
       current.restaurant_payouts,

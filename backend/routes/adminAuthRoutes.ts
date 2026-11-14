@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import { serverSupabase } from '../config/supabaseServer.ts';
 import {
@@ -176,7 +177,7 @@ adminAuthRouter.post('/change-password', async (req: Request, res: Response) => 
 // 4. Admin Forgot Password: Send OTP to Supabase-backed Admin Phone
 adminAuthRouter.post('/otp/send', async (_req: Request, res: Response) => {
   const adminPhone = await getAdminRecoveryPhone();
-  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const otpCode = String(crypto.randomInt(100000, 1000000));
   const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes
   const otpToken = createSignedOtpToken(adminPhone, otpCode, 'admin_reset_password', expiresAt);
 
