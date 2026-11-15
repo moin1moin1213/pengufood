@@ -275,9 +275,9 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   };
 
   const handleDelete = (id: string, foodName: string) => {
-    if (confirm(`Are you sure you want to delete "${foodName}"?`)) {
-      Store.deleteFood(id);
-    }
+    Store.deleteFood(id);
+    setFoods(Store.getFoods());
+    showToast(`"${foodName}" খাবারটি মুছে ফেলা হয়েছে।`);
   };
 
   const handleToggleAvailability = (id: string) => {

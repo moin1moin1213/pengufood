@@ -530,7 +530,10 @@ export const AdminPromotionsPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => Store.deleteCampaign(camp.id)}
+                        onClick={() => {
+                          Store.deleteCampaign(camp.id);
+                          setCampaigns(Store.getCampaigns());
+                        }}
                         className="p-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 transition-colors cursor-pointer"
                         title="Delete Banner"
                       >
@@ -715,7 +718,10 @@ export const AdminPromotionsPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => Store.deleteCustomNotification(item.id)}
+                    onClick={() => {
+                      Store.deleteCustomNotification(item.id);
+                      setCustomNotifications(Store.getCustomNotifications());
+                    }}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
                     title="Delete notification"
                   >
@@ -803,7 +809,10 @@ export const AdminPromotionsPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => Store.deletePromotion(promo.id)}
+                    onClick={() => {
+                      Store.deletePromotion(promo.id);
+                      setPromotions(Store.getPromotions());
+                    }}
                     className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

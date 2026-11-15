@@ -7,11 +7,14 @@ import {
   RotateCcw,
   Search,
   Send,
+  Trash2,
   User,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import {
+  deleteSupportConversationHttp,
+  deleteSupportMessageHttp,
   fetchAllSupportConversations,
   markSupportReadHttp,
   mergeSupportMessages,
@@ -62,16 +65,11 @@ export const AdminSupportPage: React.FC = () => {
     if (showSpinner) setIsRefreshing(true);
     try {
       const list = await fetchAllSupportConversations();
-      setConversations((prev) => {
-        if (list.length === 0) return prev;
-        let next = [...prev];
-        for (const conv of list) {
-          next = upsertConversationInList(next, conv);
-        }
-        return next;
-      });
-      if (list.length > 0 && !selectedRoomRef.current) {
+      setConversations(list);
+      if (list.length > 0 && (!selectedRoomRef.current || !list.some((c) => c.roomId === selectedRoomRef.current))) {
         setSelectedRoomId(list[0].roomId);
+      } else if (list.length === 0) {
+        setSelectedRoomId(null);
       }
       window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
     } finally {
@@ -96,16 +94,12 @@ export const AdminSupportPage: React.FC = () => {
     const pollTimer = setInterval(() => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
       fetchAllSupportConversations().then((list) => {
-        if (closedByCleanup || list.length === 0) return;
-        setConversations((prev) => {
-          let next = [...prev];
-          for (const conv of list) {
-            next = upsertConversationInList(next, conv);
-          }
-          return next;
-        });
-        if (!selectedRoomRef.current && list.length > 0) {
+        if (closedByCleanup) return;
+        setConversations(list);
+        if (list.length > 0 && (!selectedRoomRef.current || !list.some((c) => c.roomId === selectedRoomRef.current))) {
           setSelectedRoomId(list[0].roomId);
+        } else if (list.length === 0) {
+          setSelectedRoomId(null);
         }
         window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
       });
@@ -129,6 +123,15 @@ export const AdminSupportPage: React.FC = () => {
         }
       } else if (data.type === 'conversation:updated' && data.conversation) {
         setConversations((prev) => upsertConversationInList(prev, data.conversation));
+        window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
+      } else if (data.type === 'conversation:deleted' && data.roomId) {
+        setConversations((prev) => {
+          const filtered = prev.filter((c) => c.roomId !== data.roomId);
+          if (selectedRoomRef.current === data.roomId) {
+            setSelectedRoomId(filtered[0]?.roomId || null);
+          }
+          return filtered;
+        });
         window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
       }
     };
@@ -286,6 +289,29 @@ export const AdminSupportPage: React.FC = () => {
         setConversations((prev) => upsertConversationInList(prev, updated));
       }
     }
+  };
+
+  const handleDeleteConversation = async (roomId: string) => {
+    setConversations((prev) => {
+      const next = prev.filter((c) => c.roomId !== roomId);
+      if (selectedRoomRef.current === roomId) {
+        setSelectedRoomId(next[0]?.roomId || null);
+      }
+      return next;
+    });
+    await deleteSupportConversationHttp(roomId);
+    window.dispatchEvent(new CustomEvent('pengufood:support-updated'));
+  };
+
+  const handleDeleteMessage = async (roomId: string, messageId: string) => {
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.roomId === roomId
+          ? { ...c, messages: c.messages.filter((m) => m.id !== messageId) }
+          : c
+      )
+    );
+    await deleteSupportMessageHttp(roomId, messageId);
   };
 
   const filteredConversations = conversations.filter((c) => {
@@ -478,6 +504,14 @@ export const AdminSupportPage: React.FC = () => {
                       </>
                     )}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteConversation(selectedConversation.roomId)}
+                    className="p-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 transition-colors cursor-pointer"
+                    title="এই চ্যাট মুছে ফেলুন (Delete Conversation)"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
@@ -488,16 +522,38 @@ export const AdminSupportPage: React.FC = () => {
                   return (
                     <div
                       key={msg.id}
-                      className={`flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}
+                      className={`group flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}
                     >
-                      <div
-                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed shadow-2xs ${
-                          isAdmin
-                            ? 'bg-[#FF6B1A] text-white rounded-br-xs'
-                            : 'bg-white text-[#1E2026] border border-slate-100 rounded-bl-xs'
-                        }`}
-                      >
-                        <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                      <div className="flex items-center gap-1.5 max-w-[82%]">
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(selectedConversation.roomId, msg.id)}
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all cursor-pointer"
+                            title="মেসেজ মুছুন"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                        <div
+                          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed shadow-2xs ${
+                            isAdmin
+                              ? 'bg-[#FF6B1A] text-white rounded-br-xs'
+                              : 'bg-white text-[#1E2026] border border-slate-100 rounded-bl-xs'
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                        </div>
+                        {!isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(selectedConversation.roomId, msg.id)}
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all cursor-pointer"
+                            title="মেসেজ মুছুন"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
                       <span className="text-[10px] text-slate-400 font-mono mt-1 px-1 tabular-nums">
                         {new Date(msg.createdAt).toLocaleTimeString([], {

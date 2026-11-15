@@ -14,6 +14,7 @@ import {
   Search,
   ShoppingBag,
   Store as StoreIcon,
+  Trash2,
   Truck,
   Utensils,
   X,
@@ -345,6 +346,19 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
             <div className="flex items-center gap-2 ml-auto">
               {isHistoryCard ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      Store.deleteOrder(order.id || order.order_code);
+                      setOrders(Store.getOrders());
+                    }}
+                    className="p-2 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer"
+                    title={lang === 'bn' ? 'অর্ডার হিস্ট্রি থেকে মুছুন' : 'Delete from history'}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={(e) => {

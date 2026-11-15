@@ -14,6 +14,7 @@ import {
   Percent,
   Settings2,
   Store as StoreIcon,
+  Trash2,
   TrendingUp,
   Wallet,
   X,
@@ -1637,6 +1638,7 @@ export const AdminFinancePage: React.FC = () => {
                     <th className="py-3 px-4">রেফারেন্স / ভাউচার</th>
                     <th className="py-3 px-4">অ্যাডমিন নোট</th>
                     <th className="py-3 px-4 text-right">পরিশোধিত টাকা</th>
+                    <th className="py-3 px-4 text-right">অ্যাকশন</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -1677,11 +1679,25 @@ export const AdminFinancePage: React.FC = () => {
                         <td className="py-3.5 px-4 text-right font-mono font-extrabold text-emerald-700 text-sm">
                           {formatPrice(rec.amount)}
                         </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              Store.deleteRiderPayout(rec.id);
+                              setTick((p) => p + 1);
+                              showToast('রাইডার পে-আউট রেকর্ড মুছে ফেলা হয়েছে।');
+                            }}
+                            className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 transition-colors cursor-pointer"
+                            title="পে-আউট রেকর্ড মুছুন"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
                         এখনো কোনো রাইডার পে-আউট রেকর্ড করা হয়নি। উপরের তালিকা থেকে &ldquo;পে-আউট দিন&rdquo; বাটনে ক্লিক করে পেমেন্ট রেকর্ড করুন।
                       </td>
                     </tr>
@@ -2093,21 +2109,39 @@ export const AdminFinancePage: React.FC = () => {
                         {formatPrice(item.amount)}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                            item.status === 'settled'
-                              ? 'bg-emerald-100 text-emerald-800'
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                              item.status === 'settled'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : item.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {item.status === 'settled'
+                              ? 'পরিশোধিত'
                               : item.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {item.status === 'settled'
-                            ? 'পরিশোধিত'
-                            : item.status === 'rejected'
-                            ? 'বাতিল'
-                            : 'অপেক্ষমান'}
-                        </span>
+                              ? 'বাতিল'
+                              : 'অপেক্ষমান'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (item.category === 'restaurant_payout') {
+                                Store.deleteRestaurantPayout(item.id);
+                              } else {
+                                Store.deleteRiderPayout(item.id);
+                              }
+                              setTick((p) => p + 1);
+                              showToast('লেনদেনের রেকর্ডটি মুছে ফেলা হয়েছে।');
+                            }}
+                            className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 transition-colors cursor-pointer"
+                            title="লেনদেন মুছুন"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))

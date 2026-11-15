@@ -259,7 +259,7 @@ export const RestaurantPortalPage: React.FC<RestaurantPortalPageProps> = ({ navi
             : '✅ GPS coordinates captured!'
         );
       } else {
-        alert(res.error || 'জিপিএস অবস্থান পাওয়া যায়নি।');
+        setProfileMsg(res.error || 'জিপিএস অবস্থান পাওয়া যায়নি।');
       }
     } finally {
       setIsLocating(false);

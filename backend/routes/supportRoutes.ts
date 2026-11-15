@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import {
   addSupportMessage,
+  deleteSupportConversation,
+  deleteSupportMessage,
   getAllConversations,
   getConversationByRoomId,
   markConversationRead,
@@ -82,6 +84,22 @@ supportRouter.post('/status', async (req: Request, res: Response) => {
   const nextStatus = status === 'resolved' ? 'resolved' : 'open';
   const conv = await setConversationStatus(roomId.trim(), nextStatus);
   res.json({ success: true, conversation: conv });
+});
+
+// POST /api/support/delete
+supportRouter.post('/delete', async (req: Request, res: Response) => {
+  const { roomId, messageId } = req.body || {};
+  if (!roomId || typeof roomId !== 'string') {
+    res.status(400).json({ success: false, message: 'Missing roomId' });
+    return;
+  }
+  if (messageId && typeof messageId === 'string') {
+    const conv = await deleteSupportMessage(roomId.trim(), messageId.trim());
+    res.json({ success: true, roomId: roomId.trim(), messageId: messageId.trim(), conversation: conv });
+    return;
+  }
+  await deleteSupportConversation(roomId.trim());
+  res.json({ success: true, roomId: roomId.trim(), deleted: true });
 });
 
 // GET /api/support/stream (SSE fallback for environments without WebSocket upgrade)

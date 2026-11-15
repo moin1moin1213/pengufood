@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
   Store as StoreIcon,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -358,6 +359,17 @@ export const AdminOrdersPage: React.FC = () => {
     }
   };
 
+  const handleDeleteOrder = (order: Order) => {
+    Store.deleteOrder(order.id || order.order_code);
+    setOrders(Store.getOrders());
+    if (
+      selectedOrder &&
+      (selectedOrder.id === order.id || selectedOrder.order_code === order.order_code)
+    ) {
+      setSelectedOrder(null);
+    }
+  };
+
   const statusOptions: OrderStatus[] = [
     'pending',
     'confirmed',
@@ -522,19 +534,16 @@ export const AdminOrdersPage: React.FC = () => {
           {/* Clear Orders Button (For test maintenance) */}
           {orders.length > 0 && (
             <button
+              type="button"
               onClick={() => {
-                if (
-                  confirm(
-                    'আপনি কি নিশ্চিত যে সকল অর্ডার ক্লিয়ার করতে চান? / Are you sure you want to clear all orders for clean production?'
-                  )
-                ) {
-                  Store.clearAllOrders();
-                  setOrders([]);
-                }
+                Store.clearAllOrders();
+                setOrders([]);
+                setSelectedOrder(null);
               }}
-              className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              Clear Orders
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Orders</span>
             </button>
           )}
         </div>
@@ -1140,6 +1149,14 @@ export const AdminOrdersPage: React.FC = () => {
                               <Eye className="w-3.5 h-3.5" />
                               <span>View</span>
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOrder(order)}
+                              className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 transition-colors cursor-pointer"
+                              title="অর্ডার মুছে ফেলুন (Delete Order)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </td>
                     </tr>
@@ -1676,6 +1693,14 @@ export const AdminOrdersPage: React.FC = () => {
                     <XCircle className="w-4 h-4" />
                     <span>Cancel Order</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOrder(selectedOrder)}
+                    className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete Order</span>
+                  </button>
                   {selectedOrder.status !== 'delivered' && (
                     <button
                       type="button"
@@ -1694,11 +1719,21 @@ export const AdminOrdersPage: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <span className="text-xs text-red-600 font-semibold">
-                  {selectedOrder.customer_not_received
-                    ? 'কাস্টমার অর্ডার রিসিভ করেনি (বাতিল)'
-                    : 'Order is cancelled'}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-red-600 font-semibold">
+                    {selectedOrder.customer_not_received
+                      ? 'কাস্টমার অর্ডার রিসিভ করেনি (বাতিল)'
+                      : 'Order is cancelled'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteOrder(selectedOrder)}
+                    className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete Order</span>
+                  </button>
+                </div>
               )}
 
               <div className="flex flex-wrap items-center gap-2 ml-auto">

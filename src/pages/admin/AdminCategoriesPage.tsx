@@ -91,9 +91,9 @@ export const AdminCategoriesPage: React.FC = () => {
   };
 
   const handleDelete = (id: string, catName: string) => {
-    if (confirm(`Delete category "${catName}"?`)) {
-      Store.deleteCategory(id);
-    }
+    Store.deleteCategory(id);
+    setCategories(Store.getCategories());
+    showToast(`"${catName}" ক্যাটাগরি মুছে ফেলা হয়েছে।`);
   };
 
   const handleToggleActive = (cat: Category) => {

@@ -146,3 +146,34 @@ export async function setSupportStatusHttp(
     return null;
   }
 }
+
+export async function deleteSupportConversationHttp(roomId: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/support/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteSupportMessageHttp(
+  roomId: string,
+  messageId: string
+): Promise<SupportConversation | null> {
+  try {
+    const res = await fetch('/api/support/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, messageId }),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json?.conversation || null;
+  } catch {
+    return null;
+  }
+}

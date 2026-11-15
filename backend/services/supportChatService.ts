@@ -43,6 +43,8 @@ interface SupportClientMeta {
 type SseListener = (event: string, payload: unknown) => void;
 
 const conversationsMap = new Map<string, SupportConversation>();
+const deletedRoomIds = new Set<string>();
+const deletedMessageIds = new Set<string>();
 const wsClients = new Set<SupportClientMeta>();
 const sseListeners = new Set<{ role: SupportSenderRole; roomId: string; send: SseListener }>();
 
@@ -56,11 +58,27 @@ function loadSupportFromDisk(): void {
     if (fs.existsSync(SUPPORT_DB_FILE)) {
       const raw = fs.readFileSync(SUPPORT_DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const conv of parsed) {
-          if (conv && conv.roomId) {
-            conversationsMap.set(String(conv.roomId), conv);
-          }
+      const list = Array.isArray(parsed)
+        ? parsed
+        : parsed && Array.isArray(parsed.conversations)
+        ? parsed.conversations
+        : [];
+      if (parsed && Array.isArray(parsed.deletedRoomIds)) {
+        parsed.deletedRoomIds.forEach((id: string) => {
+          if (id) deletedRoomIds.add(String(id));
+        });
+      }
+      if (parsed && Array.isArray(parsed.deletedMessageIds)) {
+        parsed.deletedMessageIds.forEach((id: string) => {
+          if (id) deletedMessageIds.add(String(id));
+        });
+      }
+      for (const conv of list) {
+        if (conv && conv.roomId && !deletedRoomIds.has(String(conv.roomId))) {
+          conv.messages = Array.isArray(conv.messages)
+            ? conv.messages.filter((m: SupportMessage) => m && !deletedMessageIds.has(m.id))
+            : [];
+          conversationsMap.set(String(conv.roomId), conv);
         }
       }
     }
@@ -76,7 +94,11 @@ function saveSupportToDisk(): void {
     }
     fs.writeFileSync(
       SUPPORT_DB_FILE,
-      JSON.stringify(Array.from(conversationsMap.values())),
+      JSON.stringify({
+        conversations: Array.from(conversationsMap.values()),
+        deletedRoomIds: Array.from(deletedRoomIds),
+        deletedMessageIds: Array.from(deletedMessageIds),
+      }),
       'utf-8'
     );
   } catch (err) {
@@ -88,18 +110,21 @@ loadSupportFromDisk();
 
 function mergeConversationLists(incoming: SupportConversation[]): void {
   for (const conv of incoming) {
-    if (!conv || !conv.roomId) continue;
+    if (!conv || !conv.roomId || deletedRoomIds.has(String(conv.roomId))) continue;
     const existing = conversationsMap.get(conv.roomId);
     if (!existing) {
-      conversationsMap.set(conv.roomId, conv);
+      conversationsMap.set(conv.roomId, {
+        ...conv,
+        messages: (conv.messages || []).filter((m) => m && !deletedMessageIds.has(m.id)),
+      });
       continue;
     }
     const msgMap = new Map<string, SupportMessage>();
     for (const m of existing.messages || []) {
-      if (m?.id) msgMap.set(m.id, m);
+      if (m?.id && !deletedMessageIds.has(m.id)) msgMap.set(m.id, m);
     }
     for (const m of conv.messages || []) {
-      if (m?.id) msgMap.set(m.id, m);
+      if (m?.id && !deletedMessageIds.has(m.id)) msgMap.set(m.id, m);
     }
     const mergedMessages = Array.from(msgMap.values()).sort(
       (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
@@ -133,6 +158,24 @@ export async function syncSupportFromSupabase(force = false): Promise<void> {
       if (Array.isArray(parsed)) {
         mergeConversationLists(parsed);
         saveSupportToDisk();
+      } else if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.deletedRoomIds)) {
+          parsed.deletedRoomIds.forEach((id: string) => {
+            if (id) {
+              deletedRoomIds.add(String(id));
+              conversationsMap.delete(String(id));
+            }
+          });
+        }
+        if (Array.isArray(parsed.deletedMessageIds)) {
+          parsed.deletedMessageIds.forEach((id: string) => {
+            if (id) deletedMessageIds.add(String(id));
+          });
+        }
+        if (Array.isArray(parsed.conversations)) {
+          mergeConversationLists(parsed.conversations);
+        }
+        saveSupportToDisk();
       }
     }
   } catch {
@@ -148,8 +191,12 @@ async function persistSupportToSupabase(): Promise<void> {
       {
         id: 'support_live_chats',
         password_salt: String(Date.now()),
-        password_hash: JSON.stringify(getAllConversations()),
-        algorithm: 'json-support-v1',
+        password_hash: JSON.stringify({
+          conversations: getAllConversations(),
+          deletedRoomIds: Array.from(deletedRoomIds),
+          deletedMessageIds: Array.from(deletedMessageIds),
+        }),
+        algorithm: 'json-support-v2',
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'id' }
@@ -159,10 +206,41 @@ async function persistSupportToSupabase(): Promise<void> {
   }
 }
 
+export async function deleteSupportConversation(roomId: string): Promise<boolean> {
+  const cleanRoomId = String(roomId || '').trim();
+  if (!cleanRoomId) return false;
+  deletedRoomIds.add(cleanRoomId);
+  conversationsMap.delete(cleanRoomId);
+  await persistSupportToSupabase();
+  broadcastEvent(cleanRoomId, 'conversation:deleted', { roomId: cleanRoomId });
+  return true;
+}
+
+export async function deleteSupportMessage(
+  roomId: string,
+  messageId: string
+): Promise<SupportConversation | null> {
+  const cleanRoomId = String(roomId || '').trim();
+  const cleanMsgId = String(messageId || '').trim();
+  if (!cleanRoomId || !cleanMsgId) return null;
+  deletedMessageIds.add(cleanMsgId);
+  const conv = conversationsMap.get(cleanRoomId);
+  if (conv) {
+    conv.messages = (conv.messages || []).filter((m) => m.id !== cleanMsgId);
+    conv.updatedAt = new Date().toISOString();
+    conversationsMap.set(cleanRoomId, conv);
+  }
+  await persistSupportToSupabase();
+  if (conv) {
+    broadcastEvent(cleanRoomId, 'conversation:updated', { roomId: cleanRoomId, conversation: conv });
+  }
+  return conv || null;
+}
+
 export function getAllConversations(): SupportConversation[] {
-  return Array.from(conversationsMap.values()).sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+  return Array.from(conversationsMap.values())
+    .filter((c) => c && !deletedRoomIds.has(c.roomId))
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 }
 
 export function getConversationByRoomId(roomId: string): SupportConversation | null {
@@ -205,6 +283,7 @@ export async function addSupportMessage(params: {
   await syncSupportFromSupabase();
 
   const roomId = String(params.roomId || '').trim();
+  deletedRoomIds.delete(roomId);
   const text = String(params.text || '').trim();
   const senderRole: SupportSenderRole = params.senderRole === 'admin' ? 'admin' : 'customer';
   const nowIso = new Date().toISOString();

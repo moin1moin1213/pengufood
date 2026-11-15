@@ -223,7 +223,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
           setCityId(res.closestCityId);
         }
       } else {
-        alert(res.error || 'জিপিএস লোকেশন পাওয়া যায়নি।');
+        showToast(res.error || 'জিপিএস লোকেশন পাওয়া যায়নি।');
       }
     } finally {
       setIsLocating(false);

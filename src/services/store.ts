@@ -33,34 +33,218 @@ const STORAGE_KEY = 'pengufood_database_v2_prod';
 const ORDERS_STORAGE_KEY = 'pengufood_orders_v2_store';
 const BROADCAST_CHANNEL_NAME = 'pengufood_realtime_events';
 
+const DELETED_ENTITIES_STORAGE_KEY = 'pengufood_deleted_entities_v2';
+const LEGACY_DELETED_KEYS: Record<string, string> = {
+  restaurants: 'pengufood_deleted_restaurant_ids_v1',
+  riders: 'pengufood_deleted_rider_ids_v1',
+  cities: 'pengufood_deleted_city_ids_v1',
+  delivery_areas: 'pengufood_deleted_delivery_area_ids_v1',
+  delivery_settings: 'pengufood_deleted_delivery_setting_ids_v1',
+};
+
+let memoryDeletedEntitiesCache: Record<string, Set<string>> | null = null;
+
+function ensureDeletedEntitiesLoaded(): Record<string, Set<string>> {
+  if (memoryDeletedEntitiesCache) return memoryDeletedEntitiesCache;
+  const map: Record<string, Set<string>> = {};
+  if (typeof window === 'undefined') {
+    memoryDeletedEntitiesCache = map;
+    return map;
+  }
+  try {
+    const raw = localStorage.getItem(DELETED_ENTITIES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (Array.isArray(v)) {
+            map[k] = new Set(v.map(String).filter(Boolean));
+          }
+        }
+      }
+    }
+    for (const [entityType, legacyKey] of Object.entries(LEGACY_DELETED_KEYS)) {
+      const lRaw = localStorage.getItem(legacyKey);
+      if (lRaw) {
+        const lParsed = JSON.parse(lRaw);
+        if (Array.isArray(lParsed)) {
+          if (!map[entityType]) map[entityType] = new Set();
+          for (const id of lParsed) {
+            if (id) map[entityType].add(String(id));
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore storage read error
+  }
+  memoryDeletedEntitiesCache = map;
+  return map;
+}
+
+function persistDeletedEntitiesMap(map: Record<string, Set<string>>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serializable: Record<string, string[]> = {};
+    for (const [k, set] of Object.entries(map)) {
+      if (set && set.size > 0) {
+        serializable[k] = Array.from(set);
+      }
+    }
+    localStorage.setItem(DELETED_ENTITIES_STORAGE_KEY, JSON.stringify(serializable));
+    for (const [entityType, legacyKey] of Object.entries(LEGACY_DELETED_KEYS)) {
+      if (map[entityType]) {
+        localStorage.setItem(legacyKey, JSON.stringify(Array.from(map[entityType])));
+      }
+    }
+  } catch {
+    // ignore quota error
+  }
+}
+
+function getDeletedEntityIds(entityType: string): Set<string> {
+  const map = ensureDeletedEntitiesLoaded();
+  if (!map[entityType]) map[entityType] = new Set();
+  return map[entityType];
+}
+
+function markEntityDeleted(entityType: string, idOrIds: string | string[]): void {
+  const map = ensureDeletedEntitiesLoaded();
+  if (!map[entityType]) map[entityType] = new Set();
+  const list = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+  let changed = false;
+  for (const rawId of list) {
+    if (!rawId) continue;
+    const strId = String(rawId);
+    if (!map[entityType].has(strId)) {
+      map[entityType].add(strId);
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistDeletedEntitiesMap(map);
+  }
+}
+
+function unmarkEntityDeleted(entityType: string, idOrIds: string | string[]): void {
+  const map = ensureDeletedEntitiesLoaded();
+  const set = map[entityType];
+  if (!set) return;
+  const list = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+  let changed = false;
+  for (const rawId of list) {
+    if (!rawId) continue;
+    if (set.delete(String(rawId))) {
+      changed = true;
+    }
+  }
+  if (changed) {
+    persistDeletedEntitiesMap(map);
+  }
+}
+
+function mergeRemoteDeletedIds(remoteDeletedMap?: Record<string, string[]>): void {
+  if (!remoteDeletedMap || typeof remoteDeletedMap !== 'object') return;
+  const map = ensureDeletedEntitiesLoaded();
+  let changed = false;
+  for (const [entityType, ids] of Object.entries(remoteDeletedMap)) {
+    if (!Array.isArray(ids)) continue;
+    if (!map[entityType]) map[entityType] = new Set();
+    for (const rawId of ids) {
+      if (!rawId) continue;
+      const strId = String(rawId);
+      if (!map[entityType].has(strId)) {
+        map[entityType].add(strId);
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    persistDeletedEntitiesMap(map);
+  }
+}
+
+function getAllDeletedIdsMap(): Record<string, string[]> {
+  const map = ensureDeletedEntitiesLoaded();
+  const out: Record<string, string[]> = {};
+  for (const [k, set] of Object.entries(map)) {
+    if (set && set.size > 0) {
+      out[k] = Array.from(set);
+    }
+  }
+  return out;
+}
+
+function notifyBackendEntityDeleted(
+  entityType: string,
+  idOrIds?: string | string[],
+  clearAll = false
+): void {
+  if (typeof window === 'undefined') return;
+  const payload: Record<string, unknown> = { entityType, clearAll };
+  if (Array.isArray(idOrIds)) {
+    payload.ids = idOrIds.filter(Boolean).map(String);
+    if (payload.ids && (payload.ids as string[]).length === 1) {
+      payload.id = (payload.ids as string[])[0];
+    }
+  } else if (idOrIds) {
+    payload.id = String(idOrIds);
+    payload.ids = [String(idOrIds)];
+  }
+  fetch('/api/hub/delete-entity', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+    .then((r) => r.json())
+    .then((res) => {
+      if (res?.deletedIds) {
+        mergeRemoteDeletedIds(res.deletedIds);
+      }
+    })
+    .catch(() => {});
+}
+
 let memoryOrdersCache: Order[] | null = null;
 
+function isOrderDeleted(o: Partial<Order> | null | undefined): boolean {
+  if (!o) return true;
+  const deletedOrders = getDeletedEntityIds('orders');
+  if (o.id && deletedOrders.has(String(o.id))) return true;
+  if (o.order_code && deletedOrders.has(String(o.order_code))) return true;
+  return false;
+}
+
 function readDedicatedOrders(): Order[] {
-  if (typeof window === 'undefined') return memoryOrdersCache || [];
+  if (typeof window === 'undefined') {
+    return (memoryOrdersCache || []).filter((o) => !isOrderDeleted(o));
+  }
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        memoryOrdersCache = parsed;
-        return parsed;
+        const filtered = parsed.filter((o: Order) => !isOrderDeleted(o));
+        memoryOrdersCache = filtered;
+        return filtered;
       }
     }
   } catch {
     // fallback to memory cache
   }
-  return memoryOrdersCache || [];
+  return (memoryOrdersCache || []).filter((o) => !isOrderDeleted(o));
 }
 
 function writeDedicatedOrders(orders: Order[]): void {
-  memoryOrdersCache = orders;
+  const cleanOrders = (Array.isArray(orders) ? orders : []).filter((o) => !isOrderDeleted(o));
+  memoryOrdersCache = cleanOrders;
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(cleanOrders));
   } catch (e) {
     console.warn('Dedicated orders storage quota warning, trimming base64 thumbnails in orders:', e);
     try {
-      const compactOrders = orders.map((o) => ({
+      const compactOrders = cleanOrders.map((o) => ({
         ...o,
         items: (o.items || []).map((it) => ({
           ...it,
@@ -158,17 +342,19 @@ function isOrderBlockedForRiderAcceptInternal(
 function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
   const byKey = new Map<string, Order>();
 
-  // 1. Seed with existing local orders first
-  for (const lo of localOrders) {
+  // 1. Seed with existing non-deleted local orders first
+  for (const lo of localOrders || []) {
+    if (isOrderDeleted(lo)) continue;
     const key = lo.order_code || lo.id;
     if (key) byKey.set(key, lo);
   }
 
-  // 2. Merge remote orders from Supabase
+  // 2. Merge remote orders from Supabase / Hub (skipping deleted tombstones)
   for (const ro of remoteOrders || []) {
+    if (isOrderDeleted(ro)) continue;
     const key = ro.order_code || ro.id;
     if (!key) continue;
-    const existing = byKey.get(key) || localOrders.find((l) => l.id === ro.id || l.order_code === ro.order_code);
+    const existing = byKey.get(key) || localOrders.find((l) => !isOrderDeleted(l) && (l.id === ro.id || l.order_code === ro.order_code));
     const remoteItems = Array.isArray(ro.order_items) && ro.order_items.length > 0
       ? ro.order_items
       : Array.isArray(ro.items) && ro.items.length > 0
@@ -369,27 +555,36 @@ export function initSupabaseRealtime(): void {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'foods' }, async () => {
         const { data: remoteFoods } = await client.from('foods').select('*');
-        if (remoteFoods && remoteFoods.length > 0) {
+        if (Array.isArray(remoteFoods)) {
+          const deletedFoodIds = getDeletedEntityIds('foods');
+          const deletedRestIds = getDeletedEntityIds('restaurants');
           const data = getLocalData();
-          data.foods = remoteFoods;
+          data.foods = remoteFoods.filter(
+            (f: Food) =>
+              f &&
+              !deletedFoodIds.has(f.id) &&
+              (!f.restaurant_id || !deletedRestIds.has(f.restaurant_id))
+          );
           saveLocalData(data);
           notifyStoreChange('FOODS_UPDATED_REALTIME');
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'restaurants' }, async () => {
         const { data: remoteRests } = await client.from('restaurants').select('*');
-        if (remoteRests && remoteRests.length > 0) {
+        if (Array.isArray(remoteRests)) {
+          const deletedRestIds = getDeletedEntityIds('restaurants');
           const data = getLocalData();
-          data.restaurants = remoteRests;
+          data.restaurants = remoteRests.filter((r: Restaurant) => r && !deletedRestIds.has(r.id));
           saveLocalData(data);
           notifyStoreChange('RESTAURANTS_UPDATED_REALTIME');
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, async () => {
         const { data: remoteCats } = await client.from('categories').select('*');
-        if (remoteCats && remoteCats.length > 0) {
+        if (Array.isArray(remoteCats)) {
+          const deletedCatIds = getDeletedEntityIds('categories');
           const data = getLocalData();
-          data.categories = remoteCats;
+          data.categories = remoteCats.filter((c: Category) => c && !deletedCatIds.has(c.id));
           saveLocalData(data);
           notifyStoreChange('CATEGORIES_UPDATED_REALTIME');
         }
@@ -405,11 +600,13 @@ export function initSupabaseRealtime(): void {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'riders' }, async () => {
         const { data: remoteRiders } = await client.from('riders').select('*');
-        if (remoteRiders && remoteRiders.length > 0) {
+        if (Array.isArray(remoteRiders)) {
           const deletedIds = getDeletedRiderIds();
-          const cleanRemote = remoteRiders.filter((r: Rider) => !deletedIds.has(r.id));
+          const cleanRemote = remoteRiders.filter((r: Rider) => r && !deletedIds.has(r.id));
           const data = getLocalData();
-          data.riders = mergeEntitiesByTimestamp(data.riders, cleanRemote);
+          data.riders = mergeEntitiesByTimestamp(data.riders, cleanRemote).filter(
+            (r) => !deletedIds.has(r.id)
+          );
           saveLocalData(data);
           notifyStoreChange('RIDERS_UPDATED');
         }
@@ -919,119 +1116,88 @@ const DEFAULT_SEED_DATA: InitialState = {
   restaurant_reviews: [],
 };
 
-const DELETED_RESTAURANTS_STORAGE_KEY = 'pengufood_deleted_restaurant_ids_v1';
-const DELETED_RIDERS_STORAGE_KEY = 'pengufood_deleted_rider_ids_v1';
-const DELETED_CITIES_STORAGE_KEY = 'pengufood_deleted_city_ids_v1';
-const DELETED_DELIVERY_AREAS_STORAGE_KEY = 'pengufood_deleted_delivery_area_ids_v1';
-const DELETED_DELIVERY_SETTINGS_STORAGE_KEY = 'pengufood_deleted_delivery_setting_ids_v1';
-
-function getDeletedIdSet(storageKey: string): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
-  } catch {
-    return new Set();
-  }
-}
-
-function markIdDeletedInStorage(storageKey: string, id: string): void {
-  if (typeof window === 'undefined' || !id) return;
-  try {
-    const set = getDeletedIdSet(storageKey);
-    set.add(id);
-    localStorage.setItem(storageKey, JSON.stringify(Array.from(set)));
-  } catch {
-    // ignore
-  }
-}
-
-function unmarkIdDeletedInStorage(storageKey: string, id: string): void {
-  if (typeof window === 'undefined' || !id) return;
-  try {
-    const set = getDeletedIdSet(storageKey);
-    if (set.delete(id)) {
-      localStorage.setItem(storageKey, JSON.stringify(Array.from(set)));
-    }
-  } catch {
-    // ignore
-  }
-}
-
 function getDeletedRestaurantIds(): Set<string> {
-  return getDeletedIdSet(DELETED_RESTAURANTS_STORAGE_KEY);
+  return getDeletedEntityIds('restaurants');
 }
 
 function markRestaurantIdDeleted(id: string): void {
-  markIdDeletedInStorage(DELETED_RESTAURANTS_STORAGE_KEY, id);
+  markEntityDeleted('restaurants', id);
 }
 
 function unmarkRestaurantIdDeleted(id: string): void {
-  unmarkIdDeletedInStorage(DELETED_RESTAURANTS_STORAGE_KEY, id);
+  unmarkEntityDeleted('restaurants', id);
 }
 
 function getDeletedRiderIds(): Set<string> {
-  return getDeletedIdSet(DELETED_RIDERS_STORAGE_KEY);
+  return getDeletedEntityIds('riders');
 }
 
 function markRiderIdDeleted(id: string): void {
-  markIdDeletedInStorage(DELETED_RIDERS_STORAGE_KEY, id);
+  markEntityDeleted('riders', id);
 }
 
 function unmarkRiderIdDeleted(id: string): void {
-  unmarkIdDeletedInStorage(DELETED_RIDERS_STORAGE_KEY, id);
+  unmarkEntityDeleted('riders', id);
 }
 
 function getDeletedCityIds(): Set<string> {
-  return getDeletedIdSet(DELETED_CITIES_STORAGE_KEY);
+  return getDeletedEntityIds('cities');
 }
 
 function markCityIdDeleted(id: string): void {
-  markIdDeletedInStorage(DELETED_CITIES_STORAGE_KEY, id);
+  markEntityDeleted('cities', id);
 }
 
 function unmarkCityIdDeleted(id: string): void {
-  unmarkIdDeletedInStorage(DELETED_CITIES_STORAGE_KEY, id);
+  unmarkEntityDeleted('cities', id);
 }
 
 function getDeletedDeliveryAreaIds(): Set<string> {
-  return getDeletedIdSet(DELETED_DELIVERY_AREAS_STORAGE_KEY);
+  return getDeletedEntityIds('delivery_areas');
 }
 
 function markDeliveryAreaIdDeleted(id: string): void {
-  markIdDeletedInStorage(DELETED_DELIVERY_AREAS_STORAGE_KEY, id);
+  markEntityDeleted('delivery_areas', id);
 }
 
 function unmarkDeliveryAreaIdDeleted(id: string): void {
-  unmarkIdDeletedInStorage(DELETED_DELIVERY_AREAS_STORAGE_KEY, id);
+  unmarkEntityDeleted('delivery_areas', id);
 }
 
 function getDeletedDeliverySettingIds(): Set<string> {
-  return getDeletedIdSet(DELETED_DELIVERY_SETTINGS_STORAGE_KEY);
+  return getDeletedEntityIds('delivery_settings');
 }
 
 function markDeliverySettingIdDeleted(id: string): void {
-  markIdDeletedInStorage(DELETED_DELIVERY_SETTINGS_STORAGE_KEY, id);
+  markEntityDeleted('delivery_settings', id);
 }
 
 function unmarkDeliverySettingIdDeleted(id: string): void {
-  unmarkIdDeletedInStorage(DELETED_DELIVERY_SETTINGS_STORAGE_KEY, id);
+  unmarkEntityDeleted('delivery_settings', id);
 }
 
 function getLocalData(): InitialState {
   if (typeof window === 'undefined') return DEFAULT_SEED_DATA;
   try {
     const dedicatedOrders = readDedicatedOrders();
-    const deletedRestIds = getDeletedRestaurantIds();
-    const deletedRiderIds = getDeletedRiderIds();
-    const deletedCityIds = getDeletedCityIds();
-    const deletedAreaIds = getDeletedDeliveryAreaIds();
-    const deletedTierIds = getDeletedDeliverySettingIds();
+    const deletedRestIds = getDeletedEntityIds('restaurants');
+    const deletedRiderIds = getDeletedEntityIds('riders');
+    const deletedCityIds = getDeletedEntityIds('cities');
+    const deletedAreaIds = getDeletedEntityIds('delivery_areas');
+    const deletedTierIds = getDeletedEntityIds('delivery_settings');
+    const deletedFoodIds = getDeletedEntityIds('foods');
+    const deletedCatIds = getDeletedEntityIds('categories');
+    const deletedPromoIds = getDeletedEntityIds('promotions');
+    const deletedCampIds = getDeletedEntityIds('campaigns');
+    const deletedNotifIds = getDeletedEntityIds('custom_notifications');
+    const deletedProfileIds = getDeletedEntityIds('profiles');
+    const deletedRestPayoutIds = getDeletedEntityIds('restaurant_payouts');
+    const deletedRiderPayoutIds = getDeletedEntityIds('rider_payouts');
+    const deletedReviewIds = getDeletedEntityIds('restaurant_reviews');
+
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const initial = {
+      const initial: InitialState = {
         ...DEFAULT_SEED_DATA,
         cities: DEFAULT_SERVICE_CITIES.filter((c) => !deletedCityIds.has(c.id)),
         delivery_areas: MATHBARIA_DELIVERY_AREAS.filter(
@@ -1040,7 +1206,11 @@ function getLocalData(): InitialState {
         delivery_settings: DEFAULT_SEED_DATA.delivery_settings.filter(
           (s) => !deletedTierIds.has(s.id)
         ),
-        orders: dedicatedOrders.length > 0 ? dedicatedOrders : DEFAULT_SEED_DATA.orders,
+        categories: DEFAULT_SEED_DATA.categories.filter((c) => !deletedCatIds.has(c.id)),
+        orders:
+          dedicatedOrders.length > 0
+            ? dedicatedOrders
+            : DEFAULT_SEED_DATA.orders.filter((o) => !isOrderDeleted(o)),
       };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
@@ -1084,41 +1254,124 @@ function getLocalData(): InitialState {
       modified = true;
     }
 
-    // Always merge dedicated orders store so orders are never lost
+    if (Array.isArray(parsed.categories) && parsed.categories.some((c) => deletedCatIds.has(c.id))) {
+      parsed.categories = parsed.categories.filter((c) => !deletedCatIds.has(c.id));
+      modified = true;
+    }
+
+    // Always merge dedicated orders store so orders are never lost, while respecting deleted tombstones
     if (!Array.isArray(parsed.orders)) {
       parsed.orders = dedicatedOrders;
       modified = true;
-    } else if (dedicatedOrders.length > 0) {
-      parsed.orders = mergeOrdersList(parsed.orders, dedicatedOrders);
+    } else {
+      if (parsed.orders.some((o) => isOrderDeleted(o))) {
+        parsed.orders = parsed.orders.filter((o) => !isOrderDeleted(o));
+        modified = true;
+      }
+      if (dedicatedOrders.length > 0) {
+        parsed.orders = mergeOrdersList(parsed.orders, dedicatedOrders);
+      }
     }
 
-    // Auto-purge dummy/sample seed items (food-1..99, rest-1..99, rider-1/2, promo-1/2, camp-1) and explicitly deleted restaurants
-    if (parsed.foods && parsed.foods.some((f) => /^food-\d{1,3}$/.test(f.id) || (f.restaurant_id && deletedRestIds.has(f.restaurant_id)))) {
-      parsed.foods = parsed.foods.filter((f) => !/^food-\d{1,3}$/.test(f.id) && !(f.restaurant_id && deletedRestIds.has(f.restaurant_id)));
+    // Auto-purge dummy/sample seed items and explicitly deleted items
+    if (
+      parsed.foods &&
+      parsed.foods.some(
+        (f) =>
+          /^food-\d{1,3}$/.test(f.id) ||
+          deletedFoodIds.has(f.id) ||
+          (f.restaurant_id && deletedRestIds.has(f.restaurant_id))
+      )
+    ) {
+      parsed.foods = parsed.foods.filter(
+        (f) =>
+          !/^food-\d{1,3}$/.test(f.id) &&
+          !deletedFoodIds.has(f.id) &&
+          !(f.restaurant_id && deletedRestIds.has(f.restaurant_id))
+      );
       modified = true;
     }
-    if (parsed.restaurants && parsed.restaurants.some((r) => /^rest-\d{1,3}$/.test(r.id) || deletedRestIds.has(r.id))) {
-      parsed.restaurants = parsed.restaurants.filter((r) => !/^rest-\d{1,3}$/.test(r.id) && !deletedRestIds.has(r.id));
+    if (
+      parsed.restaurants &&
+      parsed.restaurants.some((r) => /^rest-\d{1,3}$/.test(r.id) || deletedRestIds.has(r.id))
+    ) {
+      parsed.restaurants = parsed.restaurants.filter(
+        (r) => !/^rest-\d{1,3}$/.test(r.id) && !deletedRestIds.has(r.id)
+      );
       modified = true;
     }
     if (
       parsed.riders &&
-      parsed.riders.some((r) => r.id === 'rider-1' || r.id === 'rider-2' || deletedRiderIds.has(r.id))
+      parsed.riders.some(
+        (r) => r.id === 'rider-1' || r.id === 'rider-2' || deletedRiderIds.has(r.id)
+      )
     ) {
-      parsed.riders = parsed.riders.filter((r) => r.id !== 'rider-1' && r.id !== 'rider-2' && !deletedRiderIds.has(r.id));
+      parsed.riders = parsed.riders.filter(
+        (r) => r.id !== 'rider-1' && r.id !== 'rider-2' && !deletedRiderIds.has(r.id)
+      );
       modified = true;
     }
     if (
       parsed.promotions &&
-      parsed.promotions.some((p) => p.id === 'promo-1' || p.id === 'promo-2')
+      parsed.promotions.some(
+        (p) => p.id === 'promo-1' || p.id === 'promo-2' || deletedPromoIds.has(p.id)
+      )
     ) {
       parsed.promotions = parsed.promotions.filter(
-        (p) => p.id !== 'promo-1' && p.id !== 'promo-2'
+        (p) => p.id !== 'promo-1' && p.id !== 'promo-2' && !deletedPromoIds.has(p.id)
       );
       modified = true;
     }
-    if (parsed.campaigns && parsed.campaigns.some((c) => c.id === 'camp-1')) {
-      parsed.campaigns = parsed.campaigns.filter((c) => c.id !== 'camp-1');
+    if (
+      parsed.campaigns &&
+      parsed.campaigns.some((c) => c.id === 'camp-1' || deletedCampIds.has(c.id))
+    ) {
+      parsed.campaigns = parsed.campaigns.filter(
+        (c) => c.id !== 'camp-1' && !deletedCampIds.has(c.id)
+      );
+      modified = true;
+    }
+    if (
+      Array.isArray(parsed.custom_notifications) &&
+      parsed.custom_notifications.some((n) => deletedNotifIds.has(n.id))
+    ) {
+      parsed.custom_notifications = parsed.custom_notifications.filter(
+        (n) => !deletedNotifIds.has(n.id)
+      );
+      modified = true;
+    }
+    if (
+      Array.isArray(parsed.profiles) &&
+      parsed.profiles.some((p) => deletedProfileIds.has(p.id))
+    ) {
+      parsed.profiles = parsed.profiles.filter((p) => !deletedProfileIds.has(p.id));
+      modified = true;
+    }
+    if (
+      Array.isArray(parsed.restaurant_payouts) &&
+      parsed.restaurant_payouts.some((p) => deletedRestPayoutIds.has(p.id))
+    ) {
+      parsed.restaurant_payouts = parsed.restaurant_payouts.filter(
+        (p) => !deletedRestPayoutIds.has(p.id)
+      );
+      modified = true;
+    }
+    if (
+      Array.isArray(parsed.rider_payouts) &&
+      parsed.rider_payouts.some((p) => deletedRiderPayoutIds.has(p.id))
+    ) {
+      parsed.rider_payouts = parsed.rider_payouts.filter(
+        (p) => !deletedRiderPayoutIds.has(p.id)
+      );
+      modified = true;
+    }
+    if (
+      Array.isArray(parsed.restaurant_reviews) &&
+      parsed.restaurant_reviews.some((rv) => deletedReviewIds.has(rv.id))
+    ) {
+      parsed.restaurant_reviews = parsed.restaurant_reviews.filter(
+        (rv) => !deletedReviewIds.has(rv.id)
+      );
       modified = true;
     }
 
@@ -1355,12 +1608,16 @@ function pushToBackendHub(
         actor: detectCurrentPortalActor(),
         eventType,
         state: sanitizedState,
+        deletedIds: getAllDeletedIdsMap(),
       }),
     })
       .then((r) => r.json())
       .then((res) => {
         if (res?.version && res.version > lastKnownHubVersion) {
           lastKnownHubVersion = res.version;
+        }
+        if (res?.deletedIds) {
+          mergeRemoteDeletedIds(res.deletedIds);
         }
       })
       .catch(() => {});
@@ -1384,15 +1641,35 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
     if (json.version) {
       lastKnownHubVersion = json.version;
     }
+    if (json.deletedIds) {
+      mergeRemoteDeletedIds(json.deletedIds);
+    }
 
     const remoteState = json.state;
     if (!remoteState || typeof remoteState !== 'object') return;
+
+    const deletedRestIds = getDeletedEntityIds('restaurants');
+    const deletedRiderIds = getDeletedEntityIds('riders');
+    const deletedCityIds = getDeletedEntityIds('cities');
+    const deletedAreaIds = getDeletedEntityIds('delivery_areas');
+    const deletedTierIds = getDeletedEntityIds('delivery_settings');
+    const deletedFoodIds = getDeletedEntityIds('foods');
+    const deletedCatIds = getDeletedEntityIds('categories');
+    const deletedPromoIds = getDeletedEntityIds('promotions');
+    const deletedCampIds = getDeletedEntityIds('campaigns');
+    const deletedNotifIds = getDeletedEntityIds('custom_notifications');
+    const deletedProfileIds = getDeletedEntityIds('profiles');
+    const deletedRestPayoutIds = getDeletedEntityIds('restaurant_payouts');
+    const deletedRiderPayoutIds = getDeletedEntityIds('rider_payouts');
+    const deletedReviewIds = getDeletedEntityIds('restaurant_reviews');
 
     // If the backend hub hasn't been seeded yet, push our local seed data to initialize it
     if (
       initialPull &&
       (!Array.isArray(remoteState.restaurants) || remoteState.restaurants.length === 0) &&
-      (!Array.isArray(remoteState.foods) || remoteState.foods.length === 0)
+      (!Array.isArray(remoteState.foods) || remoteState.foods.length === 0) &&
+      deletedRestIds.size === 0 &&
+      deletedFoodIds.size === 0
     ) {
       pushToBackendHub(getLocalData(), 'INITIAL_SEED');
       return;
@@ -1400,9 +1677,6 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
 
     isApplyingBackendPull = true;
     const local = getLocalData();
-    const deletedCityIds = getDeletedCityIds();
-    const deletedAreaIds = getDeletedDeliveryAreaIds();
-    const deletedTierIds = getDeletedDeliverySettingIds();
     const merged: InitialState = {
       ...local,
       ...remoteState,
@@ -1424,32 +1698,67 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
         : local.delivery_settings,
       orders: Array.isArray(remoteState.orders)
         ? mergeOrdersList(local.orders || [], remoteState.orders)
-        : local.orders,
-      riders: Array.isArray(remoteState.riders) && remoteState.riders.length > 0
+        : (local.orders || []).filter((o) => !isOrderDeleted(o)),
+      riders: Array.isArray(remoteState.riders)
         ? mergeEntitiesByTimestamp(
-            local.riders,
-            remoteState.riders.filter((r: Rider) => !getDeletedRiderIds().has(r.id))
+            (local.riders || []).filter((r) => !deletedRiderIds.has(r.id)),
+            remoteState.riders.filter((r: Rider) => r && !deletedRiderIds.has(r.id))
+          ).filter((r) => !deletedRiderIds.has(r.id))
+        : (local.riders || []).filter((r) => !deletedRiderIds.has(r.id)),
+      restaurants: Array.isArray(remoteState.restaurants)
+        ? mergeEntitiesByTimestamp(
+            (local.restaurants || []).filter((r) => !deletedRestIds.has(r.id)),
+            remoteState.restaurants.filter((r: Restaurant) => r && !deletedRestIds.has(r.id))
+          ).filter((r) => !deletedRestIds.has(r.id))
+        : (local.restaurants || []).filter((r) => !deletedRestIds.has(r.id)),
+      profiles: Array.isArray(remoteState.profiles)
+        ? mergeEntitiesByTimestamp(
+            (local.profiles || []).filter((p) => !deletedProfileIds.has(p.id)),
+            remoteState.profiles.filter((p: Profile) => p && !deletedProfileIds.has(p.id))
+          ).filter((p) => !deletedProfileIds.has(p.id))
+        : (local.profiles || []).filter((p) => !deletedProfileIds.has(p.id)),
+      foods: Array.isArray(remoteState.foods)
+        ? remoteState.foods.filter(
+            (f: Food) =>
+              f &&
+              !deletedFoodIds.has(f.id) &&
+              (!f.restaurant_id || !deletedRestIds.has(f.restaurant_id))
           )
-        : local.riders,
-      restaurants: Array.isArray(remoteState.restaurants) && remoteState.restaurants.length > 0
-        ? mergeEntitiesByTimestamp(local.restaurants, remoteState.restaurants)
-        : local.restaurants,
-      profiles: Array.isArray(remoteState.profiles) && remoteState.profiles.length > 0
-        ? mergeEntitiesByTimestamp(local.profiles, remoteState.profiles)
-        : local.profiles,
-      foods: Array.isArray(remoteState.foods) && remoteState.foods.length > 0
-        ? remoteState.foods
-        : local.foods,
-      categories: Array.isArray(remoteState.categories) && remoteState.categories.length > 0
-        ? remoteState.categories
-        : local.categories,
-      restaurant_reviews:
-        Array.isArray(remoteState.restaurant_reviews) && remoteState.restaurant_reviews.length > 0
-          ? mergeEntitiesByTimestamp(
-              local.restaurant_reviews,
-              remoteState.restaurant_reviews
+        : (local.foods || []).filter(
+            (f) => !deletedFoodIds.has(f.id) && (!f.restaurant_id || !deletedRestIds.has(f.restaurant_id))
+          ),
+      categories: Array.isArray(remoteState.categories)
+        ? remoteState.categories.filter((c: Category) => c && !deletedCatIds.has(c.id))
+        : (local.categories || []).filter((c) => !deletedCatIds.has(c.id)),
+      promotions: Array.isArray(remoteState.promotions)
+        ? remoteState.promotions.filter((p: PromoCode) => p && !deletedPromoIds.has(p.id))
+        : (local.promotions || []).filter((p) => !deletedPromoIds.has(p.id)),
+      campaigns: Array.isArray(remoteState.campaigns)
+        ? remoteState.campaigns.filter((c: CampaignBanner) => c && !deletedCampIds.has(c.id))
+        : (local.campaigns || []).filter((c) => !deletedCampIds.has(c.id)),
+      custom_notifications: Array.isArray(remoteState.custom_notifications)
+        ? remoteState.custom_notifications.filter(
+            (n: CustomNotification) => n && !deletedNotifIds.has(n.id)
+          )
+        : (local.custom_notifications || []).filter((n) => !deletedNotifIds.has(n.id)),
+      restaurant_payouts: Array.isArray(remoteState.restaurant_payouts)
+        ? remoteState.restaurant_payouts.filter(
+            (p: RestaurantPayoutRecord) => p && !deletedRestPayoutIds.has(p.id)
+          )
+        : (local.restaurant_payouts || []).filter((p) => !deletedRestPayoutIds.has(p.id)),
+      rider_payouts: Array.isArray(remoteState.rider_payouts)
+        ? remoteState.rider_payouts.filter(
+            (p: RiderPayoutRecord) => p && !deletedRiderPayoutIds.has(p.id)
+          )
+        : (local.rider_payouts || []).filter((p) => !deletedRiderPayoutIds.has(p.id)),
+      restaurant_reviews: Array.isArray(remoteState.restaurant_reviews)
+        ? mergeEntitiesByTimestamp(
+            (local.restaurant_reviews || []).filter((rv) => !deletedReviewIds.has(rv.id)),
+            remoteState.restaurant_reviews.filter(
+              (rv: RestaurantReview) => rv && !deletedReviewIds.has(rv.id)
             )
-          : local.restaurant_reviews,
+          ).filter((rv) => !deletedReviewIds.has(rv.id))
+        : (local.restaurant_reviews || []).filter((rv) => !deletedReviewIds.has(rv.id)),
     };
 
     merged.foods = applyAutoFoodPopularity(merged.foods || [], merged.orders || []);
@@ -1653,25 +1962,34 @@ export const Store = {
       const client = getSupabaseClient();
       if (client) {
         const { data, error } = await client.from('foods').select('*');
-        if (!error && data && data.length > 0) {
-          const normalized = data.map((raw: Food) => {
-            const { parsedImages, popularMode, cleanTags } = parseFoodTagsMetadata(raw.tags);
-            const images =
-              parsedImages.length > 0
-                ? parsedImages
-                : Array.isArray(raw.images) && raw.images.length > 0
-                ? raw.images.filter(Boolean).slice(0, 4)
-                : raw.image_url
-                ? [raw.image_url]
-                : [];
-            return {
-              ...raw,
-              popular_mode: raw.popular_mode || popularMode || 'auto',
-              image_url: images[0] || raw.image_url || '',
-              images,
-              tags: cleanTags,
-            };
-          });
+        if (!error && Array.isArray(data)) {
+          const deletedFoodIds = getDeletedEntityIds('foods');
+          const deletedRestIds = getDeletedEntityIds('restaurants');
+          const normalized = data
+            .filter(
+              (raw: Food) =>
+                raw &&
+                !deletedFoodIds.has(raw.id) &&
+                (!raw.restaurant_id || !deletedRestIds.has(raw.restaurant_id))
+            )
+            .map((raw: Food) => {
+              const { parsedImages, popularMode, cleanTags } = parseFoodTagsMetadata(raw.tags);
+              const images =
+                parsedImages.length > 0
+                  ? parsedImages
+                  : Array.isArray(raw.images) && raw.images.length > 0
+                  ? raw.images.filter(Boolean).slice(0, 4)
+                  : raw.image_url
+                  ? [raw.image_url]
+                  : [];
+              return {
+                ...raw,
+                popular_mode: raw.popular_mode || popularMode || 'auto',
+                image_url: images[0] || raw.image_url || '',
+                images,
+                tags: cleanTags,
+              };
+            });
           const local = getLocalData();
           local.foods = applyAutoFoodPopularity(normalized, local.orders || []);
           saveLocalData(local);
@@ -1710,12 +2028,14 @@ export const Store = {
           .from('categories')
           .select('*')
           .order('sort_order', { ascending: true });
-        if (!error && data && data.length > 0) {
+        if (!error && Array.isArray(data)) {
+          const deletedCatIds = getDeletedEntityIds('categories');
+          const filtered = data.filter((c: Category) => c && c.id && !deletedCatIds.has(c.id));
           const local = getLocalData();
-          local.categories = data;
+          local.categories = filtered;
           saveLocalData(local);
-          notifyStoreChange('CATEGORIES_FETCHED', data);
-          return data;
+          notifyStoreChange('CATEGORIES_FETCHED', filtered);
+          return filtered;
         }
       }
     }
@@ -1822,6 +2142,7 @@ export const Store = {
       is_popular: resolvedIsPopular,
     };
 
+    unmarkEntityDeleted('foods', normalizedFood.id);
     if (existingIndex >= 0) {
       data.foods[existingIndex] = normalizedFood;
     } else {
@@ -1831,6 +2152,7 @@ export const Store = {
     data.foods = applyAutoFoodPopularity(data.foods, data.orders || []);
     const finalFood = data.foods.find((f) => f.id === normalizedFood.id) || normalizedFood;
     saveLocalData(data);
+    pushToBackendHub(data, 'FOOD_UPDATED', true);
     notifyStoreChange('FOOD_UPDATED', finalFood);
 
     // Write through to Supabase if connected
@@ -1862,22 +2184,22 @@ export const Store = {
     return finalFood;
   },
   deleteFood(id: string): boolean {
+    if (!id) return false;
+    markEntityDeleted('foods', id);
     const data = getLocalData();
-    const prevLen = data.foods.length;
-    data.foods = data.foods.filter((f) => f.id !== id);
-    if (data.foods.length !== prevLen) {
-      saveLocalData(data);
-      notifyStoreChange('FOOD_DELETED', { id });
+    data.foods = (data.foods || []).filter((f) => f.id !== id);
+    saveLocalData(data);
+    pushToBackendHub(data, 'FOOD_DELETED', true);
+    notifyBackendEntityDeleted('foods', id);
+    notifyStoreChange('FOOD_DELETED', { id });
 
-      if (isSupabaseConnected()) {
-        const client = getSupabaseClient();
-        if (client) {
-          client.from('foods').delete().eq('id', id).then();
-        }
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('foods').delete().eq('id', id).then();
       }
-      return true;
     }
-    return false;
+    return true;
   },
   toggleFoodAvailability(id: string): boolean {
     const data = getLocalData();
@@ -2000,6 +2322,7 @@ export const Store = {
     return getLocalData().categories;
   },
   saveCategory(category: Category): Category {
+    unmarkEntityDeleted('categories', category.id);
     const data = getLocalData();
     const idx = data.categories.findIndex((c) => c.id === category.id);
     if (idx >= 0) {
@@ -2008,6 +2331,7 @@ export const Store = {
       data.categories.push(category);
     }
     saveLocalData(data);
+    pushToBackendHub(data, 'CATEGORY_UPDATED', true);
     notifyStoreChange('CATEGORY_UPDATED', category);
 
     if (isSupabaseConnected()) {
@@ -2031,9 +2355,13 @@ export const Store = {
     return category;
   },
   deleteCategory(id: string): boolean {
+    if (!id) return false;
+    markEntityDeleted('categories', id);
     const data = getLocalData();
-    data.categories = data.categories.filter((c) => c.id !== id);
+    data.categories = (data.categories || []).filter((c) => c.id !== id);
     saveLocalData(data);
+    pushToBackendHub(data, 'CATEGORY_DELETED', true);
+    notifyBackendEntityDeleted('categories', id);
     notifyStoreChange('CATEGORY_DELETED', { id });
 
     if (isSupabaseConnected()) {
@@ -2170,6 +2498,47 @@ export const Store = {
     }
 
     return newReview;
+  },
+
+  deleteRestaurantReview(reviewId: string): boolean {
+    if (!reviewId) return false;
+    markEntityDeleted('restaurant_reviews', reviewId);
+    const data = getLocalData();
+    const target = (data.restaurant_reviews || []).find((rv) => rv.id === reviewId);
+    data.restaurant_reviews = (data.restaurant_reviews || []).filter((rv) => rv.id !== reviewId);
+
+    if (target?.restaurant_id) {
+      const restReviews = data.restaurant_reviews.filter(
+        (rv) => rv.restaurant_id === target.restaurant_id
+      );
+      const rest = (data.restaurants || []).find((r) => r.id === target.restaurant_id);
+      if (rest) {
+        if (restReviews.length > 0) {
+          const avg =
+            restReviews.reduce((sum, rv) => sum + Number(rv.rating || 5), 0) /
+            restReviews.length;
+          rest.rating = Number(avg.toFixed(1));
+          rest.review_count = restReviews.length;
+        } else {
+          rest.rating = 4.5;
+          rest.review_count = 0;
+        }
+        rest.updated_at = new Date().toISOString();
+      }
+    }
+
+    saveLocalData(data);
+    pushToBackendHub(data, 'REVIEW_DELETED', true);
+    notifyBackendEntityDeleted('restaurant_reviews', reviewId);
+    notifyStoreChange('REVIEW_DELETED', { id: reviewId });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('restaurant_reviews').delete().eq('id', reviewId).then();
+      }
+    }
+    return true;
   },
 
   saveRestaurant(restaurant: Restaurant): Restaurant {
@@ -2895,13 +3264,62 @@ export const Store = {
     this.saveRestaurant(rest);
     return true;
   },
+  deleteRestaurantPayout(payoutId: string): boolean {
+    if (!payoutId) return false;
+    markEntityDeleted('restaurant_payouts', payoutId);
+    const data = getLocalData();
+    data.restaurant_payouts = (data.restaurant_payouts || []).filter((p) => p.id !== payoutId);
+    saveLocalData(data);
+    pushToBackendHub(data, 'RESTAURANT_PAYOUT_DELETED', true);
+    notifyBackendEntityDeleted('restaurant_payouts', payoutId);
+    notifyStoreChange('RESTAURANT_PAYOUT_DELETED', { id: payoutId });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('restaurant_payouts').delete().eq('id', payoutId).then();
+      }
+    }
+    return true;
+  },
+
+  deleteRiderPayout(payoutId: string): boolean {
+    if (!payoutId) return false;
+    markEntityDeleted('rider_payouts', payoutId);
+    const data = getLocalData();
+    const target = (data.rider_payouts || []).find((p) => p.id === payoutId);
+    data.rider_payouts = (data.rider_payouts || []).filter((p) => p.id !== payoutId);
+
+    // If this was a rider_payment, roll back paid_earnings on the rider record so balance stays accurate
+    if (target && target.payout_type === 'rider_payment' && target.rider_id) {
+      const rider = (data.riders || []).find((r) => r.id === target.rider_id);
+      if (rider && typeof rider.paid_earnings === 'number') {
+        rider.paid_earnings = Math.max(0, rider.paid_earnings - Number(target.amount || 0));
+      }
+    }
+
+    saveLocalData(data);
+    pushToBackendHub(data, 'RIDER_PAYOUT_DELETED', true);
+    notifyBackendEntityDeleted('rider_payouts', payoutId);
+    notifyStoreChange('RIDER_PAYOUT_DELETED', { id: payoutId });
+    return true;
+  },
+
   deleteRestaurant(id: string): boolean {
     if (!id) return false;
     markRestaurantIdDeleted(id);
     const data = getLocalData();
+    const removedFoodIds = (data.foods || [])
+      .filter((f) => f.restaurant_id === id)
+      .map((f) => f.id);
+    if (removedFoodIds.length > 0) {
+      markEntityDeleted('foods', removedFoodIds);
+    }
     data.restaurants = (data.restaurants || []).filter((r) => r.id !== id);
     data.foods = (data.foods || []).filter((f) => f.restaurant_id !== id);
     saveLocalData(data);
+    pushToBackendHub(data, 'RESTAURANT_DELETED', true);
+    notifyBackendEntityDeleted('restaurants', id);
     notifyStoreChange('RESTAURANT_DELETED', { id });
 
     const client = getSupabaseClient() || supabase;
@@ -2913,6 +3331,41 @@ export const Store = {
         .then(() => {
           client.from('restaurants').delete().eq('id', id).then();
         });
+    }
+    return true;
+  },
+
+  deleteOrder(orderIdOrCode: string): boolean {
+    if (!orderIdOrCode) return false;
+    const data = getLocalData();
+    const target = (data.orders || []).find(
+      (o) => o.id === orderIdOrCode || o.order_code === orderIdOrCode
+    );
+    const idsToMark = [orderIdOrCode];
+    if (target?.id && !idsToMark.includes(target.id)) idsToMark.push(target.id);
+    if (target?.order_code && !idsToMark.includes(target.order_code)) idsToMark.push(target.order_code);
+    markEntityDeleted('orders', idsToMark);
+
+    data.orders = (data.orders || []).filter(
+      (o) => o.id !== orderIdOrCode && o.order_code !== orderIdOrCode && !isOrderDeleted(o)
+    );
+    writeDedicatedOrders(data.orders);
+    saveLocalData(data);
+    pushToBackendHub(data, 'ORDER_DELETED', true);
+    notifyBackendEntityDeleted('orders', idsToMark);
+    notifyStoreChange('ORDER_DELETED', { id: orderIdOrCode });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        if (target?.id) {
+          client.from('order_items').delete().eq('order_id', target.id).then();
+          client.from('orders').delete().eq('id', target.id).then();
+        }
+        if (target?.order_code) {
+          client.from('orders').delete().eq('order_code', target.order_code).then();
+        }
+      }
     }
     return true;
   },
@@ -3901,6 +4354,7 @@ export const Store = {
     return getLocalData().promotions || [];
   },
   savePromotion(promo: PromoCode): PromoCode {
+    unmarkEntityDeleted('promotions', promo.id);
     const data = getLocalData();
     if (!Array.isArray(data.promotions)) data.promotions = [];
     const idx = data.promotions.findIndex((p) => p.id === promo.id);
@@ -3910,13 +4364,18 @@ export const Store = {
       data.promotions.unshift(promo);
     }
     saveLocalData(data);
+    pushToBackendHub(data, 'PROMOTION_UPDATED', true);
     notifyStoreChange('PROMOTION_UPDATED', promo);
     return promo;
   },
   deletePromotion(id: string): boolean {
+    if (!id) return false;
+    markEntityDeleted('promotions', id);
     const data = getLocalData();
     data.promotions = (data.promotions || []).filter((p) => p.id !== id);
     saveLocalData(data);
+    pushToBackendHub(data, 'PROMOTION_DELETED', true);
+    notifyBackendEntityDeleted('promotions', id);
     notifyStoreChange('PROMOTION_DELETED', { id });
     return true;
   },
@@ -3975,6 +4434,7 @@ export const Store = {
     return getLocalData().campaigns || [];
   },
   saveCampaign(campaign: CampaignBanner): CampaignBanner {
+    unmarkEntityDeleted('campaigns', campaign.id);
     const data = getLocalData();
     if (!Array.isArray(data.campaigns)) data.campaigns = [];
     const idx = data.campaigns.findIndex((c) => c.id === campaign.id);
@@ -3984,13 +4444,18 @@ export const Store = {
       data.campaigns.unshift(campaign);
     }
     saveLocalData(data);
+    pushToBackendHub(data, 'CAMPAIGN_UPDATED', true);
     notifyStoreChange('CAMPAIGN_UPDATED', campaign);
     return campaign;
   },
   deleteCampaign(id: string): boolean {
+    if (!id) return false;
+    markEntityDeleted('campaigns', id);
     const data = getLocalData();
     data.campaigns = (data.campaigns || []).filter((c) => c.id !== id);
     saveLocalData(data);
+    pushToBackendHub(data, 'CAMPAIGN_DELETED', true);
+    notifyBackendEntityDeleted('campaigns', id);
     notifyStoreChange('CAMPAIGN_DELETED', { id });
     return true;
   },
@@ -4017,29 +4482,52 @@ export const Store = {
       id: `notif-custom-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
       created_at: new Date().toISOString(),
     };
+    unmarkEntityDeleted('custom_notifications', created.id);
     data.custom_notifications.unshift(created);
     saveLocalData(data);
+    pushToBackendHub(data, 'CUSTOM_NOTIFICATION_SENT', true);
     notifyStoreChange('CUSTOM_NOTIFICATION_SENT', created);
     return created;
   },
   deleteCustomNotification(id: string): boolean {
+    if (!id) return false;
+    markEntityDeleted('custom_notifications', id);
     const data = getLocalData();
     data.custom_notifications = (data.custom_notifications || []).filter((n) => n.id !== id);
     saveLocalData(data);
+    pushToBackendHub(data, 'CUSTOM_NOTIFICATION_DELETED', true);
+    notifyBackendEntityDeleted('custom_notifications', id);
     notifyStoreChange('CUSTOM_NOTIFICATION_DELETED', { id });
     return true;
   },
   clearAllCustomNotifications(): void {
     const data = getLocalData();
+    const allIds = (data.custom_notifications || []).map((n) => n.id).filter(Boolean);
+    if (allIds.length > 0) {
+      markEntityDeleted('custom_notifications', allIds);
+    }
     data.custom_notifications = [];
     saveLocalData(data);
+    pushToBackendHub(data, 'CUSTOM_NOTIFICATIONS_CLEARED', true);
+    notifyBackendEntityDeleted('custom_notifications', allIds, true);
     notifyStoreChange('CUSTOM_NOTIFICATIONS_CLEARED');
   },
 
   clearAllOrders(): void {
     const data = getLocalData();
+    const allOrderIds: string[] = [];
+    for (const o of data.orders || []) {
+      if (o?.id) allOrderIds.push(o.id);
+      if (o?.order_code) allOrderIds.push(o.order_code);
+    }
+    if (allOrderIds.length > 0) {
+      markEntityDeleted('orders', allOrderIds);
+    }
     data.orders = [];
+    writeDedicatedOrders([]);
     saveLocalData(data);
+    pushToBackendHub(data, 'ORDERS_CLEARED', true);
+    notifyBackendEntityDeleted('orders', allOrderIds, true);
     notifyStoreChange('ORDERS_CLEARED');
   },
 
@@ -4070,9 +4558,16 @@ export const Store = {
 
   clearAllFoodsAndRestaurants(): void {
     const data = getLocalData();
+    const foodIds = (data.foods || []).map((f) => f.id).filter(Boolean);
+    const restIds = (data.restaurants || []).map((r) => r.id).filter(Boolean);
+    if (foodIds.length > 0) markEntityDeleted('foods', foodIds);
+    if (restIds.length > 0) markEntityDeleted('restaurants', restIds);
     data.foods = [];
     data.restaurants = [];
     saveLocalData(data);
+    pushToBackendHub(data, 'FOODS_RESTAURANTS_CLEARED', true);
+    notifyBackendEntityDeleted('foods', foodIds, true);
+    notifyBackendEntityDeleted('restaurants', restIds, true);
     notifyStoreChange('FOODS_RESTAURANTS_CLEARED');
   },
 
@@ -4333,6 +4828,7 @@ export const Store = {
     return getLocalData().profiles;
   },
   saveProfile(profile: Profile): Profile {
+    unmarkEntityDeleted('profiles', profile.id);
     const data = getLocalData();
     const cleanProfile: Profile = { ...profile };
     delete cleanProfile.password;
@@ -4375,6 +4871,25 @@ export const Store = {
     }
 
     return safeEventProfile;
+  },
+
+  deleteProfile(profileId: string): boolean {
+    if (!profileId || profileId === 'admin-master') return false;
+    markEntityDeleted('profiles', profileId);
+    const data = getLocalData();
+    data.profiles = (data.profiles || []).filter((p) => p.id !== profileId);
+    saveLocalData(data);
+    pushToBackendHub(data, 'PROFILE_DELETED', true);
+    notifyBackendEntityDeleted('profiles', profileId);
+    notifyStoreChange('PROFILE_DELETED', { id: profileId });
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('profiles').delete().eq('id', profileId).then();
+      }
+    }
+    return true;
   },
 
   // Push all local catalog and settings to Supabase
@@ -4520,45 +5035,59 @@ export const Store = {
       }
 
       // 2. Categories
+      const deletedCatIds = getDeletedEntityIds('categories');
       const { data: remoteCats, error: catErr } = await client
         .from('categories')
         .select('*')
         .order('sort_order', { ascending: true });
-      if (!catErr && remoteCats && remoteCats.length > 0) {
-        data.categories = remoteCats;
-        totalFetched += remoteCats.length;
+      if (!catErr && Array.isArray(remoteCats)) {
+        const validCats = remoteCats.filter((c: Category) => c && c.id && !deletedCatIds.has(c.id));
+        data.categories = validCats;
+        totalFetched += validCats.length;
       }
 
       // 3. Foods
+      const deletedFoodIds = getDeletedEntityIds('foods');
       const { data: remoteFoods, error: foodErr } = await client.from('foods').select('*');
-      if (!foodErr && remoteFoods && remoteFoods.length > 0) {
-        const normalizedFoods = remoteFoods.map((raw: Food) => {
-          const { parsedImages, popularMode, cleanTags } = parseFoodTagsMetadata(raw.tags);
-          const images =
-            parsedImages.length > 0
-              ? parsedImages
-              : Array.isArray(raw.images) && raw.images.length > 0
-              ? raw.images.filter(Boolean).slice(0, 4)
-              : raw.image_url
-              ? [raw.image_url]
-              : [];
-          return {
-            ...raw,
-            popular_mode: raw.popular_mode || popularMode || 'auto',
-            image_url: images[0] || raw.image_url || '',
-            images,
-            tags: cleanTags,
-          };
-        });
+      if (!foodErr && Array.isArray(remoteFoods)) {
+        const normalizedFoods = remoteFoods
+          .filter(
+            (raw: Food) =>
+              raw &&
+              !deletedFoodIds.has(raw.id) &&
+              (!raw.restaurant_id || !deletedRestIds.has(raw.restaurant_id))
+          )
+          .map((raw: Food) => {
+            const { parsedImages, popularMode, cleanTags } = parseFoodTagsMetadata(raw.tags);
+            const images =
+              parsedImages.length > 0
+                ? parsedImages
+                : Array.isArray(raw.images) && raw.images.length > 0
+                ? raw.images.filter(Boolean).slice(0, 4)
+                : raw.image_url
+                ? [raw.image_url]
+                : [];
+            return {
+              ...raw,
+              popular_mode: raw.popular_mode || popularMode || 'auto',
+              image_url: images[0] || raw.image_url || '',
+              images,
+              tags: cleanTags,
+            };
+          });
         data.foods = applyAutoFoodPopularity(normalizedFoods, data.orders || []);
         totalFetched += normalizedFoods.length;
       }
 
       // 4. Delivery settings
+      const deletedTierIds = getDeletedEntityIds('delivery_settings');
       const { data: remoteDelivery, error: delErr } = await client.from('delivery_settings').select('*');
-      if (!delErr && remoteDelivery && remoteDelivery.length > 0) {
-        data.delivery_settings = remoteDelivery;
-        totalFetched += remoteDelivery.length;
+      if (!delErr && Array.isArray(remoteDelivery)) {
+        const validDelivery = remoteDelivery.filter(
+          (d: DeliverySetting) => d && !deletedTierIds.has(d.id)
+        );
+        data.delivery_settings = validDelivery;
+        totalFetched += validDelivery.length;
       }
 
       // 5. Site settings
@@ -4580,21 +5109,25 @@ export const Store = {
       if (!orderErr && remoteOrders) {
         data.orders = mergeOrdersList(data.orders, remoteOrders);
         data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
-        totalFetched += remoteOrders.length;
+        totalFetched += data.orders.length;
       }
 
       // 7. Profiles
+      const deletedProfileIds = getDeletedEntityIds('profiles');
       const { data: remoteProfiles, error: profErr } = await client.from('profiles').select('*');
-      if (!profErr && remoteProfiles && remoteProfiles.length > 0) {
-        data.profiles = remoteProfiles;
-        totalFetched += remoteProfiles.length;
+      if (!profErr && Array.isArray(remoteProfiles)) {
+        const validProfiles = remoteProfiles.filter(
+          (p: Profile) => p && !deletedProfileIds.has(p.id)
+        );
+        data.profiles = validProfiles;
+        totalFetched += validProfiles.length;
       }
 
       // 8. Riders
       const { data: remoteRiders, error: riderErr } = await client.from('riders').select('*');
-      if (!riderErr && Array.isArray(remoteRiders) && remoteRiders.length > 0) {
+      if (!riderErr && Array.isArray(remoteRiders)) {
         const deletedIds = getDeletedRiderIds();
-        const validRemote = remoteRiders.filter((r: Rider) => !deletedIds.has(r.id));
+        const validRemote = remoteRiders.filter((r: Rider) => r && !deletedIds.has(r.id));
         const localMap = new Map((data.riders || []).map((r) => [r.id, r]));
         data.riders = validRemote.map((r: Rider) => {
           const prev = localMap.get(r.id);
@@ -4608,16 +5141,20 @@ export const Store = {
       }
 
       // 9. Restaurant Reviews
+      const deletedReviewIds = getDeletedEntityIds('restaurant_reviews');
       const { data: remoteReviews, error: revErr } = await client
         .from('restaurant_reviews')
         .select('*')
         .order('created_at', { ascending: false });
-      if (!revErr && Array.isArray(remoteReviews) && remoteReviews.length > 0) {
-        data.restaurant_reviews = mergeEntitiesByTimestamp(
-          data.restaurant_reviews,
-          remoteReviews as unknown as RestaurantReview[]
+      if (!revErr && Array.isArray(remoteReviews)) {
+        const validReviews = (remoteReviews as unknown as RestaurantReview[]).filter(
+          (rv) => rv && !deletedReviewIds.has(rv.id)
         );
-        totalFetched += remoteReviews.length;
+        data.restaurant_reviews = mergeEntitiesByTimestamp(
+          (data.restaurant_reviews || []).filter((rv) => !deletedReviewIds.has(rv.id)),
+          validReviews
+        ).filter((rv) => !deletedReviewIds.has(rv.id));
+        totalFetched += validReviews.length;
       }
 
       saveLocalData(data);

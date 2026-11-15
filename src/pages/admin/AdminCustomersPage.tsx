@@ -1,4 +1,4 @@
-import { Calendar, Eye, MapPin, Package, Phone, Search, User, X } from 'lucide-react';
+import { Calendar, Eye, MapPin, Package, Phone, Search, Trash2, User, X } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store, subscribeToStore } from '../../services/store';
@@ -40,6 +40,14 @@ export const AdminCustomersPage: React.FC = () => {
       (o) => o.customer_id === viewingCustomer.id || o.customer_phone === viewingCustomer.phone
     );
   }, [orders, viewingCustomer]);
+
+  const handleDeleteCustomer = (cust: Profile) => {
+    Store.deleteProfile(cust.id);
+    setProfiles(Store.getProfiles());
+    if (viewingCustomer?.id === cust.id) {
+      setViewingCustomer(null);
+    }
+  };
 
   return (
     <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
@@ -152,13 +160,23 @@ export const AdminCustomersPage: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-5 text-right">
-                        <button
-                          onClick={() => setViewingCustomer(cust)}
-                          className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => setViewingCustomer(cust)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomer(cust)}
+                            className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 transition-colors cursor-pointer"
+                            title="কাস্টমার প্রোফাইল মুছে ফেলুন"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -257,10 +275,18 @@ export const AdminCustomersPage: React.FC = () => {
               )}
             </div>
 
-            <div className="pt-2 text-right">
+            <div className="pt-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleDeleteCustomer(viewingCustomer)}
+                className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>কাস্টমার মুছুন (Delete)</span>
+              </button>
               <button
                 onClick={() => setViewingCustomer(null)}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
               >
                 Close
               </button>

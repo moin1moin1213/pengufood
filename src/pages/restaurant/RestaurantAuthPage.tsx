@@ -423,7 +423,7 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
             : '✅ Restaurant GPS coordinates detected!'
         );
       } else {
-        alert(res.error || 'জিপিএস লোকেশন পাওয়া যায়নি।');
+        setLocationSuccessMsg(res.error || 'জিপিএস লোকেশন পাওয়া যায়নি।');
       }
     } finally {
       setIsLocating(false);

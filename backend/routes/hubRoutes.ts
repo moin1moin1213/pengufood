@@ -16,6 +16,7 @@ interface HubDatabaseWrapper {
   updatedAt: string;
   lastActor: string;
   state: Record<string, any>;
+  deletedIds?: Record<string, string[]>;
 }
 
 let hubMemory: HubDatabaseWrapper = {
@@ -23,7 +24,65 @@ let hubMemory: HubDatabaseWrapper = {
   updatedAt: new Date().toISOString(),
   lastActor: 'server_init',
   state: {},
+  deletedIds: {},
 };
+
+function getHubDeletedSet(entityType: string): Set<string> {
+  if (!hubMemory.deletedIds) hubMemory.deletedIds = {};
+  const list = hubMemory.deletedIds[entityType];
+  return Array.isArray(list) ? new Set(list.map(String)) : new Set();
+}
+
+function markHubEntityDeleted(entityType: string, id: string): void {
+  if (!entityType || !id) return;
+  if (!hubMemory.deletedIds) hubMemory.deletedIds = {};
+  const set = getHubDeletedSet(entityType);
+  set.add(String(id));
+  hubMemory.deletedIds[entityType] = Array.from(set);
+}
+
+function unmarkHubEntityDeleted(entityType: string, id: string): void {
+  if (!entityType || !id || !hubMemory.deletedIds) return;
+  const set = getHubDeletedSet(entityType);
+  if (set.delete(String(id))) {
+    hubMemory.deletedIds[entityType] = Array.from(set);
+  }
+}
+
+function mergeDeletedIdsMap(incomingDeleted?: Record<string, string[]>): void {
+  if (!incomingDeleted || typeof incomingDeleted !== 'object') return;
+  if (!hubMemory.deletedIds) hubMemory.deletedIds = {};
+  for (const [entityType, ids] of Object.entries(incomingDeleted)) {
+    if (!Array.isArray(ids)) continue;
+    const set = getHubDeletedSet(entityType);
+    for (const id of ids) {
+      if (id) set.add(String(id));
+    }
+    hubMemory.deletedIds[entityType] = Array.from(set);
+  }
+}
+
+function filterArrayByDeletedSet(arr: any[] | undefined, entityType: string): any[] {
+  if (!Array.isArray(arr)) return [];
+  const delSet = getHubDeletedSet(entityType);
+  const deletedRestSet = entityType === 'foods' ? getHubDeletedSet('restaurants') : null;
+  const deletedCitySet = entityType === 'delivery_areas' ? getHubDeletedSet('cities') : null;
+
+  return arr.filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const id = item.id ? String(item.id) : '';
+    const code = item.order_code ? String(item.order_code) : '';
+    if (id && delSet.has(id)) return false;
+    if (code && delSet.has(code)) return false;
+    if (deletedRestSet && item.restaurant_id && deletedRestSet.has(String(item.restaurant_id))) {
+      return false;
+    }
+    if (deletedCitySet && item.city_id && deletedCitySet.has(String(item.city_id))) {
+      return false;
+    }
+    return true;
+  });
+}
 
 function loadHubFromDisk(): void {
   try {
@@ -39,6 +98,7 @@ function loadHubFromDisk(): void {
           updatedAt: parsed.updatedAt || new Date().toISOString(),
           lastActor: parsed.lastActor || 'disk',
           state: parsed.state,
+          deletedIds: parsed.deletedIds && typeof parsed.deletedIds === 'object' ? parsed.deletedIds : {},
         };
       }
     }
@@ -107,21 +167,23 @@ function isOrderBlockedForRiderAccept(targetOrder: any, allOrders: any[] = [], p
 
 /**
  * Helper to merge arrays of entities by `id` (or `order_code` for orders)
- * so concurrent actions from Customer, Partner, Rider, and Admin websites never overwrite each other's new records.
+ * so concurrent actions from Customer, Partner, Rider, and Admin websites never overwrite each other's new records,
+ * while strictly respecting deleted entity tombstones.
  */
 function mergeEntityArrays(
   existingArr: any[] | undefined,
   incomingArr: any[] | undefined,
-  replaceCompletely = false
+  replaceCompletely = false,
+  entityType = ''
 ): any[] {
   if (!Array.isArray(incomingArr)) {
-    return Array.isArray(existingArr) ? existingArr : [];
+    const fallback = Array.isArray(existingArr) ? existingArr : [];
+    return entityType ? filterArrayByDeletedSet(fallback, entityType) : fallback;
   }
   if (replaceCompletely || !Array.isArray(existingArr) || existingArr.length === 0) {
-    return incomingArr;
+    return entityType ? filterArrayByDeletedSet(incomingArr, entityType) : incomingArr;
   }
 
-  // Build map from incoming first (incoming is the latest snapshot from the acting portal)
   const map = new Map<string, any>();
   for (const item of existingArr) {
     if (!item || typeof item !== 'object') continue;
@@ -137,7 +199,6 @@ function mergeEntityArrays(
     if (!prev) {
       map.set(key, item);
     } else {
-      // Compare updated_at if present so newer status/GPS always wins, while never wiping non-null GPS fields
       const prevTime = prev.updated_at ? new Date(prev.updated_at).getTime() : 0;
       const nextTime = item.updated_at ? new Date(item.updated_at).getTime() : 0;
       const base = nextTime >= prevTime ? { ...prev, ...item } : { ...item, ...prev };
@@ -159,7 +220,8 @@ function mergeEntityArrays(
     }
   }
 
-  return Array.from(map.values());
+  const merged = Array.from(map.values());
+  return entityType ? filterArrayByDeletedSet(merged, entityType) : merged;
 }
 
 function sanitizeHubProfiles(profiles: any): any[] {
@@ -179,7 +241,6 @@ function sanitizeHubProfiles(profiles: any): any[] {
 hubRouter.get('/state', async (req: Request, res: Response) => {
   const clientSince = Number(req.query.since) || 0;
 
-  // Check Supabase central hub vault row so serverless & multi-instance deployments stay synced
   if (serverSupabase) {
     try {
       const { data: vaultRow } = await serverSupabase
@@ -191,13 +252,17 @@ hubRouter.get('/state', async (req: Request, res: Response) => {
       if (vaultRow && vaultRow.password_hash) {
         const remoteVersion = Number(vaultRow.password_salt) || 1;
         if (remoteVersion > hubMemory.version || Object.keys(hubMemory.state).length === 0) {
-          const parsedState = JSON.parse(vaultRow.password_hash);
-          if (parsedState && typeof parsedState === 'object') {
+          const parsedPayload = JSON.parse(vaultRow.password_hash);
+          if (parsedPayload && typeof parsedPayload === 'object') {
+            const nextState = parsedPayload.__hub_state_v2 ? parsedPayload.state : parsedPayload;
+            const nextDeleted = parsedPayload.__hub_state_v2 ? parsedPayload.deletedIds : hubMemory.deletedIds;
+            mergeDeletedIdsMap(nextDeleted);
             hubMemory = {
               version: remoteVersion,
               updatedAt: vaultRow.updated_at || new Date().toISOString(),
               lastActor: 'supabase_hub',
-              state: parsedState,
+              state: nextState || {},
+              deletedIds: hubMemory.deletedIds || {},
             };
             saveHubToDisk();
           }
@@ -220,11 +285,11 @@ hubRouter.get('/state', async (req: Request, res: Response) => {
         serverSupabase.from('site_settings').select('*').limit(1).maybeSingle(),
       ]);
 
-      if (rests.data?.length) hubMemory.state.restaurants = rests.data;
-      if (foods.data?.length) hubMemory.state.foods = foods.data;
-      if (cats.data?.length) hubMemory.state.categories = cats.data;
-      if (orders.data?.length) hubMemory.state.orders = orders.data;
-      if (riders.data?.length) hubMemory.state.riders = riders.data;
+      if (rests.data?.length) hubMemory.state.restaurants = filterArrayByDeletedSet(rests.data, 'restaurants');
+      if (foods.data?.length) hubMemory.state.foods = filterArrayByDeletedSet(foods.data, 'foods');
+      if (cats.data?.length) hubMemory.state.categories = filterArrayByDeletedSet(cats.data, 'categories');
+      if (orders.data?.length) hubMemory.state.orders = filterArrayByDeletedSet(orders.data, 'orders');
+      if (riders.data?.length) hubMemory.state.riders = filterArrayByDeletedSet(riders.data, 'riders');
       if (settings.data) hubMemory.state.site_settings = stripSensitiveFields(settings.data);
       hubMemory.version += 1;
       hubMemory.updatedAt = new Date().toISOString();
@@ -241,14 +306,40 @@ hubRouter.get('/state', async (req: Request, res: Response) => {
       version: hubMemory.version,
       updatedAt: hubMemory.updatedAt,
       lastActor: hubMemory.lastActor,
+      deletedIds: hubMemory.deletedIds || {},
     });
     return;
   }
 
+  const s = hubMemory.state || {};
   const safeState = {
-    ...(hubMemory.state || {}),
-    ...(Array.isArray(hubMemory.state?.profiles)
-      ? { profiles: sanitizeHubProfiles(hubMemory.state.profiles) }
+    ...s,
+    ...(Array.isArray(s.orders) ? { orders: filterArrayByDeletedSet(s.orders, 'orders') } : {}),
+    ...(Array.isArray(s.riders) ? { riders: filterArrayByDeletedSet(s.riders, 'riders') } : {}),
+    ...(Array.isArray(s.restaurants) ? { restaurants: filterArrayByDeletedSet(s.restaurants, 'restaurants') } : {}),
+    ...(Array.isArray(s.foods) ? { foods: filterArrayByDeletedSet(s.foods, 'foods') } : {}),
+    ...(Array.isArray(s.categories) ? { categories: filterArrayByDeletedSet(s.categories, 'categories') } : {}),
+    ...(Array.isArray(s.profiles)
+      ? { profiles: sanitizeHubProfiles(filterArrayByDeletedSet(s.profiles, 'profiles')) }
+      : {}),
+    ...(Array.isArray(s.rider_payouts) ? { rider_payouts: filterArrayByDeletedSet(s.rider_payouts, 'rider_payouts') } : {}),
+    ...(Array.isArray(s.restaurant_payouts)
+      ? { restaurant_payouts: filterArrayByDeletedSet(s.restaurant_payouts, 'restaurant_payouts') }
+      : {}),
+    ...(Array.isArray(s.promotions) ? { promotions: filterArrayByDeletedSet(s.promotions, 'promotions') } : {}),
+    ...(Array.isArray(s.campaigns) ? { campaigns: filterArrayByDeletedSet(s.campaigns, 'campaigns') } : {}),
+    ...(Array.isArray(s.cities) ? { cities: filterArrayByDeletedSet(s.cities, 'cities') } : {}),
+    ...(Array.isArray(s.delivery_areas)
+      ? { delivery_areas: filterArrayByDeletedSet(s.delivery_areas, 'delivery_areas') }
+      : {}),
+    ...(Array.isArray(s.delivery_settings)
+      ? { delivery_settings: filterArrayByDeletedSet(s.delivery_settings, 'delivery_settings') }
+      : {}),
+    ...(Array.isArray(s.custom_notifications)
+      ? { custom_notifications: filterArrayByDeletedSet(s.custom_notifications, 'custom_notifications') }
+      : {}),
+    ...(Array.isArray(s.restaurant_reviews)
+      ? { restaurant_reviews: filterArrayByDeletedSet(s.restaurant_reviews, 'restaurant_reviews') }
       : {}),
   };
 
@@ -258,20 +349,27 @@ hubRouter.get('/state', async (req: Request, res: Response) => {
     version: hubMemory.version,
     updatedAt: hubMemory.updatedAt,
     lastActor: hubMemory.lastActor,
+    deletedIds: hubMemory.deletedIds || {},
     state: safeState,
   });
 });
 
 // 2. POST /api/hub/sync — Central Backend State Push from any of the 4 Websites
 hubRouter.post('/sync', async (req: Request, res: Response) => {
-  const { state: incomingState, actor = 'portal', eventType = 'STATE_SYNC' } = req.body || {};
+  const {
+    state: incomingState,
+    deletedIds: incomingDeletedIds,
+    unmarkDeleted,
+    actor = 'portal',
+    eventType = 'STATE_SYNC',
+  } = req.body || {};
 
   if (!incomingState || typeof incomingState !== 'object') {
     res.status(400).json({ success: false, message: 'Missing state payload' });
     return;
   }
 
-  // Pull latest remote version from Supabase before merging so serverless instances never overwrite each other
+  // Pull latest remote version from Supabase before merging
   if (serverSupabase) {
     try {
       const { data: vaultRow } = await serverSupabase
@@ -283,16 +381,34 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
       if (vaultRow && vaultRow.password_hash) {
         const remoteVersion = Number(vaultRow.password_salt) || 1;
         if (remoteVersion > hubMemory.version || Object.keys(hubMemory.state).length === 0) {
-          const parsedState = JSON.parse(vaultRow.password_hash);
-          if (parsedState && typeof parsedState === 'object') {
+          const parsedPayload = JSON.parse(vaultRow.password_hash);
+          if (parsedPayload && typeof parsedPayload === 'object') {
+            const nextState = parsedPayload.__hub_state_v2 ? parsedPayload.state : parsedPayload;
+            const nextDeleted = parsedPayload.__hub_state_v2 ? parsedPayload.deletedIds : hubMemory.deletedIds;
+            mergeDeletedIdsMap(nextDeleted);
             hubMemory.version = remoteVersion;
-            hubMemory.state = parsedState;
+            hubMemory.state = nextState || {};
           }
         }
       }
     } catch {
       // ignore
     }
+  }
+
+  mergeDeletedIdsMap(incomingDeletedIds);
+
+  if (unmarkDeleted && typeof unmarkDeleted === 'object') {
+    for (const [entityType, idOrIds] of Object.entries(unmarkDeleted)) {
+      const list = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+      list.forEach((id) => {
+        if (id) unmarkHubEntityDeleted(entityType, String(id));
+      });
+    }
+  }
+
+  if (eventType === 'STORE_RESET' || eventType === 'SAMPLE_DATA_LOADED') {
+    hubMemory.deletedIds = {};
   }
 
   const isDestructiveEvent =
@@ -304,45 +420,92 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
 
   const current = hubMemory.state || {};
 
+  if (eventType === 'ORDERS_CLEARED' && Array.isArray(current.orders)) {
+    current.orders.forEach((o: any) => {
+      if (o?.id) markHubEntityDeleted('orders', String(o.id));
+      if (o?.order_code) markHubEntityDeleted('orders', String(o.order_code));
+    });
+  }
+  if (eventType === 'CUSTOM_NOTIFICATIONS_CLEARED' && Array.isArray(current.custom_notifications)) {
+    current.custom_notifications.forEach((n: any) => {
+      if (n?.id) markHubEntityDeleted('custom_notifications', String(n.id));
+    });
+  }
+
   hubMemory.state = {
     ...current,
     ...incomingState,
-    orders: mergeEntityArrays(current.orders, incomingState.orders, isDestructiveEvent),
-    riders: mergeEntityArrays(current.riders, incomingState.riders, isDestructiveEvent),
-    restaurants: mergeEntityArrays(current.restaurants, incomingState.restaurants, isDestructiveEvent),
-    foods: mergeEntityArrays(current.foods, incomingState.foods, isDestructiveEvent),
-    categories: mergeEntityArrays(current.categories, incomingState.categories, isDestructiveEvent),
-    profiles: sanitizeHubProfiles(
-      mergeEntityArrays(current.profiles, incomingState.profiles, isDestructiveEvent)
+    orders: mergeEntityArrays(current.orders, incomingState.orders, isDestructiveEvent, 'orders'),
+    riders: mergeEntityArrays(current.riders, incomingState.riders, isDestructiveEvent, 'riders'),
+    restaurants: mergeEntityArrays(
+      current.restaurants,
+      incomingState.restaurants,
+      isDestructiveEvent,
+      'restaurants'
     ),
-    rider_payouts: mergeEntityArrays(current.rider_payouts, incomingState.rider_payouts, isDestructiveEvent),
+    foods: mergeEntityArrays(
+      current.foods,
+      incomingState.foods,
+      isDestructiveEvent || actor === 'partner_website' || actor === 'admin_website',
+      'foods'
+    ),
+    categories: mergeEntityArrays(
+      current.categories,
+      incomingState.categories,
+      isAdminConfigSync,
+      'categories'
+    ),
+    profiles: sanitizeHubProfiles(
+      mergeEntityArrays(current.profiles, incomingState.profiles, isDestructiveEvent, 'profiles')
+    ),
+    rider_payouts: mergeEntityArrays(
+      current.rider_payouts,
+      incomingState.rider_payouts,
+      isDestructiveEvent,
+      'rider_payouts'
+    ),
     restaurant_payouts: mergeEntityArrays(
       current.restaurant_payouts,
       incomingState.restaurant_payouts,
-      isDestructiveEvent
+      isDestructiveEvent,
+      'restaurant_payouts'
     ),
-    promotions: mergeEntityArrays(current.promotions, incomingState.promotions, isAdminConfigSync),
-    campaigns: mergeEntityArrays(current.campaigns, incomingState.campaigns, isAdminConfigSync),
-    cities: mergeEntityArrays(current.cities, incomingState.cities, isAdminConfigSync),
+    promotions: mergeEntityArrays(
+      current.promotions,
+      incomingState.promotions,
+      isAdminConfigSync,
+      'promotions'
+    ),
+    campaigns: mergeEntityArrays(
+      current.campaigns,
+      incomingState.campaigns,
+      isAdminConfigSync,
+      'campaigns'
+    ),
+    cities: mergeEntityArrays(current.cities, incomingState.cities, isAdminConfigSync, 'cities'),
     delivery_areas: mergeEntityArrays(
       current.delivery_areas,
       incomingState.delivery_areas,
-      isAdminConfigSync
+      isAdminConfigSync,
+      'delivery_areas'
     ),
     delivery_settings: mergeEntityArrays(
       current.delivery_settings,
       incomingState.delivery_settings,
-      isAdminConfigSync
+      isAdminConfigSync,
+      'delivery_settings'
     ),
     custom_notifications: mergeEntityArrays(
       current.custom_notifications,
       incomingState.custom_notifications,
-      isDestructiveEvent
+      isAdminConfigSync,
+      'custom_notifications'
     ),
     restaurant_reviews: mergeEntityArrays(
       current.restaurant_reviews,
       incomingState.restaurant_reviews,
-      isDestructiveEvent
+      isDestructiveEvent,
+      'restaurant_reviews'
     ),
     site_settings: incomingState.site_settings
       ? { ...(current.site_settings || {}), ...incomingState.site_settings }
@@ -369,8 +532,12 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
         {
           id: 'hub_live_state',
           password_salt: String(hubMemory.version),
-          password_hash: JSON.stringify(hubMemory.state),
-          algorithm: 'json-hub-v1',
+          password_hash: JSON.stringify({
+            __hub_state_v2: true,
+            state: hubMemory.state,
+            deletedIds: hubMemory.deletedIds || {},
+          }),
+          algorithm: 'json-hub-v2',
           updated_at: hubMemory.updatedAt,
         },
         { onConflict: 'id' }
@@ -385,50 +552,155 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
     version: hubMemory.version,
     updatedAt: hubMemory.updatedAt,
     lastActor: hubMemory.lastActor,
+    deletedIds: hubMemory.deletedIds || {},
   });
 });
 
-// 2b. POST /api/hub/delete-entity — Explicit entity deletion from Central Hub Memory & Disk
+// 2b. POST /api/hub/delete-entity — Explicit entity deletion from Central Hub Memory, Disk & Supabase
 hubRouter.post('/delete-entity', async (req: Request, res: Response) => {
-  const { entityType, id } = req.body || {};
-  if (!entityType || !id) {
-    res.status(400).json({ success: false, message: 'Missing entityType or id' });
+  const { entityType, id, ids, clearAll } = req.body || {};
+  if (!entityType) {
+    res.status(400).json({ success: false, message: 'Missing entityType' });
     return;
   }
 
-  if (Array.isArray(hubMemory.state[entityType])) {
-    hubMemory.state[entityType] = hubMemory.state[entityType].filter(
-      (item: any) => item && item.id !== id
+  const targetIds: string[] = Array.isArray(ids)
+    ? ids.map(String).filter(Boolean)
+    : id
+    ? [String(id)]
+    : [];
+
+  if (!clearAll && targetIds.length === 0) {
+    res.status(400).json({ success: false, message: 'Missing id, ids, or clearAll' });
+    return;
+  }
+
+  const currentArr = Array.isArray(hubMemory.state[entityType])
+    ? hubMemory.state[entityType]
+    : [];
+
+  if (clearAll) {
+    for (const item of currentArr) {
+      if (item?.id) markHubEntityDeleted(entityType, String(item.id));
+      if (item?.order_code) markHubEntityDeleted(entityType, String(item.order_code));
+    }
+    hubMemory.state[entityType] = [];
+  } else {
+    const targetSet = new Set(targetIds);
+    for (const tid of targetIds) {
+      markHubEntityDeleted(entityType, tid);
+    }
+
+    if (entityType === 'orders') {
+      for (const item of currentArr) {
+        if (item && (targetSet.has(String(item.id)) || targetSet.has(String(item.order_code)))) {
+          if (item.id) markHubEntityDeleted('orders', String(item.id));
+          if (item.order_code) markHubEntityDeleted('orders', String(item.order_code));
+        }
+      }
+    }
+
+    hubMemory.state[entityType] = currentArr.filter(
+      (item: any) =>
+        item &&
+        !targetSet.has(String(item.id || '')) &&
+        !targetSet.has(String(item.order_code || ''))
     );
+
+    // Cascade deletions
     if (entityType === 'cities' && Array.isArray(hubMemory.state.delivery_areas)) {
+      const removedAreas = hubMemory.state.delivery_areas.filter(
+        (area: any) => area && targetSet.has(String(area.city_id || ''))
+      );
+      removedAreas.forEach((a: any) => {
+        if (a?.id) markHubEntityDeleted('delivery_areas', String(a.id));
+      });
       hubMemory.state.delivery_areas = hubMemory.state.delivery_areas.filter(
-        (area: any) => area && area.city_id !== id
+        (area: any) => area && !targetSet.has(String(area.city_id || ''))
       );
     }
-    hubMemory.version += 1;
-    hubMemory.updatedAt = new Date().toISOString();
-    hubMemory.lastActor = 'admin_delete';
-    saveHubToDisk();
 
-    if (serverSupabase) {
-      try {
-        await serverSupabase.from('admin_security_vault').upsert(
-          {
-            id: 'hub_live_state',
-            password_salt: String(hubMemory.version),
-            password_hash: JSON.stringify(hubMemory.state),
-            algorithm: 'json-hub-v1',
-            updated_at: hubMemory.updatedAt,
-          },
-          { onConflict: 'id' }
-        );
-      } catch {
-        // ignore
-      }
+    if (entityType === 'restaurants' && Array.isArray(hubMemory.state.foods)) {
+      const removedFoods = hubMemory.state.foods.filter(
+        (food: any) => food && targetSet.has(String(food.restaurant_id || ''))
+      );
+      removedFoods.forEach((f: any) => {
+        if (f?.id) markHubEntityDeleted('foods', String(f.id));
+      });
+      hubMemory.state.foods = hubMemory.state.foods.filter(
+        (food: any) => food && !targetSet.has(String(food.restaurant_id || ''))
+      );
     }
   }
 
-  res.json({ success: true, entityType, id, version: hubMemory.version });
+  hubMemory.version += 1;
+  hubMemory.updatedAt = new Date().toISOString();
+  hubMemory.lastActor = 'admin_delete';
+  saveHubToDisk();
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'hub_live_state',
+          password_salt: String(hubMemory.version),
+          password_hash: JSON.stringify({
+            __hub_state_v2: true,
+            state: hubMemory.state,
+            deletedIds: hubMemory.deletedIds || {},
+          }),
+          algorithm: 'json-hub-v2',
+          updated_at: hubMemory.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+
+      // Also delete from the corresponding Supabase table if applicable
+      const tableMap: Record<string, string> = {
+        foods: 'foods',
+        categories: 'categories',
+        restaurants: 'restaurants',
+        riders: 'riders',
+        orders: 'orders',
+        profiles: 'profiles',
+        cities: 'locations',
+        delivery_areas: 'delivery_areas',
+        delivery_settings: 'delivery_settings',
+        restaurant_payouts: 'restaurant_payouts',
+        restaurant_reviews: 'restaurant_reviews',
+      };
+      const tableName = tableMap[entityType];
+      if (tableName) {
+        if (clearAll) {
+          await serverSupabase.from(tableName).delete().neq('id', '__none__');
+        } else {
+          for (const tid of targetIds) {
+            if (entityType === 'orders') {
+              await serverSupabase.from('order_items').delete().eq('order_id', tid);
+              await serverSupabase
+                .from('orders')
+                .delete()
+                .or(`id.eq.${tid},order_code.eq.${tid}`);
+            } else {
+              await serverSupabase.from(tableName).delete().eq('id', tid);
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  res.json({
+    success: true,
+    entityType,
+    id,
+    ids: targetIds,
+    clearAll: Boolean(clearAll),
+    version: hubMemory.version,
+    deletedIds: hubMemory.deletedIds || {},
+  });
 });
 
 // 2c. POST /api/hub/assign-rider — Atomic Rider Acceptance & Admin Rider Assignment

@@ -9,6 +9,7 @@ import {
   Star,
   Store as StoreIcon,
   Ticket,
+  Trash2,
   Utensils,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -456,17 +457,34 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-0.5">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <Star
-                            key={star}
-                            className={`w-3.5 h-3.5 ${
-                              star <= rev.rating
-                                ? 'fill-[#FF6B1A] text-[#FF6B1A]'
-                                : 'text-slate-200'
-                            }`}
-                          />
-                        ))}
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`w-3.5 h-3.5 ${
+                                star <= rev.rating
+                                  ? 'fill-[#FF6B1A] text-[#FF6B1A]'
+                                  : 'text-slate-200'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        {(currentUser?.role === 'admin' ||
+                          !rev.customer_id ||
+                          rev.customer_id === currentUser?.id) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              Store.deleteRestaurantReview(rev.id);
+                              setTick((prev) => prev + 1);
+                            }}
+                            className="p-1.5 rounded-full text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            title={lang === 'bn' ? 'রিভিউ মুছুন' : 'Delete review'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
