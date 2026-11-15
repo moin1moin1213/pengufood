@@ -300,6 +300,8 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
     eventType.includes('CLEARED') ||
     eventType.includes('RESET');
 
+  const isAdminConfigSync = isDestructiveEvent || actor === 'admin_website';
+
   const current = hubMemory.state || {};
 
   hubMemory.state = {
@@ -319,10 +321,19 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
       incomingState.restaurant_payouts,
       isDestructiveEvent
     ),
-    promotions: mergeEntityArrays(current.promotions, incomingState.promotions, isDestructiveEvent),
-    campaigns: mergeEntityArrays(current.campaigns, incomingState.campaigns, isDestructiveEvent),
-    cities: mergeEntityArrays(current.cities, incomingState.cities, isDestructiveEvent),
-    delivery_areas: mergeEntityArrays(current.delivery_areas, incomingState.delivery_areas, isDestructiveEvent),
+    promotions: mergeEntityArrays(current.promotions, incomingState.promotions, isAdminConfigSync),
+    campaigns: mergeEntityArrays(current.campaigns, incomingState.campaigns, isAdminConfigSync),
+    cities: mergeEntityArrays(current.cities, incomingState.cities, isAdminConfigSync),
+    delivery_areas: mergeEntityArrays(
+      current.delivery_areas,
+      incomingState.delivery_areas,
+      isAdminConfigSync
+    ),
+    delivery_settings: mergeEntityArrays(
+      current.delivery_settings,
+      incomingState.delivery_settings,
+      isAdminConfigSync
+    ),
     custom_notifications: mergeEntityArrays(
       current.custom_notifications,
       incomingState.custom_notifications,
@@ -389,6 +400,11 @@ hubRouter.post('/delete-entity', async (req: Request, res: Response) => {
     hubMemory.state[entityType] = hubMemory.state[entityType].filter(
       (item: any) => item && item.id !== id
     );
+    if (entityType === 'cities' && Array.isArray(hubMemory.state.delivery_areas)) {
+      hubMemory.state.delivery_areas = hubMemory.state.delivery_areas.filter(
+        (area: any) => area && area.city_id !== id
+      );
+    }
     hubMemory.version += 1;
     hubMemory.updatedAt = new Date().toISOString();
     hubMemory.lastActor = 'admin_delete';

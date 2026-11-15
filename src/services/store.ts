@@ -921,75 +921,103 @@ const DEFAULT_SEED_DATA: InitialState = {
 
 const DELETED_RESTAURANTS_STORAGE_KEY = 'pengufood_deleted_restaurant_ids_v1';
 const DELETED_RIDERS_STORAGE_KEY = 'pengufood_deleted_rider_ids_v1';
+const DELETED_CITIES_STORAGE_KEY = 'pengufood_deleted_city_ids_v1';
+const DELETED_DELIVERY_AREAS_STORAGE_KEY = 'pengufood_deleted_delivery_area_ids_v1';
+const DELETED_DELIVERY_SETTINGS_STORAGE_KEY = 'pengufood_deleted_delivery_setting_ids_v1';
 
-function getDeletedRestaurantIds(): Set<string> {
+function getDeletedIdSet(storageKey: string): Set<string> {
   if (typeof window === 'undefined') return new Set();
   try {
-    const raw = localStorage.getItem(DELETED_RESTAURANTS_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
   } catch {
     return new Set();
   }
+}
+
+function markIdDeletedInStorage(storageKey: string, id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedIdSet(storageKey);
+    set.add(id);
+    localStorage.setItem(storageKey, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
+}
+
+function unmarkIdDeletedInStorage(storageKey: string, id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedIdSet(storageKey);
+    if (set.delete(id)) {
+      localStorage.setItem(storageKey, JSON.stringify(Array.from(set)));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function getDeletedRestaurantIds(): Set<string> {
+  return getDeletedIdSet(DELETED_RESTAURANTS_STORAGE_KEY);
 }
 
 function markRestaurantIdDeleted(id: string): void {
-  if (typeof window === 'undefined' || !id) return;
-  try {
-    const set = getDeletedRestaurantIds();
-    set.add(id);
-    localStorage.setItem(DELETED_RESTAURANTS_STORAGE_KEY, JSON.stringify(Array.from(set)));
-  } catch {
-    // ignore
-  }
+  markIdDeletedInStorage(DELETED_RESTAURANTS_STORAGE_KEY, id);
 }
 
 function unmarkRestaurantIdDeleted(id: string): void {
-  if (typeof window === 'undefined' || !id) return;
-  try {
-    const set = getDeletedRestaurantIds();
-    if (set.delete(id)) {
-      localStorage.setItem(DELETED_RESTAURANTS_STORAGE_KEY, JSON.stringify(Array.from(set)));
-    }
-  } catch {
-    // ignore
-  }
+  unmarkIdDeletedInStorage(DELETED_RESTAURANTS_STORAGE_KEY, id);
 }
 
 function getDeletedRiderIds(): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    const raw = localStorage.getItem(DELETED_RIDERS_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
-  } catch {
-    return new Set();
-  }
+  return getDeletedIdSet(DELETED_RIDERS_STORAGE_KEY);
 }
 
 function markRiderIdDeleted(id: string): void {
-  if (typeof window === 'undefined' || !id) return;
-  try {
-    const set = getDeletedRiderIds();
-    set.add(id);
-    localStorage.setItem(DELETED_RIDERS_STORAGE_KEY, JSON.stringify(Array.from(set)));
-  } catch {
-    // ignore
-  }
+  markIdDeletedInStorage(DELETED_RIDERS_STORAGE_KEY, id);
 }
 
 function unmarkRiderIdDeleted(id: string): void {
-  if (typeof window === 'undefined' || !id) return;
-  try {
-    const set = getDeletedRiderIds();
-    if (set.delete(id)) {
-      localStorage.setItem(DELETED_RIDERS_STORAGE_KEY, JSON.stringify(Array.from(set)));
-    }
-  } catch {
-    // ignore
-  }
+  unmarkIdDeletedInStorage(DELETED_RIDERS_STORAGE_KEY, id);
+}
+
+function getDeletedCityIds(): Set<string> {
+  return getDeletedIdSet(DELETED_CITIES_STORAGE_KEY);
+}
+
+function markCityIdDeleted(id: string): void {
+  markIdDeletedInStorage(DELETED_CITIES_STORAGE_KEY, id);
+}
+
+function unmarkCityIdDeleted(id: string): void {
+  unmarkIdDeletedInStorage(DELETED_CITIES_STORAGE_KEY, id);
+}
+
+function getDeletedDeliveryAreaIds(): Set<string> {
+  return getDeletedIdSet(DELETED_DELIVERY_AREAS_STORAGE_KEY);
+}
+
+function markDeliveryAreaIdDeleted(id: string): void {
+  markIdDeletedInStorage(DELETED_DELIVERY_AREAS_STORAGE_KEY, id);
+}
+
+function unmarkDeliveryAreaIdDeleted(id: string): void {
+  unmarkIdDeletedInStorage(DELETED_DELIVERY_AREAS_STORAGE_KEY, id);
+}
+
+function getDeletedDeliverySettingIds(): Set<string> {
+  return getDeletedIdSet(DELETED_DELIVERY_SETTINGS_STORAGE_KEY);
+}
+
+function markDeliverySettingIdDeleted(id: string): void {
+  markIdDeletedInStorage(DELETED_DELIVERY_SETTINGS_STORAGE_KEY, id);
+}
+
+function unmarkDeliverySettingIdDeleted(id: string): void {
+  unmarkIdDeletedInStorage(DELETED_DELIVERY_SETTINGS_STORAGE_KEY, id);
 }
 
 function getLocalData(): InitialState {
@@ -998,10 +1026,20 @@ function getLocalData(): InitialState {
     const dedicatedOrders = readDedicatedOrders();
     const deletedRestIds = getDeletedRestaurantIds();
     const deletedRiderIds = getDeletedRiderIds();
+    const deletedCityIds = getDeletedCityIds();
+    const deletedAreaIds = getDeletedDeliveryAreaIds();
+    const deletedTierIds = getDeletedDeliverySettingIds();
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const initial = {
         ...DEFAULT_SEED_DATA,
+        cities: DEFAULT_SERVICE_CITIES.filter((c) => !deletedCityIds.has(c.id)),
+        delivery_areas: MATHBARIA_DELIVERY_AREAS.filter(
+          (a) => !deletedAreaIds.has(a.id) && (!a.city_id || !deletedCityIds.has(a.city_id))
+        ),
+        delivery_settings: DEFAULT_SEED_DATA.delivery_settings.filter(
+          (s) => !deletedTierIds.has(s.id)
+        ),
         orders: dedicatedOrders.length > 0 ? dedicatedOrders : DEFAULT_SEED_DATA.orders,
       };
       try {
@@ -1014,22 +1052,36 @@ function getLocalData(): InitialState {
     const parsed = JSON.parse(raw) as InitialState;
     let modified = false;
 
-    if (!Array.isArray(parsed.cities) || parsed.cities.length === 0) {
-      parsed.cities = [...DEFAULT_SERVICE_CITIES];
+    if (!Array.isArray(parsed.cities)) {
+      parsed.cities = DEFAULT_SERVICE_CITIES.filter((c) => !deletedCityIds.has(c.id));
+      modified = true;
+    } else if (parsed.cities.some((c) => deletedCityIds.has(c.id))) {
+      parsed.cities = parsed.cities.filter((c) => !deletedCityIds.has(c.id));
       modified = true;
     }
 
-    if (!Array.isArray(parsed.delivery_areas) || parsed.delivery_areas.length === 0) {
-      parsed.delivery_areas = [...MATHBARIA_DELIVERY_AREAS];
+    if (!Array.isArray(parsed.delivery_areas)) {
+      parsed.delivery_areas = MATHBARIA_DELIVERY_AREAS.filter(
+        (a) => !deletedAreaIds.has(a.id) && (!a.city_id || !deletedCityIds.has(a.city_id))
+      );
       modified = true;
-    } else {
-      // Ensure any new default cities' areas are merged in
-      for (const defaultArea of MATHBARIA_DELIVERY_AREAS) {
-        if (!parsed.delivery_areas.some((a) => a.id === defaultArea.id)) {
-          parsed.delivery_areas.push(defaultArea);
-          modified = true;
-        }
-      }
+    } else if (
+      parsed.delivery_areas.some(
+        (a) => deletedAreaIds.has(a.id) || (a.city_id && deletedCityIds.has(a.city_id))
+      )
+    ) {
+      parsed.delivery_areas = parsed.delivery_areas.filter(
+        (a) => !deletedAreaIds.has(a.id) && (!a.city_id || !deletedCityIds.has(a.city_id))
+      );
+      modified = true;
+    }
+
+    if (
+      Array.isArray(parsed.delivery_settings) &&
+      parsed.delivery_settings.some((s) => deletedTierIds.has(s.id))
+    ) {
+      parsed.delivery_settings = parsed.delivery_settings.filter((s) => !deletedTierIds.has(s.id));
+      modified = true;
     }
 
     // Always merge dedicated orders store so orders are never lost
@@ -1348,9 +1400,28 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
 
     isApplyingBackendPull = true;
     const local = getLocalData();
+    const deletedCityIds = getDeletedCityIds();
+    const deletedAreaIds = getDeletedDeliveryAreaIds();
+    const deletedTierIds = getDeletedDeliverySettingIds();
     const merged: InitialState = {
       ...local,
       ...remoteState,
+      cities: Array.isArray(remoteState.cities)
+        ? remoteState.cities.filter((c: ServiceCity) => c && !deletedCityIds.has(c.id))
+        : local.cities,
+      delivery_areas: Array.isArray(remoteState.delivery_areas)
+        ? remoteState.delivery_areas.filter(
+            (a: DeliveryArea) =>
+              a &&
+              !deletedAreaIds.has(a.id) &&
+              (!a.city_id || !deletedCityIds.has(a.city_id))
+          )
+        : local.delivery_areas,
+      delivery_settings: Array.isArray(remoteState.delivery_settings)
+        ? remoteState.delivery_settings.filter(
+            (s: DeliverySetting) => s && !deletedTierIds.has(s.id)
+          )
+        : local.delivery_settings,
       orders: Array.isArray(remoteState.orders)
         ? mergeOrdersList(local.orders || [], remoteState.orders)
         : local.orders,
@@ -4015,12 +4086,14 @@ export const Store = {
 
   // Multi-City & Area Management (Foodpanda / Foodi Style)
   getCities(): ServiceCity[] {
-    return getLocalData().cities || [...DEFAULT_SERVICE_CITIES];
+    const cities = getLocalData().cities;
+    return Array.isArray(cities) ? cities : [...DEFAULT_SERVICE_CITIES];
   },
   getActiveCities(): ServiceCity[] {
-    return (getLocalData().cities || [...DEFAULT_SERVICE_CITIES]).filter((c) => c.is_active);
+    return this.getCities().filter((c) => c.is_active);
   },
   saveCity(city: ServiceCity): ServiceCity {
+    unmarkCityIdDeleted(city.id);
     const data = getLocalData();
     if (!Array.isArray(data.cities)) data.cities = [...DEFAULT_SERVICE_CITIES];
     const idx = data.cities.findIndex((c) => c.id === city.id);
@@ -4030,6 +4103,7 @@ export const Store = {
       data.cities.push(city);
     }
     saveLocalData(data);
+    pushToBackendHub(data, 'CITY_UPDATED', true);
     notifyStoreChange('CITY_UPDATED', city);
 
     if (isSupabaseConnected()) {
@@ -4052,30 +4126,49 @@ export const Store = {
     return city;
   },
   deleteCity(cityId: string): boolean {
+    markCityIdDeleted(cityId);
     const data = getLocalData();
     if (!Array.isArray(data.cities)) return false;
     data.cities = data.cities.filter((c) => c.id !== cityId);
+
+    // Also remove any delivery areas belonging to the deleted city
+    if (Array.isArray(data.delivery_areas)) {
+      const removedAreas = data.delivery_areas.filter((a) => a.city_id === cityId);
+      removedAreas.forEach((a) => markDeliveryAreaIdDeleted(a.id));
+      data.delivery_areas = data.delivery_areas.filter((a) => a.city_id !== cityId);
+    }
+
     saveLocalData(data);
+    pushToBackendHub(data, 'CITY_DELETED', true);
     notifyStoreChange('CITY_DELETED', { id: cityId });
+
+    fetch('/api/hub/delete-entity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entityType: 'cities', id: cityId }),
+    }).catch(() => {});
 
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
       if (client) {
         client.from('locations').delete().eq('id', cityId).then();
+        client.from('delivery_areas').delete().eq('city_id', cityId).then();
       }
     }
     return true;
   },
   getDeliveryAreas(cityId?: string): DeliveryArea[] {
-    const allAreas = getLocalData().delivery_areas || [...MATHBARIA_DELIVERY_AREAS];
+    const rawAreas = getLocalData().delivery_areas;
+    const allAreas = Array.isArray(rawAreas) ? rawAreas : [...MATHBARIA_DELIVERY_AREAS];
     if (!cityId || cityId === 'all') return allAreas;
     const filtered = allAreas.filter((a) => !a.city_id || a.city_id === cityId);
     return filtered.length > 0 ? filtered : allAreas;
   },
   saveDeliveryArea(area: DeliveryArea): DeliveryArea {
+    unmarkDeliveryAreaIdDeleted(area.id);
     const data = getLocalData();
     if (!Array.isArray(data.delivery_areas)) {
-      data.delivery_areas = [...MATHBARIA_DELIVERY_AREAS];
+      data.delivery_areas = [];
     }
     const idx = data.delivery_areas.findIndex((a) => a.id === area.id);
     if (idx >= 0) {
@@ -4084,6 +4177,7 @@ export const Store = {
       data.delivery_areas.push(area);
     }
     saveLocalData(data);
+    pushToBackendHub(data, 'DELIVERY_AREA_UPDATED', true);
     notifyStoreChange('DELIVERY_AREA_UPDATED', area);
 
     if (isSupabaseConnected()) {
@@ -4113,11 +4207,19 @@ export const Store = {
     return area;
   },
   deleteDeliveryArea(areaId: string): boolean {
+    markDeliveryAreaIdDeleted(areaId);
     const data = getLocalData();
     if (!Array.isArray(data.delivery_areas)) return false;
     data.delivery_areas = data.delivery_areas.filter((a) => a.id !== areaId);
     saveLocalData(data);
+    pushToBackendHub(data, 'DELIVERY_AREA_DELETED', true);
     notifyStoreChange('DELIVERY_AREA_DELETED', { id: areaId });
+
+    fetch('/api/hub/delete-entity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entityType: 'delivery_areas', id: areaId }),
+    }).catch(() => {});
 
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
@@ -4133,6 +4235,7 @@ export const Store = {
     return getLocalData().delivery_settings;
   },
   saveDeliverySetting(setting: DeliverySetting): DeliverySetting {
+    unmarkDeliverySettingIdDeleted(setting.id);
     const data = getLocalData();
     const idx = data.delivery_settings.findIndex((s) => s.id === setting.id);
     if (idx >= 0) {
@@ -4141,6 +4244,7 @@ export const Store = {
       data.delivery_settings.push(setting);
     }
     saveLocalData(data);
+    pushToBackendHub(data, 'DELIVERY_SETTING_UPDATED', true);
     notifyStoreChange('DELIVERY_SETTING_UPDATED', setting);
 
     if (isSupabaseConnected()) {
@@ -4163,6 +4267,29 @@ export const Store = {
     }
 
     return setting;
+  },
+  deleteDeliverySetting(settingId: string): boolean {
+    markDeliverySettingIdDeleted(settingId);
+    const data = getLocalData();
+    if (!Array.isArray(data.delivery_settings)) return false;
+    data.delivery_settings = data.delivery_settings.filter((s) => s.id !== settingId);
+    saveLocalData(data);
+    pushToBackendHub(data, 'DELIVERY_SETTING_DELETED', true);
+    notifyStoreChange('DELIVERY_SETTING_DELETED', { id: settingId });
+
+    fetch('/api/hub/delete-entity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entityType: 'delivery_settings', id: settingId }),
+    }).catch(() => {});
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('delivery_settings').delete().eq('id', settingId).then();
+      }
+    }
+    return true;
   },
 
   // Site Settings

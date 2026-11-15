@@ -23,12 +23,21 @@ export const AdminDeliveryPage: React.FC = () => {
 
   // New Area Modal State
   const [isAreaModalOpen, setIsAreaModalOpen] = useState(false);
+  const [editingArea, setEditingArea] = useState<DeliveryArea | null>(null);
   const [areaCityId, setAreaCityId] = useState('city-mathbaria');
   const [areaNameBn, setAreaNameBn] = useState('');
   const [areaNameEn, setAreaNameEn] = useState('');
   const [areaTierId, setAreaTierId] = useState('tier-1');
   const [areaTimeBn, setAreaTimeBn] = useState('২০-৩০ মিনিট');
   const [areaTimeEn, setAreaTimeEn] = useState('20-30 mins');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+    }, 3000);
+  };
 
   // Form Fields
   const [tierName, setTierName] = useState('');
@@ -84,13 +93,36 @@ export const AdminDeliveryPage: React.FC = () => {
     setDistrictBn('');
     setDistrictEn('');
     setIsCityModalOpen(false);
+    showToast('নতুন শহর ও সদর ডেলিভারি জোন যুক্ত করা হয়েছে');
+  };
+
+  const handleOpenAddArea = (defaultCityId?: string) => {
+    setEditingArea(null);
+    setAreaCityId(defaultCityId || cities[0]?.id || 'city-mathbaria');
+    setAreaNameBn('');
+    setAreaNameEn('');
+    setAreaTierId(settings[0]?.id || 'tier-1');
+    setAreaTimeBn('২০-৩০ মিনিট');
+    setAreaTimeEn('20-30 mins');
+    setIsAreaModalOpen(true);
+  };
+
+  const handleOpenEditArea = (area: DeliveryArea) => {
+    setEditingArea(area);
+    setAreaCityId(area.city_id || cities[0]?.id || 'city-mathbaria');
+    setAreaNameBn(area.name_bn);
+    setAreaNameEn(area.name);
+    setAreaTierId(area.tierId);
+    setAreaTimeBn(area.estimatedTimeBn || '২০-৩০ মিনিট');
+    setAreaTimeEn(area.estimatedTime || '20-30 mins');
+    setIsAreaModalOpen(true);
   };
 
   const handleSaveArea = (e: React.FormEvent) => {
     e.preventDefault();
     if (!areaNameBn.trim() && !areaNameEn.trim()) return;
     Store.saveDeliveryArea({
-      id: `area-${Date.now()}`,
+      id: editingArea ? editingArea.id : `area-${Date.now()}`,
       city_id: areaCityId,
       name: areaNameEn.trim() || areaNameBn.trim(),
       name_bn: areaNameBn.trim() || areaNameEn.trim(),
@@ -98,9 +130,30 @@ export const AdminDeliveryPage: React.FC = () => {
       estimatedTime: areaTimeEn.trim() || '25-35 mins',
       estimatedTimeBn: areaTimeBn.trim() || '২৫-৩৫ মিনিট',
     });
+    setEditingArea(null);
     setAreaNameBn('');
     setAreaNameEn('');
     setIsAreaModalOpen(false);
+    showToast(editingArea ? 'ডেলিভারি জোন আপডেট করা হয়েছে' : 'নতুন ডেলিভারি জোন যুক্ত করা হয়েছে');
+  };
+
+  const handleDeleteArea = (area: DeliveryArea) => {
+    Store.deleteDeliveryArea(area.id);
+    setAreas(Store.getDeliveryAreas('all'));
+    showToast(`"${area.name_bn}" জোনটি ডিলিট করা হয়েছে`);
+  };
+
+  const handleDeleteCity = (city: ServiceCity) => {
+    Store.deleteCity(city.id);
+    setCities(Store.getCities());
+    setAreas(Store.getDeliveryAreas('all'));
+    showToast(`"${city.name_bn}" শহর ও সংশ্লিষ্ট জোন ডিলিট করা হয়েছে`);
+  };
+
+  const handleDeleteTier = (tier: DeliverySetting) => {
+    Store.deleteDeliverySetting(tier.id);
+    setSettings(Store.getDeliverySettings());
+    showToast(`"${tier.tier_name_bn}" চার্জ টিয়ার ডিলিট করা হয়েছে`);
   };
 
   const handleOpenAdd = () => {
@@ -150,6 +203,7 @@ export const AdminDeliveryPage: React.FC = () => {
     };
     Store.saveDeliverySetting(data);
     setIsModalOpen(false);
+    showToast('ডেলিভারি চার্জ টিয়ার সেভ করা হয়েছে');
   };
 
   const handleToggleActive = (tier: DeliverySetting) => {
@@ -178,6 +232,13 @@ export const AdminDeliveryPage: React.FC = () => {
 
   return (
     <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
+      {toastMsg && (
+        <div className="fixed bottom-5 right-5 z-50 bg-[#1E2026] text-white px-4 py-3 rounded-xl shadow-lg border border-slate-700 text-xs sm:text-sm font-bold flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#FF6B1A]" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
@@ -210,10 +271,7 @@ export const AdminDeliveryPage: React.FC = () => {
           </button>
 
           <button
-            onClick={() => {
-              setAreaCityId(cities[0]?.id || 'city-mathbaria');
-              setIsAreaModalOpen(true);
-            }}
+            onClick={() => handleOpenAddArea()}
             className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -287,16 +345,24 @@ export const AdminDeliveryPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3.5 px-4 sm:px-5 text-right">
-                      {areas.length > 1 && (
+                      <div className="inline-flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          onClick={() => Store.deleteDeliveryArea(ar.id)}
+                          onClick={() => handleOpenEditArea(ar)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-[#FF6B1A] hover:bg-orange-50 transition-colors cursor-pointer"
+                          title="Edit Zone"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteArea(ar)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                           title="Delete Zone"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -361,16 +427,14 @@ export const AdminDeliveryPage: React.FC = () => {
                     >
                       {city.is_active ? 'Active' : 'Hidden'}
                     </button>
-                    {cities.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => Store.deleteCity(city.id)}
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
-                        title="Delete City"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCity(city)}
+                      className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      title="Delete City"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -379,10 +443,7 @@ export const AdminDeliveryPage: React.FC = () => {
                     <span>ডেলিভারি এলাকা ({cityAreas.length}টি):</span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setAreaCityId(city.id);
-                        setIsAreaModalOpen(true);
-                      }}
+                      onClick={() => handleOpenAddArea(city.id)}
                       className="text-[#FF6B1A] hover:underline cursor-pointer"
                     >
                       + এলাকা যোগ করুন
@@ -399,15 +460,14 @@ export const AdminDeliveryPage: React.FC = () => {
                           <span className="text-[10px] font-mono text-slate-400">
                             {ar.estimatedTimeBn}
                           </span>
-                          {areas.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => Store.deleteDeliveryArea(ar.id)}
-                              className="text-slate-400 hover:text-red-600 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteArea(ar)}
+                            className="text-slate-400 hover:text-red-600 cursor-pointer"
+                            title="Delete Zone"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -418,8 +478,6 @@ export const AdminDeliveryPage: React.FC = () => {
           })}
         </div>
       </div>
-
-
 
       {/* Tiers Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -490,7 +548,15 @@ export const AdminDeliveryPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-end">
+            <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleDeleteTier(tier)}
+                className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                title="Delete Tier"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
               <button
                 onClick={() => handleOpenEdit(tier)}
                 className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-xs font-semibold text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -667,9 +733,14 @@ export const AdminDeliveryPage: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">+ নতুন ডেলিভারি এলাকা যোগ করুন</h3>
+              <h3 className="text-lg font-bold text-slate-900">
+                {editingArea ? 'ডেলিভারি এলাকা এডিট করুন' : '+ নতুন ডেলিভারি এলাকা যোগ করুন'}
+              </h3>
               <button
-                onClick={() => setIsAreaModalOpen(false)}
+                onClick={() => {
+                  setEditingArea(null);
+                  setIsAreaModalOpen(false);
+                }}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-5 h-5" />
