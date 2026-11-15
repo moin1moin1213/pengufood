@@ -642,7 +642,10 @@ function AppContent() {
             {adminPathname.startsWith('/admin/rider-map') && <AdminRiderMapPage />}
             {adminPathname.startsWith('/admin/customers') && <AdminCustomersPage />}
             {adminPathname.startsWith('/admin/delivery') && <AdminDeliveryPage />}
-            {adminPathname.startsWith('/admin/promotions') && <AdminPromotionsPage />}
+            {(adminPathname.startsWith('/admin/promotions') ||
+              adminPathname.startsWith('/admin/notifications')) && (
+              <AdminPromotionsPage currentRoute={adminPathname} navigate={navigate} />
+            )}
             {adminPathname.startsWith('/admin/finance') && <AdminFinancePage />}
             {adminPathname.startsWith('/admin/support') && <AdminSupportPage />}
           </main>

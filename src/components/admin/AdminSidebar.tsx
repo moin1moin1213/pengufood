@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   Bike,
   Headphones,
   Layers,
@@ -135,9 +136,17 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'promotions',
-      label: lang === 'bn' ? 'প্রমোশন' : 'Promotions',
+      label: lang === 'bn' ? 'প্রমোশন ও ব্যানার' : 'Promotions',
       route: '/admin/promotions',
       icon: Megaphone,
+      badge: null,
+      badgeColor: '',
+    },
+    {
+      id: 'notifications',
+      label: lang === 'bn' ? 'নোটিফিকেশন পাঠান' : 'Notifications',
+      route: '/admin/notifications',
+      icon: Bell,
       badge: null,
       badgeColor: '',
     },
