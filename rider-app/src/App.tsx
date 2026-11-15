@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PhonePushNotificationBar } from '../../src/components/common/PhonePushNotificationBar';
 import { PortalFooter } from '../../src/components/common/PortalFooter';
+import { RiderSplashScreen } from '../../src/components/rider/RiderSplashScreen';
 import { AuthProvider } from '../../src/context/AuthContext';
 import { CartProvider } from '../../src/context/CartContext';
 import { FavoritesProvider } from '../../src/context/FavoritesContext';
@@ -100,12 +101,15 @@ function RiderWebsiteContent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col text-[#202124]">
+    <div className="min-h-screen bg-[#F6F7FB] flex flex-col text-[#202124]">
+      <RiderSplashScreen />
       <PhonePushNotificationBar role="rider" />
-      <div className="flex-1 flex flex-col pb-20 md:pb-0">
+      <div className="flex-1 flex flex-col">
         <RiderPortalPage navigate={navigate} />
       </div>
-      <PortalFooter portal="rider" />
+      <div className="hidden md:block">
+        <PortalFooter portal="rider" />
+      </div>
     </div>
   );
 }

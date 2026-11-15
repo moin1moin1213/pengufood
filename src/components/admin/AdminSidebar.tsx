@@ -1,7 +1,6 @@
 import {
   BarChart3,
   Bike,
-  ExternalLink,
   Headphones,
   Layers,
   LayoutDashboard,
@@ -9,7 +8,7 @@ import {
   MapPin,
   Megaphone,
   Package,
-  Radio,
+  Settings,
   Store as StoreIcon,
   Truck,
   Users,
@@ -21,7 +20,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store } from '../../services/store';
 import { fetchAllSupportConversations } from '../../services/supportChatClient';
-import { Logo } from '../common/Logo';
 
 interface AdminSidebarProps {
   currentRoute: string;
@@ -36,8 +34,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { lang, t } = useLanguage();
-  const { logout, currentUser } = useAuth();
+  const { lang } = useLanguage();
+  const { logout } = useAuth();
   const [unreadSupportCount, setUnreadSupportCount] = useState(0);
 
   useEffect(() => {
@@ -65,7 +63,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   const navItems = [
     {
       id: 'overview',
-      label: lang === 'bn' ? 'ড্যাশবোর্ড' : t('admin.overview'),
+      label: lang === 'bn' ? 'ড্যাশবোর্ড' : 'Dashboard',
       route: '/admin',
       icon: LayoutDashboard,
       badge: null,
@@ -73,23 +71,15 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'orders',
-      label: lang === 'bn' ? 'অর্ডার ম্যানেজমেন্ট' : t('admin.orders'),
+      label: lang === 'bn' ? 'অর্ডার' : 'Orders',
       route: '/admin/orders',
       icon: Package,
       badge: pendingOrdersCount > 0 ? pendingOrdersCount : null,
       badgeColor: 'bg-[#FF6B1A]',
     },
     {
-      id: 'restaurants',
-      label: lang === 'bn' ? 'রেস্তোরাঁ ও কমিশন' : t('admin.restaurants'),
-      route: '/admin/restaurants',
-      icon: StoreIcon,
-      badge: null,
-      badgeColor: '',
-    },
-    {
       id: 'foods',
-      label: lang === 'bn' ? 'খাবারের মেন্যু' : t('admin.foods'),
+      label: lang === 'bn' ? 'খাবার' : 'Foods',
       route: '/admin/foods',
       icon: UtensilsCrossed,
       badge: null,
@@ -97,15 +87,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'categories',
-      label: lang === 'bn' ? 'ক্যাটাগরি' : t('admin.categories'),
+      label: lang === 'bn' ? 'ক্যাটাগরি' : 'Categories',
       route: '/admin/categories',
       icon: Layers,
       badge: null,
       badgeColor: '',
     },
     {
+      id: 'restaurants',
+      label: lang === 'bn' ? 'রেস্তোরাঁ' : 'Restaurants',
+      route: '/admin/restaurants',
+      icon: StoreIcon,
+      badge: null,
+      badgeColor: '',
+    },
+    {
       id: 'riders',
-      label: lang === 'bn' ? 'রাইডার ম্যানেজমেন্ট' : 'Riders',
+      label: lang === 'bn' ? 'রাইডার' : 'Riders',
       route: '/admin/riders',
       icon: Bike,
       badge: null,
@@ -113,15 +111,23 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'rider-map',
-      label: lang === 'bn' ? 'লাইভ রাইডার ম্যাপ' : 'Live Rider Map',
+      label: lang === 'bn' ? 'লাইভ ম্যাপ' : 'Live Rider Map',
       route: '/admin/rider-map',
-      icon: Radio,
+      icon: MapPin,
+      badge: null,
+      badgeColor: '',
+    },
+    {
+      id: 'customers',
+      label: lang === 'bn' ? 'কাস্টমার' : 'Customers',
+      route: '/admin/customers',
+      icon: Users,
       badge: null,
       badgeColor: '',
     },
     {
       id: 'delivery',
-      label: lang === 'bn' ? 'ডেলিভারি জোন ও চার্জ' : t('admin.delivery'),
+      label: lang === 'bn' ? 'ডেলিভারি' : 'Delivery',
       route: '/admin/delivery',
       icon: Truck,
       badge: null,
@@ -129,7 +135,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'promotions',
-      label: lang === 'bn' ? 'প্রমোশন ও স্লাইড ব্যানার' : 'Offers & Banners',
+      label: lang === 'bn' ? 'প্রমোশন' : 'Promotions',
       route: '/admin/promotions',
       icon: Megaphone,
       badge: null,
@@ -137,27 +143,27 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'finance',
-      label: lang === 'bn' ? 'ফাইন্যান্স ও রিপোর্ট' : 'Finance & Reports',
+      label: lang === 'bn' ? 'ফাইন্যান্স' : 'Finance',
       route: '/admin/finance',
       icon: BarChart3,
       badge: null,
       badgeColor: '',
     },
     {
-      id: 'customers',
-      label: lang === 'bn' ? 'কাস্টমার তালিকা' : t('admin.customers'),
-      route: '/admin/customers',
-      icon: Users,
-      badge: null,
-      badgeColor: '',
-    },
-    {
       id: 'support',
-      label: lang === 'bn' ? 'লাইভ সাপোর্ট' : 'Live Support',
+      label: lang === 'bn' ? 'সাপোর্ট' : 'Support',
       route: '/admin/support',
       icon: Headphones,
       badge: unreadSupportCount > 0 ? unreadSupportCount : null,
       badgeColor: 'bg-emerald-500',
+    },
+    {
+      id: 'settings',
+      label: lang === 'bn' ? 'সেটিংস' : 'Settings',
+      route: '/admin/delivery',
+      icon: Settings,
+      badge: null,
+      badgeColor: '',
     },
   ];
 
@@ -176,61 +182,70 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         />
       )}
 
-      {/* Sidebar Container */}
+      {/* Dark Charcoal Admin Sidebar (#1E2026 matching mockup) */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 w-64 bg-[#202124] text-white flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 ${
+        className={`fixed top-0 bottom-0 left-0 z-50 w-64 bg-[#1E2026] text-white flex flex-col transition-transform duration-300 ease-in-out lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
-        } border-r border-neutral-800 shadow-xl`}
+        } border-r border-white/5 shadow-xl`}
       >
-        {/* Brand Header */}
-        <div className="h-16 px-6 flex items-center justify-between border-b border-neutral-800">
-          <Logo size="md" variant="light" showTagline />
+        {/* Brand Mascot Header */}
+        <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
           <button
+            type="button"
+            onClick={() => handleNav('/admin')}
+            className="flex items-center gap-2.5 cursor-pointer text-left"
+          >
+            <img
+              src="/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png"
+              alt="PenguFood"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-xl object-contain bg-white/10 p-0.5 shrink-0"
+            />
+            <span className="text-lg font-black tracking-tight whitespace-nowrap">
+              <span className="text-white">Pengu</span>
+              <span className="text-[#FF6B1A]">Food</span>
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-neutral-400 hover:text-white lg:hidden"
+            className="p-1.5 rounded-lg text-neutral-400 hover:text-white lg:hidden cursor-pointer"
+            aria-label="Close sidebar"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Location & Role Tag */}
-        <div className="px-6 py-2.5 bg-neutral-900/60 border-b border-neutral-800/80 flex items-center justify-between text-[11px] text-neutral-400">
-          <span className="flex items-center gap-1.5 font-medium">
-            <MapPin className="w-3.5 h-3.5 text-[#FF6B1A]" />
-            <span>{lang === 'bn' ? 'সকল অঞ্চল সেন্ট্রাল' : 'Central Operations'}</span>
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[10px]">
-            ADMIN
-          </span>
-        </div>
-
-        {/* Navigation List */}
-        <div className="flex-1 py-3 px-3 space-y-1 overflow-y-auto">
+        {/* Clean Sidebar Links */}
+        <div className="flex-1 py-3 px-3 space-y-1 overflow-y-auto no-scrollbar">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive =
-              item.route === '/admin'
+              item.id === 'settings'
+                ? false
+                : item.route === '/admin'
                 ? currentRoute === '/admin'
                 : currentRoute.startsWith(item.route);
 
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => handleNav(item.route)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all cursor-pointer ${
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] font-semibold transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-[#FF6B1A] text-white font-semibold shadow-xs'
-                    : 'text-neutral-300 hover:bg-neutral-800/70 hover:text-white'
+                    ? 'bg-[#FF6B1A] text-white font-bold shadow-sm'
+                    : 'text-neutral-300 hover:bg-white/5 hover:text-white'
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span className="whitespace-nowrap">{item.label}</span>
+                  <span className="whitespace-nowrap truncate">{item.label}</span>
                 </div>
                 {item.badge !== null && (
                   <span
-                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
-                      isActive ? 'bg-white/20 text-white' : `${item.badgeColor} text-white`
+                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                      isActive ? 'bg-white/25 text-white' : `${item.badgeColor} text-white`
                     }`}
                   >
                     {item.badge}
@@ -241,32 +256,19 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           })}
         </div>
 
-        {/* Footer User Info */}
-        <div className="p-4 border-t border-neutral-800 bg-neutral-900/40">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center text-xs font-bold font-mono">
-                AD
-              </div>
-              <div>
-                <p className="text-xs font-bold leading-tight">
-                  {currentUser?.full_name || (lang === 'bn' ? 'অ্যাডমিন' : 'Admin')}
-                </p>
-                <p className="text-[10px] text-neutral-400 font-mono">Order Dispatcher</p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => {
-                logout();
-                navigate('/admin/login');
-              }}
-              className="p-1.5 rounded-md text-neutral-400 hover:text-red-400 transition-colors cursor-pointer"
-              title="Logout"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+        {/* Bottom Logout Row */}
+        <div className="p-3 border-t border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/admin/login');
+            }}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-semibold text-neutral-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>{lang === 'bn' ? 'লগআউট' : 'Logout'}</span>
+          </button>
         </div>
       </aside>
     </>

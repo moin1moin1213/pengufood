@@ -42,48 +42,49 @@ export const AdminCustomersPage: React.FC = () => {
   }, [orders, viewingCustomer]);
 
   return (
-    <div className="p-4 sm:p-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {t('admin.customers')}
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
+            {lang === 'bn' ? 'কাস্টমার ম্যানেজমেন্ট' : 'Customers Management'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Registered diner contacts, delivery addresses, and total purchase history
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'নিবন্ধিত গ্রাহকদের তালিকা, অর্ডার সংখ্যা ও মোট খরচ'
+              : 'Registered customer contacts, delivery areas, and order history'}
           </p>
         </div>
-        <div className="text-xs font-mono text-slate-400">
-          Total: {customers.length} customers
-        </div>
+        <span className="self-start sm:self-auto px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold font-mono text-slate-700 tabular-nums">
+          Total: {customers.length}
+        </span>
       </div>
 
-      {/* Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, phone number or delivery location..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-          />
+      {/* Main White Card with Search + Table (Screen 9 Style) */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-2xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-100">
+          <div className="relative max-w-md">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search customer..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-[#F6F7FB] text-xs sm:text-sm focus:bg-white focus:outline-hidden focus:border-[#FF6B1A] transition-colors"
+            />
+          </div>
         </div>
-      </div>
 
-      {/* Customers Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         {filteredCustomers.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/80 text-slate-500 uppercase tracking-wider text-[11px] border-b border-slate-100">
+            <table className="w-full text-left text-xs sm:text-[13px]">
+              <thead className="bg-[#F8F9FB] text-slate-500 font-semibold text-xs border-b border-slate-100">
                 <tr>
-                  <th className="py-3 px-4 font-bold">Customer Name</th>
-                  <th className="py-3 px-4 font-bold">Mobile Phone</th>
-                  <th className="py-3 px-4 font-bold">Delivery Area</th>
-                  <th className="py-3 px-4 font-bold">Orders Placed</th>
-                  <th className="py-3 px-4 font-bold">Total Spent</th>
-                  <th className="py-3 px-4 font-bold text-right">Order History</th>
+                  <th className="py-3.5 px-5 font-semibold">Name</th>
+                  <th className="py-3.5 px-4 font-semibold">Phone</th>
+                  <th className="py-3.5 px-4 font-semibold">Area</th>
+                  <th className="py-3.5 px-4 font-semibold text-center">Total Orders</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Total Spent</th>
+                  <th className="py-3.5 px-5 font-semibold text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -103,24 +104,24 @@ export const AdminCustomersPage: React.FC = () => {
                       className={`transition-colors ${
                         isUnreceivedFlagged
                           ? 'bg-red-50/50 hover:bg-red-50/85'
-                          : 'hover:bg-slate-50/80'
+                          : 'hover:bg-slate-50/70'
                       }`}
                     >
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-5">
                         <div className="flex items-center gap-3">
                           <div
-                            className={`w-8 h-8 rounded-full flex items-center justify-center font-bold font-mono ${
+                            className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${
                               isUnreceivedFlagged
                                 ? 'bg-red-100 text-red-600'
                                 : 'bg-orange-100 text-[#FF6B1A]'
                             }`}
                           >
-                            {cust.full_name.charAt(0)}
+                            {cust.full_name.charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <span
-                              className={`font-extrabold block ${
-                                isUnreceivedFlagged ? 'text-red-600' : 'text-slate-800'
+                              className={`font-bold block ${
+                                isUnreceivedFlagged ? 'text-red-600' : 'text-[#1E2026]'
                               }`}
                             >
                               {cust.full_name}
@@ -134,7 +135,7 @@ export const AdminCustomersPage: React.FC = () => {
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-slate-700">
+                      <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700">
                         {cust.phone}
                       </td>
 
@@ -142,21 +143,21 @@ export const AdminCustomersPage: React.FC = () => {
                         {cust.delivery_area || cust.address || 'Mathbaria'}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-800">
+                      <td className="py-3.5 px-4 font-mono font-bold text-[#1E2026] text-center tabular-nums">
                         {custOrders.length}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 tabular-nums">
+                      <td className="py-3.5 px-4 font-mono font-bold text-[#1E2026] text-right tabular-nums">
                         {formatPrice(totalSpent)}
                       </td>
 
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-5 text-right">
                         <button
                           onClick={() => setViewingCustomer(cust)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5"
+                          className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-xs font-bold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>View History</span>
+                          <span>View</span>
                         </button>
                       </td>
                     </tr>
@@ -166,7 +167,7 @@ export const AdminCustomersPage: React.FC = () => {
             </table>
           </div>
         ) : (
-          <div className="p-12 text-center text-slate-400">No customers found.</div>
+          <div className="p-12 text-center text-slate-400 text-sm">No customers found.</div>
         )}
       </div>
 

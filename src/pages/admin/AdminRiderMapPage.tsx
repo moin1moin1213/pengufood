@@ -234,83 +234,195 @@ export const AdminRiderMapPage: React.FC = () => {
     return { markers: mList, polylines: pList };
   }, [filteredRiders, activeOrders, restaurants, riders, clientGps]);
 
+  const highlightedRider =
+    selectedRider ||
+    onlineRiders[0] ||
+    riders[0] ||
+    null;
+  const highlightedOrder = highlightedRider
+    ? activeOrders.find((o) => o.assigned_rider_id === highlightedRider.id)
+    : undefined;
+
   return (
-    <div className="p-4 sm:p-6 space-y-4 min-h-[calc(100vh-4rem)] flex flex-col">
+    <div className="bg-[#F6F7FB] p-4 sm:p-6 lg:p-8 space-y-5 min-h-[calc(100vh-4rem)] flex flex-col">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124] flex items-center gap-2">
-            <Radio className="w-6 h-6 text-emerald-600 animate-pulse" />
-            <span>
-              {lang === 'bn'
-                ? 'লাইভ কাস্টমার ও রাইডার ম্যাপ'
-                : 'Live Customer & Rider Map'}
-            </span>
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
+            {lang === 'bn' ? 'লাইভ রাইডার ম্যাপ' : 'Live Rider Map'}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             {lang === 'bn'
-              ? 'কাস্টমার অর্ডারের লাইভ লোকেশন, রেস্তোরাঁ থেকে দূরত্ব (KM) এবং রাইডার ট্র্যাকিং'
-              : 'Real-time customer order locations, distances (KM), and live rider positions'}
+              ? 'কাস্টমার অর্ডারের লাইভ লোকেশন, দূরত্ব (KM) এবং রাইডার ট্র্যাকিং'
+              : 'Real-time rider GPS locations, routes, and active order distances'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-xl flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-[#FF6B1A]" />
-            <span className="text-xs font-bold text-orange-950">
-              {activeOrders.length} {lang === 'bn' ? 'টি চলমান অর্ডার ম্যাপে' : 'Active Orders'}
+          <div className="bg-white border border-slate-200 px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xs">
+            <MapPin className="w-3.5 h-3.5 text-[#FF6B1A]" />
+            <span className="text-xs font-bold text-slate-700 font-mono tabular-nums">
+              {activeOrders.length} Active Orders
             </span>
           </div>
 
           <div className="bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-            <span className="text-xs font-bold text-emerald-900">
-              {onlineRiders.length} {lang === 'bn' ? 'জন রাইডার অনলাইন' : 'Riders Online'}
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="text-xs font-bold text-emerald-800 font-mono tabular-nums">
+              {onlineRiders.length} Online
             </span>
           </div>
 
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value as any)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 cursor-pointer focus:outline-hidden focus:border-[#FF6B1A]"
+            className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 cursor-pointer focus:outline-hidden focus:border-[#FF6B1A]"
           >
-            <option value="all">সকল রাইডার ({riders.length})</option>
-            <option value="online">সক্রিয় অনলাইন ({onlineRiders.length})</option>
-            <option value="offline">অফলাইন</option>
+            <option value="all">All Riders ({riders.length})</option>
+            <option value="online">Online ({onlineRiders.length})</option>
+            <option value="offline">Offline</option>
           </select>
         </div>
       </div>
 
-      {/* Main Layout: Sidebar + OpenStreetMap */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0">
-        {/* Left Sidebar: Toggle between Active Customer Orders (with KM) and Riders */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs flex flex-col overflow-hidden lg:col-span-4 max-h-[600px] lg:max-h-none">
-          <div className="p-2 border-b border-slate-100 bg-slate-50 grid grid-cols-2 gap-1.5">
-            <button
-              onClick={() => setSidebarView('orders')}
-              className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                sidebarView === 'orders'
-                  ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-200/60'
-              }`}
-            >
-              <Package className="w-3.5 h-3.5" />
-              <span>কাস্টমার অর্ডার ও KM ({activeOrders.length})</span>
-            </button>
-            <button
-              onClick={() => setSidebarView('riders')}
-              className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                sidebarView === 'riders'
-                  ? 'bg-[#202124] text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-200/60'
-              }`}
-            >
-              <Bike className="w-3.5 h-3.5" />
-              <span>রাইডার তালিকা ({filteredRiders.length})</span>
-            </button>
+      {/* Main Layout: Left 70% Map + Right 30% Riders Online & Orders Panel (Matching Screen 8) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1 min-h-0">
+        {/* Left Area: Interactive Map */}
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-2xs overflow-hidden lg:col-span-8 flex flex-col relative min-h-[480px]">
+          {highlightedRider && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[400] bg-white/95 backdrop-blur-xs rounded-2xl border border-slate-100 shadow-lg px-3.5 py-2 flex items-center gap-2.5 max-w-[90%]">
+              <img
+                src={
+                  highlightedRider.image_url ||
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'
+                }
+                alt={highlightedRider.name}
+                className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#1E2026] truncate">
+                  {highlightedRider.name_bn || highlightedRider.name}
+                </p>
+                <p className="text-[10px] font-semibold text-emerald-600 truncate">
+                  {highlightedOrder
+                    ? `On Delivery • #${highlightedOrder.order_code}`
+                    : highlightedRider.status === 'online'
+                    ? 'Online • Ready for pickup'
+                    : 'Offline'}
+                </p>
+              </div>
+              <a
+                href={`tel:${highlightedRider.phone}`}
+                className="ml-1 p-1.5 rounded-lg bg-orange-50 text-[#FF6B1A] hover:bg-[#FF6B1A] hover:text-white transition-colors shrink-0"
+                title="Call Rider"
+              >
+                <Phone className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
+
+          <MapContainer
+            center={mapCenter}
+            zoom={14}
+            markers={markers}
+            polylines={polylines}
+            heightClassName="h-full min-h-[460px] flex-1"
+            autoFitBounds={!selectedOrderId && !selectedRider}
+            defaultShowTraffic={true}
+            onMarkerClick={(markerId) => {
+              if (markerId.startsWith('rider-')) {
+                const rId = markerId.replace('rider-', '');
+                const foundRider = riders.find((r) => r.id === rId);
+                if (foundRider) {
+                  setSelectedRider(foundRider);
+                  setSidebarView('riders');
+                }
+              } else if (markerId.startsWith('cust-') || markerId.startsWith('rest-')) {
+                const oId = markerId.replace(/^(cust-|rest-)/, '');
+                setSelectedOrderId(oId);
+                setSidebarView('orders');
+              }
+            }}
+            onClientGpsLocated={(lat, lng, accuracy) => {
+              setClientGps({ lat, lng, accuracy });
+              setSelectedOrderId(null);
+              setSelectedRider(null);
+              setMapCenter({ lat, lng });
+            }}
+          />
+
+          <div className="px-4 py-2.5 bg-[#1E2026] text-white text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#FF6B1A]" />
+                <span>রেস্তোরাঁ পিকআপ</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-blue-400" />
+                <span>কাস্টমার লোকেশন</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span>রাইডার জিপিএস</span>
+              </span>
+              {clientGps && (
+                <span className="text-slate-300 font-mono tabular-nums">
+                  GPS: {clientGps.lat.toFixed(4)}, {clientGps.lng.toFixed(4)}
+                </span>
+              )}
+            </div>
+            {(selectedOrderId || selectedRider) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOrderId(null);
+                  setSelectedRider(null);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-[10px] font-bold cursor-pointer"
+              >
+                Fit All Pins
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right Sidebar: Riders Online List + Active Orders Toggle */}
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-2xs flex flex-col overflow-hidden lg:col-span-4 max-h-[620px] lg:max-h-none">
+          <div className="p-4 border-b border-slate-100 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-[#1E2026]">Riders Online</h2>
+              <span className="text-lg font-black text-[#1E2026] font-mono tabular-nums">
+                {onlineRiders.length}
+              </span>
+            </div>
+
+            <div className="bg-[#F6F7FB] p-1 rounded-xl grid grid-cols-2 gap-1">
+              <button
+                onClick={() => setSidebarView('riders')}
+                className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  sidebarView === 'riders'
+                    ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Bike className="w-3.5 h-3.5" />
+                <span>Riders ({filteredRiders.length})</span>
+              </button>
+              <button
+                onClick={() => setSidebarView('orders')}
+                className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  sidebarView === 'orders'
+                    ? 'bg-[#1E2026] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>Orders ({activeOrders.length})</span>
+              </button>
+            </div>
           </div>
 
-          <div className="divide-y divide-slate-100 overflow-y-auto flex-1 p-2.5 space-y-2.5">
+          <div className="divide-y divide-slate-100 overflow-y-auto flex-1 p-3 space-y-2">
             {sidebarView === 'orders' ? (
               activeOrders.length > 0 ? (
                 activeOrders.map((order) => {
@@ -352,51 +464,38 @@ export const AdminRiderMapPage: React.FC = () => {
                       }}
                       className={`p-3 rounded-xl border transition-all cursor-pointer space-y-2 ${
                         isSelected
-                          ? 'border-[#FF6B1A] bg-orange-50/50 shadow-xs'
-                          : 'border-slate-200/80 hover:border-orange-300 bg-white'
+                          ? 'border-[#FF6B1A] bg-orange-50/40'
+                          : 'border-slate-100 hover:border-slate-200 bg-white'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-extrabold text-[#FF6B1A]">
                           #{order.order_code}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black font-mono">
-                          📏 দূরত্ব: {geo.restaurantToCustomerKm} KM
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold font-mono tabular-nums">
+                          {geo.restaurantToCustomerKm} km
                         </span>
                       </div>
 
                       <div className="text-xs space-y-1">
-                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                          <span>
-                            {order.customer_name} ({order.customer_phone})
+                        <div className="font-bold text-[#1E2026] flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                          <span className="truncate">
+                            {order.customer_name} • {order.customer_phone}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-600 pl-5">{order.delivery_address}</p>
-                        <div className="text-[11px] text-slate-700 font-semibold flex items-center gap-1.5 pl-0.5">
-                          <StoreIcon className="w-3.5 h-3.5 text-slate-700 shrink-0" />
-                          <span>রেস্তোরাঁ: {restName}</span>
+                        <p className="text-[11px] text-slate-500 pl-5 line-clamp-1">
+                          {order.delivery_address}
+                        </p>
+                        <div className="text-[11px] text-slate-600 font-medium flex items-center gap-1.5">
+                          <StoreIcon className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span className="truncate">{restName}</span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200/70 text-[10px] font-mono font-bold">
-                        <div className="text-orange-800">
-                          🏪→📍 দূরত্ব: <strong>{geo.restaurantToCustomerKm} KM</strong>
-                        </div>
-                        <div className="text-emerald-800 text-right">
-                          {geo.riderToCustomerKm !== null ? (
-                            <span>
-                              🛵→📍 রাইডার: <strong>{geo.riderToCustomerKm} KM</strong>
-                            </span>
-                          ) : (
-                            <span className="text-amber-700">রাইডার অ্যাসাইন হয়নি</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <span className="text-[11px] font-mono font-bold text-slate-700">
-                          মোট: {formatPrice(order.total_amount)}
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                        <span className="text-[11px] font-mono font-bold text-[#1E2026] tabular-nums">
+                          {formatPrice(order.total_amount)}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <a
@@ -412,7 +511,7 @@ export const AdminRiderMapPage: React.FC = () => {
                             className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold flex items-center gap-1"
                           >
                             <Navigation className="w-3 h-3" />
-                            <span>রুট</span>
+                            <span>Route</span>
                           </a>
                           <a
                             href={getOsmViewUrl(geo.customerLat, geo.customerLng)}
@@ -422,7 +521,7 @@ export const AdminRiderMapPage: React.FC = () => {
                             className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center gap-1"
                           >
                             <ExternalLink className="w-2.5 h-2.5" />
-                            <span>ম্যাপ</span>
+                            <span>Map</span>
                           </a>
                         </div>
                       </div>
@@ -431,7 +530,7 @@ export const AdminRiderMapPage: React.FC = () => {
                 })
               ) : (
                 <div className="text-center py-12 text-slate-400 text-xs">
-                  বর্তমানে কোনো চলমান অর্ডার নেই
+                  No active orders right now
                 </div>
               )
             ) : filteredRiders.length > 0 ? (
@@ -449,13 +548,13 @@ export const AdminRiderMapPage: React.FC = () => {
                     }}
                     className={`p-3 rounded-xl border transition-all cursor-pointer ${
                       selectedRider?.id === rider.id
-                        ? 'border-[#FF6B1A] bg-orange-50/40 shadow-xs'
+                        ? 'border-[#FF6B1A] bg-orange-50/40'
                         : 'border-slate-100 hover:border-slate-200 bg-white'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="relative">
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative shrink-0">
                           <img
                             src={
                               rider.image_url ||
@@ -470,53 +569,42 @@ export const AdminRiderMapPage: React.FC = () => {
                             }`}
                           />
                         </div>
-                        <div>
-                          <h4 className="text-xs font-bold text-slate-900 line-clamp-1">
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-extrabold text-[#1E2026] truncate">
                             {rider.name_bn || rider.name}
                           </h4>
-                          <span className="text-[10px] font-mono text-slate-500 block">
-                            {rider.phone}
+                          <span className="text-[11px] font-mono text-slate-500 tabular-nums block">
+                            {(rider.today_distance_km || 0).toFixed(1)} km • {rider.phone}
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <a
                           href={`tel:${rider.phone}`}
                           onClick={(e) => e.stopPropagation()}
                           className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors"
-                          title="কল করুন"
+                          title="Call"
                         >
                           <Phone className="w-3.5 h-3.5" />
                         </a>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                             isOnline
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-100 text-slate-600'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-500'
                           }`}
                         >
-                          {isOnline ? 'অনলাইন' : 'অফলাইন'}
+                          {isOnline ? 'Online' : 'Offline'}
                         </span>
                       </div>
                     </div>
 
-                    <div className="mt-2 flex items-center justify-between text-[10px] text-slate-500 font-medium">
-                      <span>আজকের মোট রান:</span>
-                      <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100">
-                        🛵 {(rider.today_distance_km || 0).toFixed(1)} KM
-                      </span>
-                    </div>
-
                     {assignedOrder && (
-                      <div className="mt-1.5 p-2 rounded-lg bg-orange-100/60 border border-orange-200 text-[10px] text-orange-950 font-semibold flex items-center justify-between">
-                        <span>অর্ডার #{assignedOrder.order_code} ডেলিভারিতে আছে</span>
-                        <span className="font-mono bg-orange-200/80 px-1.5 py-0.5 rounded">
-                          {assignedOrder.rider_traveled_km
-                            ? `${assignedOrder.rider_traveled_km.toFixed(1)} KM চালিত`
-                            : assignedOrder.distance_km
-                            ? `${assignedOrder.distance_km} KM`
-                            : 'Active'}
+                      <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-orange-50 border border-orange-100 text-[10px] text-[#FF6B1A] font-bold flex items-center justify-between">
+                        <span>Delivering #{assignedOrder.order_code}</span>
+                        <span className="font-mono tabular-nums">
+                          {assignedOrder.distance_km ? `${assignedOrder.distance_km} km` : 'Active'}
                         </span>
                       </div>
                     )}
@@ -524,75 +612,7 @@ export const AdminRiderMapPage: React.FC = () => {
                 );
               })
             ) : (
-              <div className="text-center py-12 text-slate-400 text-xs">
-                কোনো রাইডার পাওয়া যায়নি
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Area: Interactive Map */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden lg:col-span-8 flex flex-col relative min-h-[460px]">
-          <MapContainer
-            center={mapCenter}
-            zoom={14}
-            markers={markers}
-            polylines={polylines}
-            heightClassName="h-full min-h-[460px] flex-1"
-            autoFitBounds={!selectedOrderId && !selectedRider}
-            defaultShowTraffic={true}
-            onMarkerClick={(markerId) => {
-              if (markerId.startsWith('rider-')) {
-                const rId = markerId.replace('rider-', '');
-                const foundRider = riders.find((r) => r.id === rId);
-                if (foundRider) {
-                  setSelectedRider(foundRider);
-                  setSidebarView('riders');
-                }
-              } else if (markerId.startsWith('cust-') || markerId.startsWith('rest-')) {
-                const oId = markerId.replace(/^(cust-|rest-)/, '');
-                setSelectedOrderId(oId);
-                setSidebarView('orders');
-              }
-            }}
-            onClientGpsLocated={(lat, lng, accuracy) => {
-              setClientGps({ lat, lng, accuracy });
-              setSelectedOrderId(null);
-              setSelectedRider(null);
-              setMapCenter({ lat, lng });
-            }}
-          />
-          <div className="p-2.5 bg-slate-900 text-white text-[11px] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="flex items-center gap-1">
-                <span>🏪</span> <span>রেস্তোরাঁ পিকআপ</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <span>📍</span> <span>কাস্টমার ডেলিভারি লোকেশন</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <span>🛵</span> <span>রাইডার জিপিএস</span>
-              </span>
-              {clientGps && (
-                <span className="flex items-center gap-1 text-blue-300 font-mono">
-                  <span>🧭</span>{' '}
-                  <span>
-                    GPS: {clientGps.lat.toFixed(4)}, {clientGps.lng.toFixed(4)}
-                  </span>
-                </span>
-              )}
-            </div>
-            {(selectedOrderId || selectedRider) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedOrderId(null);
-                  setSelectedRider(null);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-[10px] font-bold cursor-pointer"
-              >
-                সকল পিন দেখুন (Fit All)
-              </button>
+              <div className="text-center py-12 text-slate-400 text-xs">No riders found</div>
             )}
           </div>
         </div>

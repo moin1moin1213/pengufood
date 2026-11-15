@@ -401,9 +401,9 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   }, [restaurants, filterTab, searchQuery]);
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       {toastMsg && (
-        <div className="fixed top-5 right-5 z-50 max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed top-5 right-5 z-50 max-w-md bg-[#1E2026] text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
           <Check className="w-5 h-5 text-emerald-400 shrink-0" />
           <span className="text-xs font-semibold leading-relaxed">{toastMsg}</span>
           <button
@@ -415,27 +415,34 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
         </div>
       )}
 
-      {/* Compact Header */}
+      {/* Header (Screen 5 Style) */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124]">
-            {t('admin.restaurants')}
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            রেস্তোরাঁ অনুমোদন, ডিসকাউন্ট নিয়ন্ত্রণ এবং কার্ড ডিজাইন পরিচালনা করুন
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
+              {lang === 'bn' ? 'রেস্তোরাঁ' : 'Restaurants'}
+            </h1>
+            <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold font-mono text-slate-600 tabular-nums">
+              {restaurants.length}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'রেস্তোরাঁ অনুমোদন, কমিশন, ডিসকাউন্ট ও কার্ড ডিজাইন পরিচালনা করুন'
+              : 'Approve restaurant partners, edit details, and control status'}
           </p>
         </div>
 
-         <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={() => {
               setBulkCommissionInput('12');
               setIsBulkCommissionOpen(true);
             }}
-            className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#FF6B1A] text-white shadow-2xs hover:bg-[#e05b14] transition-colors cursor-pointer"
+            className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition-colors cursor-pointer"
           >
-            <Percent className="w-3.5 h-3.5" />
+            <Percent className="w-3.5 h-3.5 text-[#FF6B1A]" />
             <span>কমিশন নিয়ন্ত্রণ</span>
           </button>
 
@@ -445,19 +452,23 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
               onClick={() => setShowSliderPreview((p) => !p)}
               className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                 showSliderPreview
-                  ? 'bg-[#202124] text-white border-[#202124]'
+                  ? 'bg-[#1E2026] text-white border-[#1E2026]'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
               <Smartphone className="w-3.5 h-3.5 text-[#FF6B1A]" />
-              <span>{showSliderPreview ? 'মোবাইল প্রিভিউ লুকান' : 'মোবাইল কার্ড প্রিভিউ'}</span>
+              <span>{showSliderPreview ? 'প্রিভিউ লুকান' : 'কার্ড প্রিভিউ'}</span>
             </button>
           )}
 
-          <div className="px-3 py-2 rounded-xl bg-orange-50 border border-orange-200 text-xs font-bold text-[#FF6B1A] flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>মোট {restaurants.length}টি রেস্তোরাঁ</span>
-          </div>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+          >
+            <StoreIcon className="w-4 h-4" />
+            <span>+ Add Restaurant</span>
+          </button>
         </div>
       </div>
 

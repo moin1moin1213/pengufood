@@ -103,9 +103,9 @@ export const AdminCategoriesPage: React.FC = () => {
   const foods = Store.getFoods();
 
   return (
-    <div className="p-4 sm:p-8 space-y-6">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-6">
       {toastMsg && (
-        <div className="fixed top-5 right-5 z-50 max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed top-5 right-5 z-50 max-w-md bg-[#1E2026] text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
           <Check className="w-5 h-5 text-emerald-400 shrink-0" />
           <span className="text-xs font-semibold leading-relaxed">{toastMsg}</span>
           <button
@@ -117,13 +117,16 @@ export const AdminCategoriesPage: React.FC = () => {
         </div>
       )}
 
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {t('admin.categories')}
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
+            {lang === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            খাবারের ক্যাটাগরি পরিচালনা করুন এবং যেকোনো ক্যাটাগরিতে এক ক্লিকে ডিসকাউন্ট দিন বা কাটুন
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'খাবারের ক্যাটাগরি, ছবি এবং এক ক্লিকে ক্যাটাগরি ডিসকাউন্ট পরিচালনা করুন'
+              : 'Manage food categories, visuals, and one-click category discounts'}
           </p>
         </div>
 
@@ -132,10 +135,11 @@ export const AdminCategoriesPage: React.FC = () => {
           className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-2 self-start sm:self-auto cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Add New Category</span>
+          <span>Add Category</span>
         </button>
       </div>
 
+      {/* Category Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         {categories.map((cat) => {
           const catFoods = foods.filter((f) => f.category_id === cat.id);
@@ -150,48 +154,43 @@ export const AdminCategoriesPage: React.FC = () => {
           return (
             <div
               key={cat.id}
-              className={`bg-white p-5 rounded-2xl border transition-all shadow-2xs space-y-3.5 ${
-                cat.is_active ? 'border-slate-200/90' : 'border-slate-200/60 opacity-60'
+              className={`bg-white p-4 rounded-2xl border transition-all shadow-2xs flex flex-col gap-3.5 ${
+                cat.is_active ? 'border-slate-100 hover:border-slate-200' : 'border-slate-200/70 opacity-65'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-3xl p-2 bg-slate-50 rounded-xl border border-slate-100 select-none">
-                    {cat.icon}
-                  </span>
-                  {activeDiscount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
-                      {activeDiscount}% ছাড় চলছে
-                    </span>
-                  )}
-                </div>
+              {/* Top Action Bar */}
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => handleToggleActive(cat)}
-                    className={`p-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
                       cat.is_active
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
                     }`}
                     title="Toggle Visibility"
                   >
-                    {cat.is_active ? (
-                      <Eye className="w-3.5 h-3.5" />
-                    ) : (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    )}
+                    {cat.is_active ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                     <span>{cat.is_active ? 'Active' : 'Hidden'}</span>
                   </button>
+                  {activeDiscount > 0 && (
+                    <span className="px-2 py-1 rounded-full bg-orange-50 text-[#FF6B1A] text-[10px] font-extrabold font-mono">
+                      -{activeDiscount}% OFF
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1">
                   <button
                     onClick={() => handleOpenEdit(cat)}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer transition-colors"
                     title="Edit"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => handleDelete(cat.id, cat.name)}
-                    className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                    className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer transition-colors"
                     title="Delete"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -199,19 +198,33 @@ export const AdminCategoriesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <h3 className="text-base font-bold text-[#202124]">{cat.name}</h3>
-                <p className="text-xs font-medium text-slate-500 mt-0.5">
-                  {cat.name_bn} • মোট খাবার: {catFoods.length} টি
+              {/* Image Showcase Box (Matching Screen 6 Mockup) */}
+              <div className="relative rounded-xl bg-[#F8F9FB] border border-slate-100 aspect-[4/3] overflow-hidden flex items-center justify-center">
+                {cat.image_url ? (
+                  <img
+                    src={cat.image_url}
+                    alt={cat.name}
+                    className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                  />
+                ) : (
+                  <span className="text-4xl">{cat.icon}</span>
+                )}
+              </div>
+
+              {/* Centered Category Title & Count */}
+              <div className="text-center space-y-0.5">
+                <h3 className="text-base font-extrabold text-[#1E2026]">{cat.name}</h3>
+                <p className="text-xs font-medium text-slate-500">
+                  {cat.name_bn} • <span className="font-mono tabular-nums">{catFoods.length}</span> items
                 </p>
               </div>
 
-              {/* Category Discount Control Box */}
-              <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-200/80 space-y-2">
+              {/* Compact Category Discount Control */}
+              <div className="p-2.5 rounded-xl bg-[#F8F9FB] border border-slate-100 space-y-2 mt-auto">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1">
-                    <Percent className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                    <span>ক্যাটাগরি ডিসকাউন্ট (সব খাবারে):</span>
+                  <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                    <Percent className="w-3 h-3 text-[#FF6B1A]" />
+                    <span>Category Discount</span>
                   </span>
                   {(activeDiscount > 0 || discountedCount > 0) && (
                     <button
@@ -219,21 +232,21 @@ export const AdminCategoriesPage: React.FC = () => {
                       onClick={() => handleApplyCategoryDiscount(cat, 0)}
                       className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer transition-colors"
                     >
-                      ডিসকাউন্ট বন্ধ (Off)
+                      Off
                     </button>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[5, 10, 15, 20, 25].map((pct) => (
+                <div className="flex flex-wrap items-center gap-1">
+                  {[5, 10, 15, 20].map((pct) => (
                     <button
                       key={pct}
                       type="button"
                       onClick={() => handleApplyCategoryDiscount(cat, pct)}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold font-mono transition-all cursor-pointer ${
                         activeDiscount === pct
                           ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                          : 'bg-white text-slate-700 border border-orange-200 hover:border-[#FF6B1A]'
+                          : 'bg-white text-slate-700 border border-slate-200 hover:border-[#FF6B1A]'
                       }`}
                     >
                       {pct}%
@@ -250,7 +263,7 @@ export const AdminCategoriesPage: React.FC = () => {
                       onChange={(e) =>
                         setCustomDiscounts((prev) => ({ ...prev, [cat.id]: e.target.value }))
                       }
-                      className="w-12 px-1.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-mono text-center focus:outline-hidden focus:border-[#FF6B1A]"
+                      className="w-11 px-1 py-1 rounded-lg border border-slate-200 bg-white text-[10px] font-mono text-center focus:outline-hidden focus:border-[#FF6B1A]"
                     />
                     <button
                       type="button"
@@ -258,17 +271,12 @@ export const AdminCategoriesPage: React.FC = () => {
                         const val = Number(customDiscounts[cat.id]);
                         if (val > 0) handleApplyCategoryDiscount(cat, val);
                       }}
-                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-[#1E2026] hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
                     >
-                      দিন
+                      Apply
                     </button>
                   </div>
                 </div>
-              </div>
-
-              <div className="text-[11px] text-slate-400 font-mono pt-2 border-t border-slate-100 flex items-center justify-between">
-                <span>Sort Index: {cat.sort_order}</span>
-                <span>ID: {cat.id}</span>
               </div>
             </div>
           );

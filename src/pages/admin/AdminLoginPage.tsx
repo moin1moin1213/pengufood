@@ -1,6 +1,5 @@
-import { Eye, EyeOff, KeyRound, Lock, Mail, Shield, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, User } from 'lucide-react';
 import React, { useState } from 'react';
-import { Logo } from '../../components/common/Logo';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -129,7 +128,9 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
         setNewPassword('');
         setConfirmPassword('');
         setOtpCode('');
-        setSuccessMsg(data.message || 'পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।');
+        setSuccessMsg(
+          data.message || 'পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
+        );
       } else {
         setErrorMsg(data?.message || 'পাসওয়ার্ড পরিবর্তন করা যায়নি।');
       }
@@ -141,178 +142,231 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#202124] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <Logo size="lg" variant="light" onClick={() => navigate('/')} />
-        <h2 className="mt-4 text-2xl font-extrabold text-white">
-          {lang === 'bn' ? 'অ্যাডমিন ডেসপ্যাচ পোর্টাল' : 'Admin Dispatch Portal'}
-        </h2>
-        <p className="mt-1 text-xs text-neutral-400">
-          Multi-City Central Operations & Real-time Order Control
-        </p>
-      </div>
+    <div className="min-h-screen bg-[#FFF6EE] flex items-center justify-center p-0 sm:p-6">
+      <div className="relative w-full min-h-screen sm:min-h-[680px] sm:max-w-[420px] bg-white sm:rounded-[32px] shadow-2xl overflow-hidden flex flex-col justify-between border border-orange-100/70">
+        {/* Top-Left Curved Orange Wave Backdrop */}
+        <div className="pointer-events-none select-none relative">
+          <svg
+            viewBox="0 0 420 150"
+            className="w-full h-36 block"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M0,0 L215,0 C190,65 110,95 0,138 Z"
+              fill="#FF6B1A"
+            />
+            <path
+              d="M270,0 C245,45 190,78 90,108"
+              fill="none"
+              stroke="#FFF1E6"
+              strokeWidth="2"
+              opacity="0.4"
+            />
+          </svg>
+        </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
-        <div className="bg-white py-8 px-6 shadow-2xl rounded-2xl sm:px-10 border border-neutral-700/50 space-y-5">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100 text-xs font-bold text-slate-700">
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#FF6B1A]" />
-              <span>{isForgotMode ? 'অ্যাডমিন পাসওয়ার্ড পুনরুদ্ধার' : 'নিরাপদ অ্যাডমিন এক্সেস'}</span>
+        {/* Center Brand & Form Content */}
+        <div className="relative z-10 px-7 sm:px-9 -mt-12 flex-1 flex flex-col justify-center">
+          {/* Mascot & Brand Title */}
+          <div className="text-center space-y-2 mb-6">
+            <img
+              src="/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png"
+              alt="PenguFood Mascot"
+              referrerPolicy="no-referrer"
+              className="w-28 h-28 mx-auto object-contain drop-shadow-md"
+            />
+            <div>
+              <h1 className="text-2xl font-black tracking-tight">
+                <span className="text-[#202124]">Pengu</span>
+                <span className="text-[#FF6B1A]">Food</span>
+              </h1>
+              <p className="text-xs font-extrabold text-[#202124] mt-0.5">
+                {lang === 'bn' ? 'অ্যাডমিন পোর্টাল' : 'Admin Portal'}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setIsForgotMode(!isForgotMode);
-                setErrorMsg('');
-                setSuccessMsg('');
-                setForgotStep('send');
-              }}
-              className="text-[#FF6B1A] hover:underline text-xs cursor-pointer"
-            >
-              {isForgotMode ? '← লগইন পেজে ফিরে যান' : 'পাসওয়ার্ড ভুলে গেছেন?'}
-            </button>
+          </div>
+
+          <div className="text-center mb-5">
+            <h2 className="text-xl font-extrabold text-[#202124]">
+              {isForgotMode
+                ? lang === 'bn'
+                  ? 'পাসওয়ার্ড পুনরুদ্ধার'
+                  : 'Recover Password'
+                : lang === 'bn'
+                ? 'অ্যাডমিন লগইন'
+                : 'Admin Login'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              {isForgotMode
+                ? lang === 'bn'
+                  ? 'OTP যাচাই করে নতুন পাসওয়ার্ড সেট করুন'
+                  : 'Verify OTP to reset admin password'
+                : lang === 'bn'
+                ? 'পেঙ্গুফুড পরিচালনা করতে সাইন-ইন করুন'
+                : 'Sign in to manage PenguFood'}
+            </p>
           </div>
 
           {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+            <div className="mb-3.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
               {errorMsg}
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold flex items-center gap-2">
+            <div className="mb-3.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-bold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
               <span>{successMsg}</span>
             </div>
           )}
 
           {!isForgotMode ? (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Admin Email / Username
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@pengufood.com"
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-800 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
+            <form onSubmit={handleLogin} className="space-y-3.5">
+              <div className="relative">
+                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email Address"
+                  className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-[#202124] placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 focus:border-[#FF6B1A]"
+                />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Admin Master Password
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-800 font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full pl-10 pr-10 py-3 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-[#202124] placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 focus:border-[#FF6B1A]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                  aria-label="Toggle password visibility"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3 px-4 rounded-xl bg-[#202124] hover:bg-neutral-800 disabled:opacity-70 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-sm font-extrabold transition-colors shadow-sm cursor-pointer"
               >
-                <Shield className="w-4 h-4 text-[#FF6B1A]" />
-                <span>{isLoading ? 'যাচাই করা হচ্ছে...' : 'ড্যাশবোর্ডে প্রবেশ করুন / Log In'}</span>
+                {isLoading ? (lang === 'bn' ? 'যাচাই হচ্ছে...' : 'Signing in...') : lang === 'bn' ? 'লগইন' : 'Login'}
               </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsForgotMode(true);
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                    setForgotStep('send');
+                  }}
+                  className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                >
+                  {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
+                </button>
+              </div>
             </form>
           ) : forgotStep === 'send' ? (
-            <form onSubmit={handleSendOtp} className="space-y-4">
+            <form onSubmit={handleSendOtp} className="space-y-3.5">
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <KeyRound className="w-4 h-4" />
-                <span>{isLoading ? 'ওটিপি পাঠানো হচ্ছে...' : 'ওটিপি পাঠান (Send OTP)'}</span>
+                <span>{isLoading ? 'ওটিপি পাঠানো হচ্ছে...' : 'Send Admin OTP'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsForgotMode(false)}
+                className="w-full text-center text-xs font-bold text-slate-500 hover:text-[#202124] cursor-pointer"
+              >
+                ← Back to Login
               </button>
             </form>
           ) : forgotStep === 'verify' ? (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  ৬ ডিজিটের ওটিপি কোড (6-digit OTP) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={6}
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                  placeholder="123456"
-                  className="w-full px-4 py-3 rounded-xl border border-slate-200 text-center text-lg font-mono tracking-widest font-bold focus:outline-hidden focus:border-[#FF6B1A]"
-                />
-              </div>
-
+            <form onSubmit={handleVerifyOtp} className="space-y-3.5">
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value)}
+                placeholder="6-digit OTP"
+                className="w-full px-4 py-3 rounded-xl border border-slate-200 text-center text-lg font-mono tracking-widest font-bold focus:outline-hidden focus:border-[#FF6B1A]"
+              />
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-sm font-extrabold cursor-pointer"
               >
-                <span>{isLoading ? 'যাচাই করা হচ্ছে...' : 'ওটিপি যাচাই করুন (Verify OTP)'}</span>
+                {isLoading ? 'যাচাই হচ্ছে...' : 'Verify OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsForgotMode(false)}
+                className="w-full text-center text-xs font-bold text-slate-500 hover:text-[#202124] cursor-pointer"
+              >
+                ← Back to Login
               </button>
             </form>
           ) : (
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  নতুন মাস্টার পাসওয়ার্ড *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  কনফার্ম নতুন পাসওয়ার্ড *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
-                />
-              </div>
-
+            <form onSubmit={handleResetPassword} className="space-y-3.5">
+              <input
+                type="password"
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="New Master Password"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+              />
+              <input
+                type="password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm Password"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+              />
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-70 text-white text-sm font-extrabold cursor-pointer"
               >
-                <span>{isLoading ? 'সংরক্ষণ করা হচ্ছে...' : 'নতুন পাসওয়ার্ড সেভ করুন'}</span>
+                {isLoading ? 'সংরক্ষণ হচ্ছে...' : 'Save New Password'}
               </button>
             </form>
           )}
+        </div>
+
+        {/* Bottom Copyright & Curved Orange Wave Accent */}
+        <div className="relative pt-6 pb-4 text-center">
+          <p className="relative z-10 text-[11px] font-medium text-slate-500">
+            © 2026 PenguFood
+          </p>
+          <svg
+            viewBox="0 0 420 75"
+            className="w-full h-14 absolute bottom-0 left-0 right-0 pointer-events-none"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M0,75 C135,55 280,45 420,10 L420,75 Z"
+              fill="#FF6B1A"
+            />
+          </svg>
         </div>
       </div>
     </div>

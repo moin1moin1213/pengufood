@@ -14,6 +14,7 @@ import {
   Trash2,
   UtensilsCrossed,
   X,
+  Plus,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { DirectImageUpload } from '../../components/admin/DirectImageUpload';
@@ -28,6 +29,7 @@ interface AdminFoodsPageProps {
 
 export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   initialRestaurantId,
+  autoOpenAdd,
 }) => {
   const { lang, formatPrice } = useLanguage();
   const [foods, setFoods] = useState<Food[]>(() => Store.getFoods());
@@ -108,6 +110,33 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
     });
   }, [foods, search, categoryFilter, restaurantFilter]);
 
+  const handleOpenAdd = () => {
+    setEditingFood(null);
+    setName('');
+    setNameBn('');
+    setDesc('');
+    setDescBn('');
+    setPrice(180);
+    setDiscountPercent(0);
+    setImageUrl('');
+    setCategoryId(categories[0]?.id || 'cat-1');
+    setRestaurantId(
+      restaurantFilter !== 'all' ? restaurantFilter : restaurants[0]?.id || 'rest-1'
+    );
+    setIsAvailable(true);
+    setIsPopular(false);
+    setPopularMode('auto');
+    setPrepTime('20 mins');
+    setIsModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (autoOpenAdd) {
+      handleOpenAdd();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenAdd]);
+
   const handleOpenEdit = (food: Food) => {
     setEditingFood(food);
     setName(food.name);
@@ -128,7 +157,6 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
 
   const handleSaveFood = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingFood) return;
 
     const basePrice = Math.max(1, Number(price) || 0);
     const cleanDiscount = Math.max(0, Math.min(90, Math.round(Number(discountPercent) || 0)));
@@ -137,30 +165,56 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
         ? Math.max(1, Math.round((basePrice * (100 - cleanDiscount)) / 100))
         : basePrice;
 
-    const foodData: Food = {
-      ...editingFood,
-      restaurant_id: restaurantId || editingFood.restaurant_id,
-      category_id: categoryId || editingFood.category_id,
-      name: name.trim() || editingFood.name,
-      name_bn: nameBn.trim() || name.trim() || editingFood.name_bn,
-      description: desc.trim(),
-      description_bn: descBn.trim(),
-      price: finalPrice,
-      original_price: cleanDiscount > 0 ? basePrice : undefined,
-      discount_percent: cleanDiscount > 0 ? cleanDiscount : 0,
-      image_url: imageUrl.trim() || editingFood.image_url,
-      is_available: isAvailable,
-      is_popular: popularMode === 'admin_on' ? true : popularMode === 'admin_off' ? false : isPopular,
-      popular_mode: popularMode,
-      preparation_time: prepTime.trim(),
-    };
+    const foodData: Food = editingFood
+      ? {
+          ...editingFood,
+          restaurant_id: restaurantId || editingFood.restaurant_id,
+          category_id: categoryId || editingFood.category_id,
+          name: name.trim() || editingFood.name,
+          name_bn: nameBn.trim() || name.trim() || editingFood.name_bn,
+          description: desc.trim(),
+          description_bn: descBn.trim(),
+          price: finalPrice,
+          original_price: cleanDiscount > 0 ? basePrice : undefined,
+          discount_percent: cleanDiscount > 0 ? cleanDiscount : 0,
+          image_url: imageUrl.trim() || editingFood.image_url,
+          is_available: isAvailable,
+          is_popular:
+            popularMode === 'admin_on'
+              ? true
+              : popularMode === 'admin_off'
+              ? false
+              : isPopular,
+          popular_mode: popularMode,
+          preparation_time: prepTime.trim(),
+        }
+      : {
+          id: `food-${Date.now()}`,
+          restaurant_id: restaurantId || restaurants[0]?.id || 'rest-1',
+          category_id: categoryId || categories[0]?.id || 'cat-1',
+          name: name.trim() || 'New Food',
+          name_bn: nameBn.trim() || name.trim() || 'নতুন খাবার',
+          description: desc.trim() || 'Freshly prepared delicious dish',
+          description_bn: descBn.trim() || 'তাজা ও সুস্বাদু খাবার',
+          price: finalPrice,
+          original_price: cleanDiscount > 0 ? basePrice : undefined,
+          discount_percent: cleanDiscount > 0 ? cleanDiscount : 0,
+          image_url:
+            imageUrl.trim() ||
+            'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500',
+          is_available: isAvailable,
+          is_popular: popularMode === 'admin_on' ? true : false,
+          popular_mode: popularMode,
+          preparation_time: prepTime.trim() || '20 mins',
+          created_at: new Date().toISOString(),
+        };
 
     Store.saveFood(foodData, { actor: 'admin' });
     setIsModalOpen(false);
     showToast(
       lang === 'bn'
-        ? `"${foodData.name_bn}" খাবারের তথ্য ও ডিসকাউন্ট সফলভাবে আপডেট হয়েছে!`
-        : `"${foodData.name}" updated successfully!`
+        ? `"${foodData.name_bn}" খাবারের তথ্য সফলভাবে সংরক্ষণ হয়েছে!`
+        : `"${foodData.name}" saved successfully!`
     );
   };
 
@@ -231,10 +285,10 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-5 max-w-7xl mx-auto">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed top-5 right-5 z-50 max-w-md bg-[#1E2026] text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="text-xs font-semibold leading-relaxed">{toastMessage}</span>
           <button
@@ -246,40 +300,48 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
         </div>
       )}
 
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+      {/* Top Header (Screen 4 Style) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              খাবার তালিকা ও ডিসকাউন্ট
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#1E2026]">
+              {lang === 'bn' ? 'খাবার ম্যানেজমেন্ট' : 'Foods Management'}
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-mono text-xs font-bold">
+            <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 font-mono text-xs font-bold tabular-nums">
               {foods.length}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            রেস্তোরাঁর খাবার পরিদর্শন ও ছাড় নিয়ন্ত্রণ করুন
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'সকল রেস্তোরাঁর খাবার যোগ, এডিট ও ডিসকাউন্ট নিয়ন্ত্রণ করুন'
+              : 'Add, edit, toggle status & control discounts across menus'}
           </p>
         </div>
 
-        {/* Toggle Bulk Discount Tool */}
-        <button
-          type="button"
-          onClick={() => setIsBulkOpen((prev) => !prev)}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer self-start sm:self-auto ${
-            isBulkOpen
-              ? 'bg-[#FF6B1A] text-white shadow-xs'
-              : 'bg-orange-50 text-[#FF6B1A] border border-orange-200 hover:bg-orange-100'
-          }`}
-        >
-          <Percent className="w-3.5 h-3.5" />
-          <span>একসাথে ডিসকাউন্ট দিন</span>
-          {isBulkOpen ? (
-            <ChevronUp className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronDown className="w-3.5 h-3.5" />
-          )}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setIsBulkOpen((prev) => !prev)}
+            className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+              isBulkOpen
+                ? 'bg-[#1E2026] text-white border-[#1E2026]'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Percent className="w-3.5 h-3.5 text-[#FF6B1A]" />
+            <span>Bulk Discount</span>
+            {isBulkOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Food</span>
+          </button>
+        </div>
       </div>
 
       {/* Bulk Discount Panel (Collapsible & Clean) */}
@@ -920,13 +982,13 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
         </div>
       )}
 
-      {/* Edit Existing Food Modal */}
-      {isModalOpen && editingFood && (
+      {/* Add / Edit Food Modal */}
+      {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
-                খাবার ও ডিসকাউন্ট সম্পাদনা করুন
+              <h3 className="text-base font-bold text-[#1E2026]">
+                {editingFood ? 'খাবার ও ডিসকাউন্ট সম্পাদনা করুন' : 'নতুন খাবার যোগ করুন'}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -937,6 +999,24 @@ export const AdminFoodsPage: React.FC<AdminFoodsPageProps> = ({
             </div>
 
             <form onSubmit={handleSaveFood} className="space-y-4">
+              {!editingFood && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    রেস্তোরাঁ নির্বাচন করুন *
+                  </label>
+                  <select
+                    value={restaurantId}
+                    onChange={(e) => setRestaurantId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                  >
+                    {restaurants.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name_bn || r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">

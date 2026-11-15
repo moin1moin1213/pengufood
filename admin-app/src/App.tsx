@@ -79,7 +79,7 @@ function AdminWebsiteContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F3F4F6] flex text-[#202124]">
+    <div className="min-h-screen bg-[#F6F7FB] flex text-[#202124]">
       <AdminSidebar
         currentRoute={pathname}
         navigate={navigate}
@@ -96,7 +96,9 @@ function AdminWebsiteContent() {
         />
 
         <main className="flex-1">
-          {pathname === '/admin' && <AdminOverviewPage navigate={navigate} />}
+          {(pathname === '/admin' || pathname === '/admin/settings') && (
+            <AdminOverviewPage navigate={navigate} />
+          )}
           {pathname.startsWith('/admin/orders') && <AdminOrdersPage />}
           {pathname.startsWith('/admin/foods') && (
             <AdminFoodsPage

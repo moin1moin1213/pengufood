@@ -61,6 +61,8 @@ export const AdminOrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>(() => Store.getOrders());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
   // Realtime & Audio State
@@ -366,14 +368,27 @@ export const AdminOrdersPage: React.FC = () => {
     'cancelled',
   ];
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrders = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredOrders.slice(start, start + pageSize);
+  }, [filteredOrders, safePage]);
+
   // Summary counts for quick inspection
   const pendingCount = orders.filter((o) => o.status === 'pending').length;
   const preparingCount = orders.filter((o) => o.status === 'confirmed' || o.status === 'preparing').length;
+  const readyCount = orders.filter((o) => o.status === 'ready').length;
   const onTheWayCount = orders.filter((o) => o.status === 'ready' || o.status === 'out_for_delivery').length;
   const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
+  const cancelledCount = orders.filter((o) => o.status === 'cancelled').length;
 
   return (
-    <div className="p-4 sm:p-8 space-y-6">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       {/* Real-time New Order Banner Notification */}
       {newOrderAlert && (
         <div className="p-4 rounded-2xl bg-gradient-to-r from-[#FF6B1A] via-orange-600 to-amber-500 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
@@ -441,11 +456,13 @@ export const AdminOrdersPage: React.FC = () => {
       {/* Top Header & Realtime Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
-            {t('admin.orders')}
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
+            {lang === 'bn' ? 'অর্ডার ম্যানেজমেন্ট' : 'Orders Management'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            রিয়েল-টাইম অর্ডার ডিসপ্যাচার ও অটো হোয়াটসঅ্যাপ নোটিফিকেশন কন্ট্রোল
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'রিয়েল-টাইম অর্ডার ডিসপ্যাচার, রাইডার অ্যাসাইনমেন্ট ও POS ইনভয়েস'
+              : 'Real-time order processing, rider dispatch & POS receipts'}
           </p>
         </div>
 
@@ -594,73 +611,105 @@ export const AdminOrdersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+      {/* Unified Pill Filter Tabs + Search Card (Screen 3 Style) */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-2xs space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Status Filter Pills */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0 no-scrollbar text-xs">
+            <button
+              onClick={() => setStatusFilter('all')}
+              className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                statusFilter === 'all'
+                  ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                  : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+              }`}
+            >
+              All ({orders.length})
+            </button>
+            <button
+              onClick={() => setStatusFilter('pending')}
+              className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                statusFilter === 'pending'
+                  ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                  : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+              }`}
+            >
+              Pending ({pendingCount})
+            </button>
+            <button
+              onClick={() => setStatusFilter('preparing')}
+              className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                statusFilter === 'preparing'
+                  ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                  : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+              }`}
+            >
+              Preparing ({preparingCount})
+            </button>
+            <button
+              onClick={() => setStatusFilter('ready')}
+              className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                statusFilter === 'ready'
+                  ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                  : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+              }`}
+            >
+              Ready ({readyCount})
+            </button>
+            <button
+              onClick={() => setStatusFilter('delivered')}
+              className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                statusFilter === 'delivered'
+                  ? 'bg-[#FF6B1A] text-white shadow-2xs'
+                  : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+              }`}
+            >
+              Delivered ({deliveredCount})
+            </button>
+            <button
+              onClick={() => setStatusFilter('unassigned')}
+              className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                statusFilter === 'unassigned'
+                  ? 'bg-rose-600 text-white shadow-2xs'
+                  : unassignedOrders.length > 0
+                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                  : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+              }`}
+            >
+              Unassigned ({unassignedOrders.length})
+            </button>
+            {cancelledCount > 0 && (
+              <button
+                onClick={() => setStatusFilter('cancelled')}
+                className={`px-3.5 py-1.5 rounded-full font-bold transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                  statusFilter === 'cancelled'
+                    ? 'bg-rose-600 text-white shadow-2xs'
+                    : 'bg-[#F6F7FB] text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                Cancelled ({cancelledCount})
+              </button>
+            )}
+          </div>
+
+          <div className="relative w-full lg:w-72 shrink-0">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by Order ID (PF-...), customer name or phone..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+              placeholder="Search order ID, name or phone..."
+              className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 bg-[#F6F7FB] text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
             />
-          </div>
-
-          {search && (
-            <button
-              onClick={() => setSearch('')}
-              className="text-xs text-slate-500 hover:text-slate-800"
-            >
-              Clear Search
-            </button>
-          )}
-        </div>
-
-        {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-              statusFilter === 'all'
-                ? 'bg-[#202124] text-white shadow-2xs'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            All Orders ({orders.length})
-          </button>
-          <button
-            onClick={() => setStatusFilter('unassigned')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-              statusFilter === 'unassigned'
-                ? 'bg-rose-600 text-white shadow-2xs'
-                : unassignedOrders.length > 0
-                ? 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <span>রাইডার বাকি</span>
-            <span className="font-mono text-[10px] opacity-90">({unassignedOrders.length})</span>
-          </button>
-          {statusOptions.map((status) => {
-            const count = orders.filter((o) => o.status === status).length;
-            const isSelected = statusFilter === status;
-            return (
+            {search && (
               <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                  isSelected
-                    ? 'bg-[#FF6B1A] text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
               >
-                <span>{getStatusText(status)}</span>
-                <span className="font-mono text-[10px] opacity-80">({count})</span>
+                <X className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
       </div>
 
@@ -792,24 +841,25 @@ export const AdminOrdersPage: React.FC = () => {
       )}
 
       {/* Orders Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        {filteredOrders.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/80 text-slate-500 uppercase tracking-wider text-[11px] border-b border-slate-100">
-                <tr>
-                  <th className="py-3 px-4 font-bold">Order ID</th>
-                  <th className="py-3 px-4 font-bold">Customer & Phone</th>
-                  <th className="py-3 px-4 font-bold">Restaurant & Items</th>
-                  <th className="py-3 px-4 font-bold">Total & Delivery</th>
-                  <th className="py-3 px-4 font-bold">Assigned Rider</th>
-                  <th className="py-3 px-4 font-bold">Payment Status</th>
-                  <th className="py-3 px-4 font-bold">Order Status</th>
-                  <th className="py-3 px-4 font-bold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredOrders.map((order) => {
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-2xs overflow-hidden">
+        {paginatedOrders.length > 0 ? (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#F8F9FB] text-slate-500 font-semibold text-xs border-b border-slate-100">
+                  <tr>
+                    <th className="py-3.5 px-4 font-semibold">#</th>
+                    <th className="py-3.5 px-4 font-semibold">Customer</th>
+                    <th className="py-3.5 px-4 font-semibold">Restaurant</th>
+                    <th className="py-3.5 px-4 font-semibold">Amount</th>
+                    <th className="py-3.5 px-4 font-semibold">Rider</th>
+                    <th className="py-3.5 px-4 font-semibold">Payment</th>
+                    <th className="py-3.5 px-4 font-semibold">Status</th>
+                    <th className="py-3.5 px-4 font-semibold text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedOrders.map((order) => {
                   const isHighlighted = highlightOrderId === order.id;
                   const restName =
                     order.items && order.items[0]?.restaurant_name
@@ -1085,10 +1135,10 @@ export const AdminOrdersPage: React.FC = () => {
                             </button>
                             <button
                               onClick={() => setSelectedOrder(order)}
-                              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-[#FF6B1A] hover:text-white text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              <span>Details & Map</span>
+                              <span>View</span>
                             </button>
                           </div>
                         </td>
@@ -1098,6 +1148,58 @@ export const AdminOrdersPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Footer (Screen 3 Style) */}
+          <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <span className="text-slate-500 font-medium font-mono tabular-nums">
+              Showing {(safePage - 1) * pageSize + 1}–
+              {Math.min(safePage * pageSize, filteredOrders.length)} of {filteredOrders.length} orders
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+              >
+                ‹
+              </button>
+              {Array.from({ length: Math.min(totalPages, 5) }).map((_, i) => {
+                const pageNum =
+                  totalPages <= 5
+                    ? i + 1
+                    : safePage <= 3
+                    ? i + 1
+                    : safePage >= totalPages - 2
+                    ? totalPages - 4 + i
+                    : safePage - 2 + i;
+                return (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={`w-7 h-7 rounded-lg text-xs font-bold font-mono transition-colors cursor-pointer ${
+                      safePage === pageNum
+                        ? 'bg-[#FF6B1A] text-white'
+                        : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+          </>
         ) : (
           <div className="p-12 text-center text-slate-400">
             No orders match the current filter.

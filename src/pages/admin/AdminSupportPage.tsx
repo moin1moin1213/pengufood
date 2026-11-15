@@ -301,44 +301,41 @@ export const AdminSupportPage: React.FC = () => {
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadAdmin || 0), 0);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-5">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124] flex items-center gap-2.5">
-            <Headphones className="w-6 h-6 text-[#FF6B1A]" />
-            <span>{lang === 'bn' ? 'লাইভ কাস্টমার সাপোর্ট ইনবক্স' : 'Live Support Inbox'}</span>
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight flex items-center gap-2.5">
+            <span>{lang === 'bn' ? 'লাইভ কাস্টমার সাপোর্ট' : 'Live Customer Support'}</span>
             {totalUnread > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-[#FF6B1A] text-white text-xs font-mono font-bold">
-                {totalUnread} নতুন
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FF6B1A] text-white text-xs font-mono font-bold">
+                {totalUnread}
               </span>
             )}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             {lang === 'bn'
               ? 'গ্রাহকদের পাঠানো লাইভ মেসেজের তাৎক্ষণিক উত্তর দিন'
               : 'Reply to incoming customer support messages in real time'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start">
-          <button
-            type="button"
-            onClick={() => syncConversationsHttp(true)}
-            disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => syncConversationsHttp(true)}
+          disabled={isRefreshing}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <span>{lang === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+        </button>
       </div>
 
-      {/* Inbox Grid */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[540px] max-h-[75vh]">
+      {/* Inbox Grid (Screen 13 Mockup) */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-2xs overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[540px] max-h-[75vh]">
         {/* Left: Conversation List */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col min-h-0">
-          <div className="p-3 border-b border-slate-100">
+        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-100 flex flex-col min-h-0">
+          <div className="p-3.5 border-b border-slate-100">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -346,9 +343,9 @@ export const AdminSupportPage: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={
-                  lang === 'bn' ? 'নাম বা ফোন দিয়ে খুঁজুন...' : 'Search by name or phone...'
+                  lang === 'bn' ? 'নাম বা ফোন দিয়ে খুঁজুন...' : 'Search conversations...'
                 }
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:bg-white focus:border-[#FF6B1A] focus:outline-hidden"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#F6F7FB] border border-slate-200/80 text-xs focus:bg-white focus:border-[#FF6B1A] focus:outline-hidden"
               />
             </div>
           </div>
@@ -372,8 +369,8 @@ export const AdminSupportPage: React.FC = () => {
                     key={conv.roomId}
                     type="button"
                     onClick={() => handleSelectConversation(conv)}
-                    className={`w-full text-left p-3.5 transition-colors cursor-pointer flex items-start gap-3 ${
-                      isSelected ? 'bg-orange-50/80 border-l-4 border-[#FF6B1A]' : 'hover:bg-slate-50'
+                    className={`w-full text-left p-3.5 transition-colors cursor-pointer flex items-center gap-3 ${
+                      isSelected ? 'bg-[#F8F9FB]' : 'hover:bg-slate-50/70'
                     }`}
                   >
                     <div className="w-10 h-10 rounded-full bg-orange-100 text-[#FF6B1A] flex items-center justify-center font-extrabold text-sm shrink-0">
@@ -381,32 +378,27 @@ export const AdminSupportPage: React.FC = () => {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-900 truncate">
+                        <span className="text-xs font-extrabold text-[#1E2026] truncate">
                           {conv.customerName || 'গ্রাহক'}
                         </span>
-                        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        <span className="text-[10px] font-mono text-slate-400 shrink-0 tabular-nums">
                           {new Date(conv.updatedAt).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
                         </span>
                       </div>
-                      {conv.customerPhone && (
-                        <p className="text-[10px] font-mono text-slate-500">
-                          {conv.customerPhone}
-                        </p>
-                      )}
                       <div className="flex items-center justify-between gap-2 mt-1">
-                        <p className="text-[11px] text-slate-600 truncate">
-                          {lastMsg ? lastMsg.text : '...'}
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {lastMsg ? lastMsg.text : conv.customerPhone || '...'}
                         </p>
                         {conv.unreadAdmin > 0 ? (
-                          <span className="min-w-4.5 h-4.5 px-1 rounded-full bg-[#FF6B1A] text-white text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                          <span className="w-5 h-5 rounded-full bg-[#FF6B1A] text-white text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
                             {conv.unreadAdmin}
                           </span>
                         ) : conv.status === 'resolved' ? (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[9px] font-bold shrink-0">
-                            সমাধান
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-bold shrink-0">
+                            Resolved
                           </span>
                         ) : null}
                       </div>
@@ -419,21 +411,27 @@ export const AdminSupportPage: React.FC = () => {
         </div>
 
         {/* Right: Active Chat Thread */}
-        <div className="lg:col-span-8 flex flex-col min-h-0 bg-slate-50/70">
+        <div className="lg:col-span-8 flex flex-col min-h-0 bg-[#F8F9FB]">
           {selectedConversation ? (
             <>
               {/* Chat Header */}
-              <div className="p-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="px-5 py-3.5 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#FF6B1A]/10 text-[#FF6B1A] flex items-center justify-center">
-                    <User className="w-5 h-5" />
+                  <div className="w-10 h-10 rounded-full bg-orange-100 text-[#FF6B1A] flex items-center justify-center font-extrabold text-sm">
+                    {(selectedConversation.customerName || 'C').charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <h2 className="text-sm font-extrabold text-slate-900">
+                    <h2 className="text-sm font-extrabold text-[#1E2026]">
                       {selectedConversation.customerName || 'গ্রাহক'}
                     </h2>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      {selectedConversation.customerPhone || selectedConversation.roomId}
+                    <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      <span>Online</span>
+                      {selectedConversation.customerPhone && (
+                        <span className="text-slate-400 font-mono">
+                          • {selectedConversation.customerPhone}
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -443,26 +441,26 @@ export const AdminSupportPage: React.FC = () => {
                     <>
                       <a
                         href={`tel:${selectedConversation.customerPhone}`}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                        className="p-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 transition-colors"
+                        title="Call Customer"
                       >
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>কল</span>
+                        <Phone className="w-4 h-4" />
                       </a>
                       <a
                         href={`https://wa.me/88${selectedConversation.customerPhone.replace(/\D/g, '').slice(-11)}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold flex items-center gap-1"
+                        className="p-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition-colors"
+                        title="WhatsApp"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>WhatsApp</span>
+                        <MessageCircle className="w-4 h-4" />
                       </a>
                     </>
                   )}
                   <button
                     type="button"
                     onClick={handleToggleStatus}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                       selectedConversation.status === 'resolved'
                         ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200'
                         : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -471,12 +469,12 @@ export const AdminSupportPage: React.FC = () => {
                     {selectedConversation.status === 'resolved' ? (
                       <>
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>পুনরায় চালু করুন</span>
+                        <span>Reopen</span>
                       </>
                     ) : (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>সমাধান হয়েছে</span>
+                        <span>Resolve</span>
                       </>
                     )}
                   </button>
@@ -484,7 +482,7 @@ export const AdminSupportPage: React.FC = () => {
               </div>
 
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div className="flex-1 overflow-y-auto p-5 space-y-3">
                 {selectedConversation.messages.map((msg) => {
                   const isAdmin = msg.senderRole === 'admin';
                   return (
@@ -492,19 +490,16 @@ export const AdminSupportPage: React.FC = () => {
                       key={msg.id}
                       className={`flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}
                     >
-                      <span className="text-[10px] font-semibold text-slate-400 mb-0.5 px-1">
-                        {isAdmin ? 'আপনি (Support)' : selectedConversation.customerName}
-                      </span>
                       <div
-                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-xs leading-relaxed shadow-2xs ${
+                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed shadow-2xs ${
                           isAdmin
-                            ? 'bg-[#202124] text-white rounded-br-xs'
-                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-xs'
+                            ? 'bg-[#FF6B1A] text-white rounded-br-xs'
+                            : 'bg-white text-[#1E2026] border border-slate-100 rounded-bl-xs'
                         }`}
                       >
                         <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                       </div>
-                      <span className="text-[9px] text-slate-400 font-mono mt-0.5 px-1">
+                      <span className="text-[10px] text-slate-400 font-mono mt-1 px-1 tabular-nums">
                         {new Date(msg.createdAt).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -519,26 +514,22 @@ export const AdminSupportPage: React.FC = () => {
               {/* Reply Input */}
               <form
                 onSubmit={handleSendReply}
-                className="p-3 bg-white border-t border-slate-200 flex items-center gap-2.5"
+                className="p-3.5 bg-white border-t border-slate-100 flex items-center gap-2.5"
               >
                 <input
                   type="text"
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={
-                    lang === 'bn'
-                      ? 'গ্রাহককে উত্তর লিখুন...'
-                      : 'Type your reply to the customer...'
-                  }
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-slate-100 border border-transparent focus:bg-white focus:border-[#FF6B1A] text-xs focus:outline-hidden"
+                  placeholder={lang === 'bn' ? 'মেসেজ লিখুন...' : 'Type a message...'}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-[#F6F7FB] border border-slate-200/80 focus:bg-white focus:border-[#FF6B1A] text-xs sm:text-sm focus:outline-hidden"
                 />
                 <button
                   type="submit"
                   disabled={!replyText.trim() || isSending}
-                  className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#e55a0d] disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-10 h-10 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-40 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0 shadow-xs"
+                  title="Send"
                 >
                   <Send className="w-4 h-4" />
-                  <span>{lang === 'bn' ? 'পাঠান' : 'Send'}</span>
                 </button>
               </form>
             </>

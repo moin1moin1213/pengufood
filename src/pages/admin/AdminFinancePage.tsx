@@ -950,9 +950,9 @@ export const AdminFinancePage: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-8 space-y-6">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       {toastMsg && (
-        <div className="fixed top-5 right-5 z-50 max-w-md bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed top-5 right-5 z-50 max-w-md bg-[#1E2026] text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
           <Check className="w-5 h-5 text-emerald-400 shrink-0" />
           <span className="text-xs font-semibold leading-relaxed">{toastMsg}</span>
           <button
@@ -965,12 +965,12 @@ export const AdminFinancePage: React.FC = () => {
       )}
 
       {/* Header & Period Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#1E2026]">
             {lang === 'bn' ? 'ফাইন্যান্স ও পে-আউট হিসাব' : 'Finance & Payouts'}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             {lang === 'bn'
               ? 'রেস্তোরাঁ ও রাইডারদের কমিশন, লেনদেন এবং পে-আউট রেজিস্টার'
               : 'Manage restaurant and rider payouts, commissions, and transaction logs'}
@@ -979,7 +979,7 @@ export const AdminFinancePage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           {/* Period selector */}
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+          <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-2xs">
             {(
               [
                 { id: 'today', label: lang === 'bn' ? 'আজ' : 'Today' },
@@ -994,8 +994,8 @@ export const AdminFinancePage: React.FC = () => {
                 onClick={() => setPeriod(tab.id)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   period === tab.id
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#1E2026] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-[#1E2026]'
                 }`}
               >
                 {tab.label}
@@ -1010,7 +1010,7 @@ export const AdminFinancePage: React.FC = () => {
                 ? handleDownloadRiderPayoutsPdf
                 : handleDownloadFullPayoutsPdf
             }
-            className="px-3 py-1.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all"
+            className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all"
           >
             <FileText className="w-3.5 h-3.5" />
             <span>PDF রিপোর্ট</span>
@@ -1019,16 +1019,127 @@ export const AdminFinancePage: React.FC = () => {
           <button
             type="button"
             onClick={activeTab === 'rider_payouts' ? handleDownloadRiderPayoutsCsv : handleDownloadCsv}
-            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all"
+            className="px-3.5 py-2 rounded-xl bg-[#1E2026] hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all"
           >
-            <Download className="w-3.5 h-3.5 text-slate-400" />
+            <Download className="w-3.5 h-3.5 text-slate-300" />
             <span>CSV লেজার</span>
           </button>
         </div>
       </div>
 
+      {/* Screen 12 Pastel KPI Cards + Recent Transactions Preview */}
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 shadow-2xs space-y-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-[#ECFDF5] border border-emerald-100 p-4 flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <DollarSign className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xl font-extrabold text-[#1E2026] font-mono tabular-nums truncate">
+                {formatPrice(totalSettledRestaurantPayouts + totalPaidToRiders)}
+              </div>
+              <div className="text-xs font-semibold text-slate-600">Total Payouts</div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#FFF7ED] border border-orange-100 p-4 flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xl font-extrabold text-[#1E2026] font-mono tabular-nums truncate">
+                {formatPrice(totalDueRestaurantPayouts + totalDueToRiders)}
+              </div>
+              <div className="text-xs font-semibold text-amber-700 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                <span>Pending</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#ECFDF5] border border-emerald-100 p-4 flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xl font-extrabold text-[#1E2026] font-mono tabular-nums truncate">
+                {formatPrice(netPlatformIncome)}
+              </div>
+              <div className="text-xs font-semibold text-slate-600 truncate">
+                Platform Net (COD {formatPrice(totalCustomerCodPayable)})
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
+              Recent Transactions
+            </h2>
+            <button
+              type="button"
+              onClick={() => setActiveTab('ledger')}
+              className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+            >
+              View All →
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {unifiedLedger.slice(0, 4).map((item) => (
+              <div
+                key={item.id}
+                className="py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-full flex items-center justify-center font-bold shrink-0 ${
+                      item.category === 'restaurant_payout'
+                        ? 'bg-orange-50 text-[#FF6B1A]'
+                        : item.category === 'rider_payment'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-blue-50 text-blue-700'
+                    }`}
+                  >
+                    {item.recipientName.charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#1E2026] truncate">
+                      {item.category === 'restaurant_payout'
+                        ? `Restaurant Payout · ${item.recipientName}`
+                        : item.category === 'rider_payment'
+                        ? `Rider Payout · ${item.recipientName}`
+                        : `COD Settlement · ${item.recipientName}`}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">{item.method}</div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-bold text-[#1E2026] font-mono tabular-nums">
+                    {formatPrice(item.amount)}
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    {new Date(item.date).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
+              </div>
+            ))}
+            {unifiedLedger.length === 0 && (
+              <div className="py-4 text-center text-xs text-slate-400">
+                এখনো কোনো পে-আউট লেনদেন রেকর্ড হয়নি।
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Modern Segmented Navigation Tabs */}
-      <div className="bg-slate-100 p-1 rounded-2xl flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <div className="bg-white border border-slate-100 p-1.5 rounded-2xl flex items-center gap-1 overflow-x-auto no-scrollbar shadow-2xs">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}

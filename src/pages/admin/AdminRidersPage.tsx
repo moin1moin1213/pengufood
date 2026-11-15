@@ -193,15 +193,17 @@ export const AdminRidersPage: React.FC = () => {
   }, [riders, filterLocationId, statusFilter, searchQuery]);
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#202124]">
-            {lang === 'bn' ? 'রাইডার তালিকা ও ম্যানেজমেন্ট' : 'Rider Directory & Management'}
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
+            {lang === 'bn' ? 'রাইডার ম্যানেজমেন্ট' : 'Riders Management'}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            রাইডার রেজিস্ট্রেশন, ভেরিফিকেশন, অনলাইন স্ট্যাটাস, অর্ডার অ্যাসাইন ও পে-আউট হিসাব
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {lang === 'bn'
+              ? 'রাইডার তালিকা, অনুমোদন, অনলাইন/অফলাইন স্ট্যাটাস ও পে-আউট হিসাব'
+              : 'Rider directory, verification, duty toggle & payout settlements'}
           </p>
         </div>
 
@@ -226,18 +228,18 @@ export const AdminRidersPage: React.FC = () => {
               window.history.pushState({}, '', '/rider');
               window.dispatchEvent(new PopStateEvent('popstate'));
             }}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Bike className="w-4 h-4" />
-            <span>{lang === 'bn' ? 'রাইডার প্যানেল খুলুন' : 'Open Rider Portal'}</span>
+            <Bike className="w-4 h-4 text-emerald-600" />
+            <span>{lang === 'bn' ? 'রাইডার পোর্টাল' : 'Rider Portal'}</span>
           </a>
 
           <button
             onClick={handleOpenAdd}
-            className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            <span>নতুন রাইডার যুক্ত করুন</span>
+            <span>+ Add Rider</span>
           </button>
         </div>
       </div>
@@ -456,10 +458,10 @@ export const AdminRidersPage: React.FC = () => {
 
                     return (
                       <tr key={rider.id} className="hover:bg-slate-50/80 transition-colors">
-                        {/* Rider Info */}
-                        <td className="py-2.5 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center overflow-hidden shrink-0 text-[#FF6B1A]">
+                        {/* Rider Info (Circular Avatar Matching Screen 7) */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-orange-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 text-[#FF6B1A]">
                               {rider.image_url ? (
                                 <img
                                   src={rider.image_url}
@@ -473,7 +475,7 @@ export const AdminRidersPage: React.FC = () => {
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-slate-900 truncate">
+                                <span className="font-bold text-[#1E2026] truncate">
                                   {rider.name_bn || rider.name}
                                 </span>
                                 <button
@@ -491,7 +493,7 @@ export const AdminRidersPage: React.FC = () => {
                                   )}
                                 </button>
                               </div>
-                              <div className="text-[11px] font-mono text-slate-500 flex items-center gap-1.5">
+                              <div className="text-[11px] font-mono tabular-nums text-slate-500 flex items-center gap-1.5">
                                 <span>{rider.phone}</span>
                                 {rider.nid_number && (
                                   <span className="text-[10px] text-slate-400">
@@ -504,10 +506,10 @@ export const AdminRidersPage: React.FC = () => {
                         </td>
 
                         {/* Vehicle & City */}
-                        <td className="py-2.5 px-3">
+                        <td className="py-3 px-3">
                           <div className="font-semibold text-slate-800">
                             {rider.vehicle_type === 'bike' ? 'বাইক' : 'সাইকেল'}
-                            <span className="text-[11px] font-mono text-slate-500 ml-1">
+                            <span className="text-[11px] font-mono text-slate-500 ml-1 tabular-nums">
                               (৳{rider.per_delivery_fee || 35}/ডেলিভারি)
                             </span>
                           </div>
@@ -521,25 +523,39 @@ export const AdminRidersPage: React.FC = () => {
                           </div>
                         </td>
 
-                        {/* Online / Offline Status Toggle */}
-                        <td className="py-2.5 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(rider)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                              rider.status === 'online'
-                                ? 'bg-emerald-600 text-white'
+                        {/* Online / Offline Status Pill + Toggle Switch (Screen 7 Style) */}
+                        <td className="py-3 px-3 text-center">
+                          <div className="inline-flex items-center gap-2">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
+                                rider.status === 'online'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : rider.status === 'busy'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-rose-50 text-rose-600'
+                              }`}
+                            >
+                              {rider.status === 'online'
+                                ? 'Online'
                                 : rider.status === 'busy'
-                                ? 'bg-amber-500 text-white'
-                                : 'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {rider.status === 'online'
-                              ? 'অনলাইন'
-                              : rider.status === 'busy'
-                              ? 'ব্যস্ত'
-                              : 'অফলাইন'}
-                          </button>
+                                ? 'Busy'
+                                : 'Offline'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStatus(rider)}
+                              aria-label="Toggle Rider Duty Status"
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                                rider.status === 'online' ? 'bg-emerald-500' : 'bg-slate-200'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                                  rider.status === 'online' ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </td>
 
                         {/* Deliveries */}

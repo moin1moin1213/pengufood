@@ -6,8 +6,11 @@ import { LiveSupportWidget } from './components/customer/LiveSupportWidget';
 import { MobileBottomNav } from './components/customer/MobileBottomNav';
 import { Navbar } from './components/customer/Navbar';
 import { SplashScreen } from './components/customer/SplashScreen';
+import { AdminHeader } from './components/admin/AdminHeader';
+import { AdminSidebar } from './components/admin/AdminSidebar';
 import { PartnerSplashScreen } from './components/restaurant/PartnerSplashScreen';
-import { AuthProvider } from './context/AuthContext';
+import { RiderSplashScreen } from './components/rider/RiderSplashScreen';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import { FavoritesProvider, useFavorites } from './context/FavoritesContext';
 import { LanguageProvider } from './context/LanguageContext';
@@ -22,11 +25,25 @@ import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
 import { SearchPage } from './pages/customer/SearchPage';
+import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
+import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
+import { AdminDeliveryPage } from './pages/admin/AdminDeliveryPage';
+import { AdminFinancePage } from './pages/admin/AdminFinancePage';
+import { AdminFoodsPage } from './pages/admin/AdminFoodsPage';
+import { AdminLoginPage } from './pages/admin/AdminLoginPage';
+import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
+import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
+import { AdminPromotionsPage } from './pages/admin/AdminPromotionsPage';
+import { AdminRestaurantsPage } from './pages/admin/AdminRestaurantsPage';
+import { AdminRiderMapPage } from './pages/admin/AdminRiderMapPage';
+import { AdminRidersPage } from './pages/admin/AdminRidersPage';
+import { AdminSupportPage } from './pages/admin/AdminSupportPage';
 import {
   RestaurantAuthPage,
   RESTAURANT_SESSION_KEY,
 } from './pages/restaurant/RestaurantAuthPage';
 import { RestaurantDashboardPage } from './pages/restaurant/RestaurantDashboardPage';
+import { RiderPortalPage } from './pages/rider/RiderPortalPage';
 import { syncCatalogForSocialPreview } from './services/share';
 import { Store, subscribeToStore } from './services/store';
 import { Food } from './types';
@@ -45,7 +62,9 @@ function AppContent() {
 
   const [selectedFood, setSelectedFood] = useState<Food | null>(null);
   const [seoTick, setSeoTick] = useState(0);
+  const [isAdminSidebarOpen, setIsAdminSidebarOpen] = useState(false);
   const { toast } = useFavorites();
+  const { isAdmin } = useAuth();
 
   const navigate = (to: string) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -568,6 +587,85 @@ function AppContent() {
           ) : (
             <RestaurantAuthPage navigate={navigate} />
           )}
+        </main>
+      </div>
+    );
+  }
+
+  const isAdminHostname =
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase().startsWith('admin.');
+  const isAdminRoute =
+    isAdminHostname ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/');
+
+  if (isAdminRoute) {
+    const adminPathname = pathname === '/' ? '/admin' : pathname;
+    if (!isAdmin || adminPathname === '/admin/login' || adminPathname === '/login') {
+      return <AdminLoginPage navigate={navigate} />;
+    }
+
+    return (
+      <div className="min-h-screen bg-[#F6F7FB] flex text-[#202124]">
+        <AdminSidebar
+          currentRoute={adminPathname}
+          navigate={navigate}
+          isOpen={isAdminSidebarOpen}
+          onClose={() => setIsAdminSidebarOpen(false)}
+        />
+
+        <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+          <PhonePushNotificationBar role="admin" />
+          <AdminHeader
+            currentRoute={adminPathname}
+            onOpenMobileMenu={() => setIsAdminSidebarOpen(true)}
+            navigate={navigate}
+          />
+
+          <main className="flex-1">
+            {(adminPathname === '/admin' || adminPathname === '/admin/settings') && (
+              <AdminOverviewPage navigate={navigate} />
+            )}
+            {adminPathname.startsWith('/admin/orders') && <AdminOrdersPage />}
+            {adminPathname.startsWith('/admin/foods') && (
+              <AdminFoodsPage
+                initialRestaurantId={queryParams.get('restaurant') || undefined}
+                autoOpenAdd={queryParams.get('action') === 'add'}
+              />
+            )}
+            {adminPathname.startsWith('/admin/categories') && <AdminCategoriesPage />}
+            {adminPathname.startsWith('/admin/restaurants') && (
+              <AdminRestaurantsPage navigate={navigate} />
+            )}
+            {adminPathname.startsWith('/admin/riders') && <AdminRidersPage />}
+            {adminPathname.startsWith('/admin/rider-map') && <AdminRiderMapPage />}
+            {adminPathname.startsWith('/admin/customers') && <AdminCustomersPage />}
+            {adminPathname.startsWith('/admin/delivery') && <AdminDeliveryPage />}
+            {adminPathname.startsWith('/admin/promotions') && <AdminPromotionsPage />}
+            {adminPathname.startsWith('/admin/finance') && <AdminFinancePage />}
+            {adminPathname.startsWith('/admin/support') && <AdminSupportPage />}
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  const isRiderHostname =
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase().startsWith('rider.');
+  const isRiderRoute =
+    isRiderHostname ||
+    pathname === '/rider' ||
+    pathname.startsWith('/rider/');
+
+  if (isRiderRoute) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F6F7FB] text-[#202124]">
+        <RiderSplashScreen />
+        <PhonePushNotificationBar role="rider" />
+        <main className="flex-1 flex flex-col">
+          <RiderPortalPage navigate={navigate} />
         </main>
       </div>
     );

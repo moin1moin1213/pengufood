@@ -1,4 +1,4 @@
-import { Bike, Edit2, Info, MapPin, Plus, Trash2, Truck, X } from 'lucide-react';
+import { Bike, Edit2, Info, MapPin, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { DeliveryArea, Store, subscribeToStore } from '../../services/store';
@@ -9,6 +9,7 @@ export const AdminDeliveryPage: React.FC = () => {
   const [settings, setSettings] = useState<DeliverySetting[]>(() => Store.getDeliverySettings());
   const [cities, setCities] = useState<ServiceCity[]>(() => Store.getCities());
   const [areas, setAreas] = useState<DeliveryArea[]>(() => Store.getDeliveryAreas('all'));
+  const [zoneSearch, setZoneSearch] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTier, setEditingTier] = useState<DeliverySetting | null>(null);
@@ -163,27 +164,49 @@ export const AdminDeliveryPage: React.FC = () => {
       : testTier.bike_fee ?? testTier.delivery_fee
     : 40;
 
+  const filteredAreas = areas.filter((ar) => {
+    const q = zoneSearch.trim().toLowerCase();
+    if (!q) return true;
+    const city = cities.find((c) => c.id === ar.city_id);
+    return (
+      ar.name.toLowerCase().includes(q) ||
+      ar.name_bn.toLowerCase().includes(q) ||
+      (city?.name || '').toLowerCase().includes(q) ||
+      (city?.name_bn || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="p-4 sm:p-8 space-y-6">
+    <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#202124]">
+          <h1 className="text-2xl sm:text-[26px] font-extrabold text-[#1E2026] tracking-tight">
             {lang === 'bn'
-              ? 'মাল্টি-লোকেশন, শহর ও ডেলিভারি জোন ম্যানেজমেন্ট'
-              : t('admin.delivery')}
+              ? 'ডেলিভারি জোন ও চার্জ ম্যানেজমেন্ট'
+              : 'Delivery Zones & Charges'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            শহর, উপজেলা, এলাকা ও ডেলিভারি চার্জ পরিচালনা করুন
+            {lang === 'bn'
+              ? 'শহর, উপজেলা, এলাকা ও ডেলিভারি চার্জ পরিচালনা করুন'
+              : t('admin.delivery')}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setIsCityModalOpen(true)}
-            className="px-3.5 py-2.5 rounded-xl bg-[#202124] hover:bg-neutral-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-[#1E2026] text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
           >
             <MapPin className="w-4 h-4 text-[#FF6B1A]" />
-            <span>+ নতুন শহর / উপজেলা</span>
+            <span>{lang === 'bn' ? '+ নতুন শহর' : '+ Add City'}</span>
+          </button>
+
+          <button
+            onClick={handleOpenAdd}
+            className="px-3.5 py-2.5 rounded-xl bg-[#1E2026] hover:bg-neutral-800 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#FF6B1A]" />
+            <span>{lang === 'bn' ? '+ চার্জ টিয়ার' : '+ Add Tier'}</span>
           </button>
 
           <button
@@ -191,24 +214,107 @@ export const AdminDeliveryPage: React.FC = () => {
               setAreaCityId(cities[0]?.id || 'city-mathbaria');
               setIsAreaModalOpen(true);
             }}
-            className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ নতুন ডেলিভারি এলাকা</span>
-          </button>
-
-          <button
-            onClick={handleOpenAdd}
-            className="px-3.5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>+ নতুন চার্জ টিয়ার</span>
+            <span>{lang === 'bn' ? '+ Add Zone' : '+ Add Zone'}</span>
           </button>
         </div>
       </div>
 
+      {/* Screen 10 Searchable Zones & Charges Table Card */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-2xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={zoneSearch}
+              onChange={(e) => setZoneSearch(e.target.value)}
+              placeholder={lang === 'bn' ? 'ডেলিভারি এলাকা বা শহর খুঁজুন...' : 'Search zone...'}
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F6F7FB] border border-slate-200/80 text-xs sm:text-sm text-[#1E2026] placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+            />
+          </div>
+          <span className="text-xs font-bold text-slate-500 font-mono tabular-nums">
+            {filteredAreas.length} {lang === 'bn' ? 'টি ডেলিভারি জোন' : 'Zones'}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50/70 border-b border-slate-100 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                <th className="py-3 px-4 sm:px-5">Area</th>
+                <th className="py-3 px-4">City</th>
+                <th className="py-3 px-4">Charge</th>
+                <th className="py-3 px-4">Est. Time</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 sm:px-5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+              {filteredAreas.map((ar) => {
+                const city = cities.find((c) => c.id === ar.city_id);
+                const tier = settings.find((s) => s.id === ar.tierId);
+                const isZoneActive = city?.is_active !== false && tier?.is_active !== false;
+                const charge = tier?.bike_fee ?? tier?.delivery_fee ?? 40;
+                return (
+                  <tr key={ar.id} className="hover:bg-slate-50/60 transition-colors">
+                    <td className="py-3.5 px-4 sm:px-5 font-bold text-[#1E2026]">
+                      <div>{lang === 'bn' ? ar.name_bn : ar.name}</div>
+                      <div className="text-[11px] font-medium text-slate-400">
+                        {lang === 'bn' ? ar.name : ar.name_bn}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600 font-medium">
+                      {city ? (lang === 'bn' ? city.name_bn : city.name) : 'Mathbaria'}
+                    </td>
+                    <td className="py-3.5 px-4 font-bold text-[#1E2026] font-mono tabular-nums">
+                      {formatPrice(charge)}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-500 text-xs font-mono tabular-nums">
+                      {lang === 'bn' ? ar.estimatedTimeBn : ar.estimatedTime}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                          isZoneActive
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {isZoneActive ? 'Active' : 'Paused'}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 sm:px-5 text-right">
+                      {areas.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => Store.deleteDeliveryArea(ar.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          title="Delete Zone"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {filteredAreas.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-400">
+                    কোনো ডেলিভারি এলাকা পাওয়া যায়নি।
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* Multi-City & Areas Management Section */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-2xs space-y-5">
+      <div className="bg-white rounded-2xl border border-slate-100 p-5 sm:p-6 shadow-2xs space-y-5">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
