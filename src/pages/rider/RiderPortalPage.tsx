@@ -113,8 +113,8 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   const [activeTab, setActiveTab] = useState<RiderPortalTab>('home');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [dismissedPoolBanner, setDismissedPoolBanner] = useState(false);
-  const [isUpdatingLocation, setIsUpdatingLocation] = useState(false);
-  const [locationNotice, setLocationNotice] = useState('');
+  const [mapRecenterTrigger, setMapRecenterTrigger] = useState(0);
+  const [isMapSheetCollapsed, setIsMapSheetCollapsed] = useState(false);
   const [actionToast, setActionToast] = useState('');
   const [copiedOrderCoordId, setCopiedOrderCoordId] = useState<string | null>(null);
   const [profileSection, setProfileSection] = useState<'menu' | 'personal' | 'password'>('menu');
@@ -301,12 +301,16 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
   const prevRiderCoordsRef = React.useRef<{ lat: number; lng: number } | null>(null);
 
+  const isAutoTrackingEnabled = Boolean(
+    currentRider &&
+      (currentRider.status === 'online' || currentRider.status === 'busy' || isDelivering)
+  );
+
   const {
     coords: bgGpsCoords,
-    manualSync: triggerManualBgSync,
   } = useRiderGeolocation({
     riderId: currentRider?.id,
-    isDelivering,
+    isDelivering: isAutoTrackingEnabled,
     intervalMs: 5000,
     onSyncSuccess: (newCoords) => {
       if (currentRider) {
@@ -343,7 +347,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                 ...prev,
                 latitude: newCoords.latitude,
                 longitude: newCoords.longitude,
-                status: 'busy',
+                status: isDelivering ? 'busy' : prev.status === 'offline' ? 'online' : prev.status,
                 today_distance_km: Store.getRiderById(prev.id)?.today_distance_km ?? prev.today_distance_km,
                 total_distance_km: Store.getRiderById(prev.id)?.total_distance_km ?? prev.total_distance_km,
               }
@@ -365,26 +369,6 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       window.clearInterval(standbyTimer);
     };
   }, [currentRider?.id, isDelivering]);
-
-  const handleManualLocationSync = async () => {
-    if (!currentRider) return;
-    if (typeof window === 'undefined' || !('geolocation' in navigator)) {
-      setLocationNotice('আপনার ব্রাউজারে জিপিএস (Geolocation) সাপোর্ট করছে না।');
-      return;
-    }
-
-    setIsUpdatingLocation(true);
-    setLocationNotice('');
-
-    try {
-      await triggerManualBgSync();
-      showToast('আপনার বর্তমান জিপিএস লোকেশন আপডেট হয়েছে!');
-    } catch {
-      setLocationNotice('জিপিএস লোকেশন পাওয়া যায়নি। ব্রাউজারের Location Permission চেক করুন।');
-    } finally {
-      setIsUpdatingLocation(false);
-    }
-  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1468,45 +1452,77 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       <div className="max-w-lg mx-auto min-h-screen bg-[#F6F7FB] sm:shadow-[0_12px_40px_rgba(15,23,42,0.08)] sm:border-x border-slate-200/70 flex flex-col">
         {/* Top Header Bar: Screen 3 Curved Home Header OR Sub-Tab Orange App Bar */}
         {activeTab === 'home' ? (
-          <header className="relative bg-[#FF6B1A] text-white pt-4 pb-16 px-4">
-            <div className="flex items-center justify-between relative z-10">
-              <button
-                type="button"
-                onClick={() => setIsDrawerOpen(true)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-start text-white cursor-pointer"
-                aria-label="Open menu"
-              >
-                <Menu className="w-6 h-6" />
-              </button>
+          <header className="sticky top-0 z-30 bg-[#FF6B1A] text-white px-4 py-3 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              {/* Left: Drawer Menu + Compact Rider Identity & Online Status */}
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setIsDrawerOpen(true)}
+                  className="min-w-[40px] min-h-[40px] -ml-1 rounded-xl hover:bg-white/15 flex items-center justify-center text-white cursor-pointer shrink-0"
+                  aria-label="Open menu"
+                >
+                  <Menu className="w-6 h-6" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setIsAlertsSheetOpen(true)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-end text-white relative cursor-pointer"
-                aria-label="Notifications"
-              >
-                <Bell className="w-5 h-5 fill-white" />
-                {availablePoolOrders.length + assignedOrders.length > 0 && (
-                  <span className="absolute top-2 right-0 w-4 h-4 rounded-full bg-[#1E2026] text-white text-[9px] font-bold flex items-center justify-center border border-white">
-                    {availablePoolOrders.length + assignedOrders.length}
-                  </span>
-                )}
-              </button>
+                <div className="w-10 h-10 rounded-xl bg-white/95 p-0.5 shadow-xs overflow-hidden shrink-0">
+                  <img
+                    src={currentRider.image_url || riderScooterMascot}
+                    alt={currentRider.name || currentRider.name_bn}
+                    className="w-full h-full object-cover rounded-[10px]"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <h1 className="text-sm sm:text-base font-extrabold text-white truncate">
+                    {currentRider.name || currentRider.name_bn}
+                  </h1>
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-orange-50">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isRiderOnline ? 'bg-emerald-300' : 'bg-white/50'
+                      }`}
+                    />
+                    <span>{isRiderOnline ? 'Online' : 'Offline'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{currentRider.zone || 'Mathbaria'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Quick Duty Switch + Notification Bell */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
+                  aria-label="Toggle Online Status"
+                  className={`px-3 py-1.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs ${
+                    isRiderOnline
+                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                      : 'bg-white/20 text-white hover:bg-white/30'
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>{isRiderOnline ? 'Online' : 'Go Online'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAlertsSheetOpen(true)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-white/15 flex items-center justify-center text-white relative cursor-pointer"
+                  aria-label="Notifications"
+                >
+                  <Bell className="w-5 h-5 fill-white" />
+                  {availablePoolOrders.length + assignedOrders.length > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#1E2026] text-white text-[9px] font-bold flex items-center justify-center border border-white">
+                      {availablePoolOrders.length + assignedOrders.length}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
-
-            {/* Curved White/Gray Arch Bottom matching Screen 3 */}
-            <svg
-              viewBox="0 0 400 44"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="absolute bottom-0 inset-x-0 w-full h-10 pointer-events-none"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <path d="M0 44C115 2 285 2 400 44H0Z" fill="#F6F7FB" />
-            </svg>
           </header>
-        ) : (
+        ) : activeTab === 'map' ? null : (
           <header className="sticky top-0 z-30 bg-[#FF6B1A] text-white px-3 h-14 flex items-center justify-between shadow-sm">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -1529,21 +1545,17 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             <h1 className="text-base font-extrabold truncate">{subTabTitle}</h1>
 
             <div className="min-w-[44px] flex items-center justify-end">
-              {activeTab === 'orders' || activeTab === 'map' ? (
+              {activeTab === 'orders' ? (
                 <button
                   type="button"
                   onClick={() => {
                     Store.syncNow();
-                    if (activeTab === 'map') {
-                      void handleManualLocationSync();
-                    } else {
-                      showToast('Orders refreshed!');
-                    }
+                    showToast('Orders refreshed!');
                   }}
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-white cursor-pointer"
                   aria-label="Refresh"
                 >
-                  <RefreshCw className={`w-4 h-4 ${isUpdatingLocation ? 'animate-spin' : ''}`} />
+                  <RefreshCw className="w-4 h-4" />
                 </button>
               ) : activeTab === 'profile' ? (
                 <button
@@ -1565,172 +1577,347 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
         {/* Toast Feedback Banner */}
         {actionToast && (
-          <div className="bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 text-center shadow-sm flex items-center justify-center gap-2">
+          <div className="bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 text-center shadow-sm flex items-center justify-center gap-2 relative z-30">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{actionToast}</span>
-          </div>
-        )}
-
-        {locationNotice && (
-          <div className="bg-amber-50 border-b border-amber-200 text-amber-800 text-xs font-bold px-4 py-2 text-center">
-            {locationNotice}
           </div>
         )}
 
         {/* Main Tab Content */}
         <main className="flex-1 px-4 pt-3 pb-6">
           {/* ===================================================================== */}
-          {/* TAB 0: RIDER HOME DASHBOARD (Screen 3 Mockup)                         */}
+          {/* TAB 0: RIDER HOME DASHBOARD                                           */}
           {/* ===================================================================== */}
           {activeTab === 'home' && (
             <div className="space-y-4">
-              {/* Overlapping Avatar + Identity Card matching Screen 3 */}
-              <div className="flex flex-col items-center text-center -mt-16 relative z-10">
-                <div className="w-24 h-24 rounded-full bg-white p-1 shadow-lg border-2 border-white overflow-hidden">
+              {/* Top Horizontal Rider Summary & Duty Banner (Like Partner Home) */}
+              <div className="bg-white rounded-3xl p-4 border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
                   <img
-                    src={currentRider.image_url || riderScooterMascot}
-                    alt={currentRider.name_bn || currentRider.name}
-                    className="w-full h-full object-cover rounded-full"
+                    src={riderScooterMascot}
+                    alt="PenguFood Rider"
+                    className="w-16 h-16 rounded-2xl object-cover border border-orange-100 bg-orange-50 shrink-0"
                   />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-extrabold text-[#1E2026] truncate">
+                        {currentRider.name || currentRider.name_bn}
+                      </h2>
+                    </div>
+                    <p className="text-xs text-slate-600 flex items-center gap-1.5 font-mono font-bold">
+                      <Star className="w-3.5 h-3.5 text-[#FF6B1A] fill-[#FF6B1A] shrink-0" />
+                      <span>
+                        {(currentRider.rating || 4.8).toFixed(1)} (
+                        {Math.max(completedOrders.length, currentRider.total_deliveries || 245)}{' '}
+                        trips)
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{riderShortCode}</span>
+                    </p>
+                    <p className="text-[11px] font-bold text-emerald-700">
+                      {isRiderOnline
+                        ? 'Ready for nearby delivery requests'
+                        : 'You are currently offline'}
+                    </p>
+                  </div>
                 </div>
 
-                <h2 className="mt-2.5 text-xl font-extrabold text-[#1E2026]">
-                  {currentRider.name || currentRider.name_bn}
-                </h2>
-                <span className="mt-1 px-3 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-xs font-bold font-mono">
-                  {riderShortCode}
-                </span>
-
-                {/* Soft Green Online Toggle Pill matching Screen 3 */}
-                <div className="mt-3 inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 shadow-2xs">
+                {/* Duty Switch */}
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
+                  aria-label="Toggle Duty Status"
+                  className={`relative w-12 h-7 rounded-full transition-colors cursor-pointer shrink-0 ${
+                    isRiderOnline ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
                   <span
-                    className={`text-xs font-extrabold flex items-center gap-1.5 ${
-                      isRiderOnline ? 'text-emerald-700' : 'text-slate-500'
+                    className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                      isRiderOnline ? 'translate-x-5' : 'translate-x-0'
                     }`}
-                  >
-                    <span
-                      className={`w-4 h-4 rounded-full flex items-center justify-center text-white ${
-                        isRiderOnline ? 'bg-emerald-600' : 'bg-slate-400'
-                      }`}
-                    >
-                      <Check className="w-2.5 h-2.5" />
-                    </span>
-                    <span>{isRiderOnline ? 'Online' : 'Offline'}</span>
-                  </span>
+                  />
+                </button>
+              </div>
+
+              {/* New Order Available! / Active Order Alert Card */}
+              {!dismissedPoolBanner && (
+                <div className="bg-[#FFF3E8] border border-orange-200/70 rounded-3xl p-4 shadow-2xs flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FFE0C8] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      <Bell className="w-5 h-5 fill-[#FF6B1A]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-extrabold text-[#1E2026] truncate">
+                        {latestAlertOrder
+                          ? assignedOrders.length > 0
+                            ? 'Active Delivery in Progress!'
+                            : 'New Order Available!'
+                          : 'New Order Available!'}
+                      </h3>
+                      <p className="text-xs text-slate-600 font-mono truncate mt-0.5">
+                        {latestAlertOrder
+                          ? `#${latestAlertOrder.order_code} · ${latestAlertGeo?.restaurantToCustomerKm ?? 2.5} km · ${formatPrice(computeOrderEarning(latestAlertOrder))}`
+                          : `${availablePoolOrders.length} orders waiting in your zone`}
+                      </p>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
-                    onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
-                    aria-label="Toggle Online Status"
-                    className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
-                      isRiderOnline ? 'bg-emerald-600' : 'bg-slate-300'
-                    }`}
+                    onClick={() =>
+                      setActiveTab(assignedOrders.length > 0 ? 'map' : 'orders')
+                    }
+                    className="px-3.5 py-2 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center gap-1 shrink-0 cursor-pointer shadow-xs"
                   >
-                    <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                        isRiderOnline ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
+                    <span>{assignedOrders.length > 0 ? 'Track' : 'View'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Overview Section (2x2 Dashboard KPI Grid like Partner Home) */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-base font-extrabold text-[#1E2026]">Overview</h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('earnings-report')}
+                    className="text-xs font-extrabold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Full Report</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {/* Card 1: Today's Earnings */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('earnings-report')}
+                    className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-left hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] flex items-center justify-center">
+                      <Banknote className="w-5 h-5" />
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500 block">
+                      Today&apos;s Earning
+                    </span>
+                    <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
+                      {formatPrice(todayEarnings)}
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-600 block">
+                      ↑ +15% today
+                    </span>
+                  </button>
+
+                  {/* Card 2: Wallet Balance */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('earnings-report')}
+                    className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-left hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] flex items-center justify-center">
+                      <Wallet className="w-5 h-5" />
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500 block">
+                      Wallet Balance
+                    </span>
+                    <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
+                      {formatPrice(walletBalance)}
+                    </span>
+                    <span className="text-[11px] font-bold text-[#FF6B1A] block">
+                      Tap to Withdraw →
+                    </span>
+                  </button>
+
+                  {/* Card 3: Today's Orders / Active Pool */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('orders')}
+                    className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-left hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] flex items-center justify-center">
+                      <Bike className="w-5 h-5" />
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500 block">
+                      Completed Trips
+                    </span>
+                    <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
+                      {completedOrders.length}
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-600 block">
+                      {assignedOrders.length} active · {availablePoolOrders.length} pool
+                    </span>
+                  </button>
+
+                  {/* Card 4: Distance & Live Map */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('map')}
+                    className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-left hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="w-9 h-9 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] flex items-center justify-center">
+                      <Navigation className="w-5 h-5" />
+                    </div>
+                    <span className="text-xs font-semibold text-slate-500 block">
+                      Today&apos;s Distance
+                    </span>
+                    <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
+                      {(currentRider.today_distance_km || 0).toFixed(1)} km
+                    </span>
+                    <span className="text-[11px] font-bold text-[#FF6B1A] block">
+                      Open Live Map →
+                    </span>
                   </button>
                 </div>
               </div>
 
-              {/* Exact 2-Card Grid matching Screen 3: Wallet Balance & Today's Earnings */}
-              <div className="grid grid-cols-2 gap-3.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('earnings-report')}
-                  className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
-                >
-                  <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] mx-auto flex items-center justify-center">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-600 block">
-                    Wallet Balance
-                  </span>
-                  <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
-                    {formatPrice(walletBalance)}
-                  </span>
-                </button>
+              {/* Live Nearby Orders Feed directly on Home Dashboard */}
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-base font-extrabold text-[#1E2026]">
+                    {assignedOrders.length > 0
+                      ? `Active Delivery (${assignedOrders.length})`
+                      : `Nearby Orders (${availablePoolOrders.length})`}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('orders')}
+                    className="text-xs font-extrabold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>See all</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('earnings-report')}
-                  className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
-                >
-                  <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] mx-auto flex items-center justify-center">
-                    <Banknote className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-600 block">
-                    Today&apos;s Earnings
-                  </span>
-                  <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
-                    {formatPrice(todayEarnings)}
-                  </span>
-                </button>
-              </div>
+                {(assignedOrders.length > 0
+                  ? assignedOrders.slice(0, 2)
+                  : availablePoolOrders.slice(0, 2)
+                ).map((order) => {
+                  const rest = restaurants.find(
+                    (r) =>
+                      r.id === (order as any).restaurant_id ||
+                      r.id === order.items?.[0]?.restaurant_id ||
+                      r.name === order.restaurant_name ||
+                      r.name_bn === order.restaurant_name
+                  );
+                  const restName =
+                    order.restaurant_name ||
+                    order.items?.[0]?.restaurant_name ||
+                    rest?.name ||
+                    rest?.name_bn ||
+                    'Restaurant';
+                  const restAddress = rest?.address || rest?.address_bn || 'Mathbaria Bazar';
+                  const foodThumb = order.items?.[0]?.image_url || rest?.image_url || '';
+                  const geo = resolveOrderGeoSummary(order, rest, {
+                    latitude: riderLat,
+                    longitude: riderLng,
+                  });
+                  const riderEarning = computeOrderEarning(order);
+                  const isAssignedToMe = order.assigned_rider_id === currentRider.id;
 
-              {/* New Order Available! Soft Peach Alert Card matching Screen 3 */}
-              {!dismissedPoolBanner && (
-                <div className="bg-[#FFF3E8] border border-orange-200/70 rounded-3xl p-4 shadow-2xs space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div className="w-11 h-11 rounded-full bg-[#FFE0C8] text-[#FF6B1A] flex items-center justify-center shrink-0">
-                        <Bell className="w-5 h-5 fill-[#FF6B1A]" />
+                  return (
+                    <div
+                      key={order.id}
+                      className="bg-white rounded-3xl border border-slate-100 p-4 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold font-mono tabular-nums">
+                          <span>#{order.order_code}</span>
+                          <span>·</span>
+                          <span>{geo.restaurantToCustomerKm} km</span>
+                        </span>
+                        <span className="text-lg font-black text-[#1E2026] font-mono tabular-nums">
+                          {formatPrice(riderEarning)}
+                        </span>
                       </div>
-                      <div>
-                        <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
-                          {latestAlertOrder
-                            ? assignedOrders.length > 0
-                              ? 'Active Delivery Assigned!'
-                              : 'New Order Available!'
-                            : 'New Order Available!'}
-                        </h3>
-                        <p className="text-xs text-slate-600 font-mono mt-0.5">
-                          {latestAlertOrder
-                            ? `#${latestAlertOrder.order_code} • ${latestAlertGeo?.restaurantToCustomerKm ?? 2.5} km`
-                            : 'Stay online to receive nearby orders'}
-                        </p>
+
+                      <div className="flex items-center gap-3">
+                        <div className="w-16 h-16 rounded-2xl bg-orange-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                          {foodThumb ? (
+                            <img
+                              src={foodThumb}
+                              alt={restName}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package className="w-6 h-6 text-[#FF6B1A]" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <h4 className="text-sm font-extrabold text-[#1E2026] truncate">
+                            {restName}
+                          </h4>
+                          <p className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
+                            <MapPin className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
+                            <span className="truncate">{restAddress}</span>
+                          </p>
+                          <p className="text-xs font-bold text-[#1E2026] flex items-center gap-1.5 truncate">
+                            <ArrowRight className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span className="truncate">
+                              {order.delivery_area || order.delivery_address}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        {isAssignedToMe ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('map')}
+                              className="min-h-[40px] px-4 py-2 rounded-full bg-orange-50 text-[#FF6B1A] text-xs font-extrabold cursor-pointer"
+                            >
+                              Live Map
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateOrderStatus(
+                                  order.id,
+                                  order.status === 'out_for_delivery'
+                                    ? 'delivered'
+                                    : 'out_for_delivery'
+                                )
+                              }
+                              className="min-h-[40px] px-5 py-2 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold cursor-pointer"
+                            >
+                              {order.status === 'out_for_delivery'
+                                ? 'Mark Delivered'
+                                : 'Picked Up'}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={acceptingOrderId === order.id}
+                            onClick={() => handleAcceptOpenOrder(order.id)}
+                            className="w-full min-h-[42px] py-2.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
+                          >
+                            {acceptingOrderId === order.id ? 'Accepting...' : 'Accept Order'}
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setDismissedPoolBanner(true)}
-                      className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                      aria-label="Dismiss alert"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                  );
+                })}
 
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('orders')}
-                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FF6B1A] hover:underline cursor-pointer"
-                    >
-                      <span>View Details</span>
-                      <span className="w-5 h-5 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center">
-                        <ArrowRight className="w-3 h-3" />
-                      </span>
-                    </button>
+                {assignedOrders.length === 0 && availablePoolOrders.length === 0 && (
+                  <div className="bg-white rounded-3xl border border-slate-100 p-6 text-center space-y-1.5">
+                    <Package className="w-8 h-8 text-[#FF6B1A] mx-auto" />
+                    <p className="text-sm font-extrabold text-[#1E2026]">
+                      No Pending Orders Nearby
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Stay online—new delivery requests in {currentRider.zone || 'your zone'} will
+                      pop up here automatically.
+                    </p>
                   </div>
-                </div>
-              )}
-
-              {/* Primary Go Offline / Go Online Full-Width CTA matching Screen 3 */}
-              <button
-                type="button"
-                onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
-                className={`w-full min-h-[50px] py-3.5 rounded-full text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer ${
-                  isRiderOnline
-                    ? 'bg-[#FF6B1A] hover:bg-[#E85B0D]'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
-                }`}
-              >
-                <Power className="w-4 h-4" />
-                <span>{isRiderOnline ? 'Go Offline' : 'Go Online'}</span>
-              </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -2046,10 +2233,10 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           )}
 
           {/* ===================================================================== */}
-          {/* TAB 2: LIVE DELIVERY MAP TAB (Screen 5 Mockup)                        */}
+          {/* TAB 2: UBER / PATHAO FULL-SCREEN LIVE DELIVERY MAP (Screen 5)         */}
           {/* ===================================================================== */}
           {activeTab === 'map' && (
-            <div className="-mx-4 -mt-3">
+            <div className="fixed inset-x-0 top-0 bottom-16 z-20 flex flex-col bg-slate-100">
               {(() => {
                 const allMapMarkers: MapMarkerItem[] = [
                   {
@@ -2149,175 +2336,239 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                 );
                 const isDelivered = Boolean(focusOrder && focusOrder.status === 'delivered');
 
-                return (
-                  <div className="flex flex-col">
-                    {/* Full-Bleed Map Container matching Screen 5 */}
-                    <div className="relative overflow-hidden bg-white">
-                      <MapContainer
-                        center={{ lat: riderLat, lng: riderLng }}
-                        zoom={15}
-                        markers={allMapMarkers}
-                        polylines={allMapPolylines}
-                        heightClassName="h-[380px]"
-                        autoFitBounds={mapOrders.length > 0}
-                        onClientGpsLocated={(lat, lng) => {
-                          const updated: Rider = {
-                            ...currentRider,
-                            latitude: lat,
-                            longitude: lng,
-                            status:
-                              currentRider.status === 'offline' ? 'online' : currentRider.status,
-                          };
-                          Store.saveRider(updated);
-                          setCurrentRider(updated);
-                        }}
-                      />
+                const osmDirectionsUrl = focusGeo
+                  ? getOsmDirectionsUrl(
+                      riderLat,
+                      riderLng,
+                      focusGeo.customerLat,
+                      focusGeo.customerLng
+                    )
+                  : undefined;
 
-                      {/* Floating ETA Bubble matching Screen 5 */}
-                      <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-[400]">
-                        <div className="bg-white/95 backdrop-blur-md px-5 py-2.5 rounded-2xl shadow-lg border border-slate-100 text-center">
+                return (
+                  <div className="relative w-full h-full flex-1 overflow-hidden">
+                    {/* 100% Full-Screen Edge-to-Edge Map Canvas (Uber / Pathao Style) */}
+                    <MapContainer
+                      center={{ lat: riderLat, lng: riderLng }}
+                      zoom={15}
+                      markers={allMapMarkers}
+                      polylines={allMapPolylines}
+                      fullScreen={true}
+                      heightClassName="w-full h-full"
+                      autoFitBounds={mapOrders.length > 0}
+                      showLocateButton={false}
+                      showTrafficToggle={false}
+                      hideRouteSummaryBadge={true}
+                      recenterTrigger={mapRecenterTrigger}
+                    />
+
+                    {/* Floating Top Overlay Bar (Back Button + ETA Pill + Live Auto-Sync Badge) */}
+                    <div className="pointer-events-none absolute top-0 inset-x-0 z-[410] p-3">
+                      <div className="max-w-lg mx-auto flex items-start justify-between gap-2">
+                        {/* Back Button */}
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('home')}
+                          className="pointer-events-auto w-11 h-11 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white shadow-lg flex items-center justify-center cursor-pointer shrink-0"
+                          aria-label="Back to Home"
+                        >
+                          <ArrowLeft className="w-5 h-5" />
+                        </button>
+
+                        {/* Center Floating ETA Bubble matching Screen 5 & Uber/Pathao */}
+                        <div className="pointer-events-auto bg-white/95 backdrop-blur-md px-5 py-2 rounded-2xl shadow-lg border border-slate-100 text-center">
                           <p className="text-xs sm:text-sm font-extrabold text-[#1E2026] whitespace-nowrap">
-                            On the way...
+                            {focusOrder
+                              ? focusOrder.status === 'out_for_delivery'
+                                ? 'On the way...'
+                                : 'Heading to Pickup...'
+                              : 'On the way...'}
                           </p>
-                          <p className="text-xs font-extrabold text-[#1E2026] font-mono tabular-nums">
+                          <p className="text-xs font-extrabold text-[#FF6B1A] font-mono tabular-nums">
                             Arriving in ~ {etaMinutes} min
+                            {focusGeo ? ` • ${focusGeo.restaurantToCustomerKm} km` : ''}
                           </p>
                         </div>
-                      </div>
 
-                      {/* Floating Re-Center GPS Target Button matching Screen 5 */}
+                        {/* Background Auto-Sync Status Pill */}
+                        <div className="pointer-events-auto px-3 py-2 rounded-full bg-white/95 backdrop-blur-md shadow-lg border border-slate-100 flex items-center gap-1.5 shrink-0">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="text-[11px] font-extrabold text-[#1E2026]">
+                            Live GPS
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Floating Right Map Controls (Re-Center Camera & Turn-by-Turn Route) */}
+                    <div
+                      className={`absolute right-4 z-[410] flex flex-col gap-2.5 transition-all duration-300 ${
+                        isMapSheetCollapsed ? 'bottom-20' : 'bottom-64'
+                      }`}
+                    >
+                      {osmDirectionsUrl && (
+                        <a
+                          href={osmDirectionsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="Open Turn-by-Turn Navigation"
+                          className="w-11 h-11 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white shadow-lg flex items-center justify-center"
+                        >
+                          <Navigation className="w-5 h-5" />
+                        </a>
+                      )}
+
                       <button
                         type="button"
-                        onClick={handleManualLocationSync}
-                        disabled={isUpdatingLocation}
-                        aria-label="Sync My GPS Location"
-                        className="absolute bottom-6 right-4 z-[400] w-11 h-11 rounded-full bg-white hover:bg-orange-50 text-[#1E2026] shadow-lg border border-slate-200 flex items-center justify-center cursor-pointer"
+                        onClick={() => setMapRecenterTrigger((c) => c + 1)}
+                        aria-label="Center map on my location"
+                        className="w-11 h-11 rounded-full bg-white hover:bg-orange-50 text-[#1E2026] shadow-lg border border-slate-200 flex items-center justify-center cursor-pointer"
                       >
-                        <Crosshair
-                          className={`w-5 h-5 text-[#1E2026] ${
-                            isUpdatingLocation ? 'animate-spin' : ''
-                          }`}
-                        />
+                        <Crosshair className="w-5 h-5 text-[#1E2026]" />
                       </button>
                     </div>
 
-                    {/* Screen 5 Rounded White Bottom Sheet */}
-                    <div className="bg-white rounded-t-[28px] -mt-4 relative z-[410] p-5 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] space-y-5">
-                      {/* Rider Info Header + Call Button */}
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={currentRider.image_url || riderScooterMascot}
-                            alt={currentRider.name || currentRider.name_bn}
-                            className="w-12 h-12 rounded-full object-cover border-2 border-orange-100 bg-orange-50 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <h3 className="text-base font-extrabold text-[#1E2026] truncate">
-                              {currentRider.name || currentRider.name_bn}
-                            </h3>
-                            <p className="text-xs text-slate-600 flex items-center gap-1 font-mono font-bold">
-                              <Star className="w-3.5 h-3.5 text-[#FF6B1A] fill-[#FF6B1A]" />
-                              <span>
-                                {(currentRider.rating || 4.8).toFixed(1)} (
-                                {Math.max(
-                                  completedOrders.length,
-                                  currentRider.total_deliveries || 245
-                                )}{' '}
-                                Deliveries)
-                              </span>
-                            </p>
-                          </div>
-                        </div>
-
-                        <a
-                          href={`tel:${focusOrder ? focusOrder.customer_phone : siteSettings.hotline_number || '01813097020'}`}
-                          className="w-11 h-11 rounded-full bg-[#F6F7FB] hover:bg-orange-50 text-[#1E2026] flex items-center justify-center border border-slate-200 shadow-2xs shrink-0"
-                          aria-label="Call Customer"
+                    {/* Uber / Pathao Floating Collapsible Bottom Sheet (Screen 5 Mockup) */}
+                    <div className="absolute bottom-0 inset-x-0 z-[410] pointer-events-none">
+                      <div className="max-w-lg mx-auto bg-white rounded-t-[28px] px-5 pt-2.5 pb-5 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] border-t border-slate-100 pointer-events-auto transition-all duration-300">
+                        {/* Tap Handle to Collapse / Expand Sheet for Unobstructed Map View */}
+                        <button
+                          type="button"
+                          onClick={() => setIsMapSheetCollapsed((prev) => !prev)}
+                          className="w-full py-1.5 flex flex-col items-center justify-center cursor-pointer"
+                          aria-label="Toggle Delivery Sheet"
                         >
-                          <Phone className="w-4 h-4 fill-[#1E2026]" />
-                        </a>
-                      </div>
+                          <span className="w-10 h-1.5 rounded-full bg-slate-300" />
+                        </button>
 
-                      {/* 3-Step Horizontal Stepper matching Screen 5: Picked Up -> On the Way -> Delivered */}
-                      <div className="pt-1 px-2">
-                        <div className="relative flex items-center justify-between">
-                          <div className="absolute left-6 right-6 top-4 h-0.5 bg-orange-200 z-0" />
-                          <div
-                            className="absolute left-6 top-4 h-0.5 bg-[#FF6B1A] z-0 transition-all duration-300"
-                            style={{
-                              width: isDelivered
-                                ? '82%'
-                                : isOnTheWay
-                                ? '50%'
-                                : isPickedUpOrBeyond
-                                ? '18%'
-                                : '0%',
-                            }}
-                          />
+                        {/* Rider Info Header + Call Button */}
+                        <div className="flex items-center justify-between gap-3 mt-1">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={currentRider.image_url || riderScooterMascot}
+                              alt={currentRider.name || currentRider.name_bn}
+                              className="w-12 h-12 rounded-full object-cover border-2 border-orange-100 bg-orange-50 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <h3 className="text-base font-extrabold text-[#1E2026] truncate">
+                                {currentRider.name || currentRider.name_bn}
+                              </h3>
+                              <p className="text-xs text-slate-600 flex items-center gap-1 font-mono font-bold">
+                                <Star className="w-3.5 h-3.5 text-[#FF6B1A] fill-[#FF6B1A]" />
+                                <span>
+                                  {(currentRider.rating || 4.8).toFixed(1)} (
+                                  {Math.max(
+                                    completedOrders.length,
+                                    currentRider.total_deliveries || 245
+                                  )}{' '}
+                                  Deliveries)
+                                </span>
+                              </p>
+                            </div>
+                          </div>
 
-                          {[
-                            {
-                              label: 'Picked Up',
-                              done: isPickedUpOrBeyond,
-                              icon: Check,
-                              onStepClick:
-                                focusOrder && focusOrder.assigned_rider_id === currentRider.id
-                                  ? () => handleUpdateOrderStatus(focusOrder.id, 'out_for_delivery')
-                                  : undefined,
-                            },
-                            {
-                              label: 'On the Way',
-                              done: isOnTheWay,
-                              icon: Check,
-                              onStepClick:
-                                focusOrder && focusOrder.assigned_rider_id === currentRider.id
-                                  ? () => handleUpdateOrderStatus(focusOrder.id, 'out_for_delivery')
-                                  : undefined,
-                            },
-                            {
-                              label: 'Delivered',
-                              done: isDelivered,
-                              icon: Star,
-                              onStepClick:
-                                focusOrder && focusOrder.assigned_rider_id === currentRider.id
-                                  ? () => handleUpdateOrderStatus(focusOrder.id, 'delivered')
-                                  : undefined,
-                            },
-                          ].map((step, idx) => {
-                            const StepIcon = step.icon;
-                            return (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={step.onStepClick}
-                                disabled={!step.onStepClick}
-                                className="relative z-10 flex flex-col items-center gap-1.5 cursor-pointer disabled:cursor-default"
-                              >
-                                <span
-                                  className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-colors ${
-                                    step.done
-                                      ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
-                                      : 'bg-white border-[#FF6B1A] text-[#FF6B1A]'
-                                  }`}
-                                >
-                                  <StepIcon className="w-4 h-4" />
-                                </span>
-                                <span className="text-xs font-extrabold text-[#1E2026]">
-                                  {step.label}
-                                </span>
-                              </button>
-                            );
-                          })}
+                          <a
+                            href={`tel:${focusOrder ? focusOrder.customer_phone : siteSettings.hotline_number || '01813097020'}`}
+                            className="w-11 h-11 rounded-full bg-[#F6F7FB] hover:bg-orange-50 text-[#1E2026] flex items-center justify-center border border-slate-200 shadow-2xs shrink-0"
+                            aria-label="Call Customer"
+                          >
+                            <Phone className="w-4 h-4 fill-[#1E2026]" />
+                          </a>
                         </div>
-                      </div>
 
-                      {/* Primary Full-Width Contact Customer CTA matching Screen 5 */}
-                      <a
-                        href={`tel:${focusOrder ? focusOrder.customer_phone : siteSettings.hotline_number || '01813097020'}`}
-                        className="w-full min-h-[50px] py-3.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors"
-                      >
-                        <span>Contact Customer</span>
-                      </a>
+                        {!isMapSheetCollapsed && (
+                          <div className="mt-4 space-y-4">
+                            {/* 3-Step Horizontal Stepper matching Screen 5: Picked Up -> On the Way -> Delivered */}
+                            <div className="pt-1 px-2">
+                              <div className="relative flex items-center justify-between">
+                                <div className="absolute left-6 right-6 top-4 h-0.5 bg-orange-200 z-0" />
+                                <div
+                                  className="absolute left-6 top-4 h-0.5 bg-[#FF6B1A] z-0 transition-all duration-300"
+                                  style={{
+                                    width: isDelivered
+                                      ? '82%'
+                                      : isOnTheWay
+                                      ? '50%'
+                                      : isPickedUpOrBeyond
+                                      ? '18%'
+                                      : '0%',
+                                  }}
+                                />
+
+                                {[
+                                  {
+                                    label: 'Picked Up',
+                                    done: isPickedUpOrBeyond,
+                                    icon: Check,
+                                    onStepClick:
+                                      focusOrder && focusOrder.assigned_rider_id === currentRider.id
+                                        ? () =>
+                                            handleUpdateOrderStatus(
+                                              focusOrder.id,
+                                              'out_for_delivery'
+                                            )
+                                        : undefined,
+                                  },
+                                  {
+                                    label: 'On the Way',
+                                    done: isOnTheWay,
+                                    icon: Check,
+                                    onStepClick:
+                                      focusOrder && focusOrder.assigned_rider_id === currentRider.id
+                                        ? () =>
+                                            handleUpdateOrderStatus(
+                                              focusOrder.id,
+                                              'out_for_delivery'
+                                            )
+                                        : undefined,
+                                  },
+                                  {
+                                    label: 'Delivered',
+                                    done: isDelivered,
+                                    icon: Star,
+                                    onStepClick:
+                                      focusOrder && focusOrder.assigned_rider_id === currentRider.id
+                                        ? () => handleUpdateOrderStatus(focusOrder.id, 'delivered')
+                                        : undefined,
+                                  },
+                                ].map((step, idx) => {
+                                  const StepIcon = step.icon;
+                                  return (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      onClick={step.onStepClick}
+                                      disabled={!step.onStepClick}
+                                      className="relative z-10 flex flex-col items-center gap-1.5 cursor-pointer disabled:cursor-default"
+                                    >
+                                      <span
+                                        className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-colors ${
+                                          step.done
+                                            ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
+                                            : 'bg-white border-[#FF6B1A] text-[#FF6B1A]'
+                                        }`}
+                                      >
+                                        <StepIcon className="w-4 h-4" />
+                                      </span>
+                                      <span className="text-xs font-extrabold text-[#1E2026]">
+                                        {step.label}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Primary Full-Width Contact Customer CTA matching Screen 5 */}
+                            <a
+                              href={`tel:${focusOrder ? focusOrder.customer_phone : siteSettings.hotline_number || '01813097020'}`}
+                              className="w-full min-h-[50px] py-3.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors"
+                            >
+                              <span>Contact Customer</span>
+                            </a>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

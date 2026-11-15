@@ -56,6 +56,9 @@ export interface MapContainerProps {
   showLocateButton?: boolean;
   showTrafficToggle?: boolean;
   defaultShowTraffic?: boolean;
+  fullScreen?: boolean;
+  hideRouteSummaryBadge?: boolean;
+  recenterTrigger?: number;
   onClientGpsLocated?: (lat: number, lng: number, accuracy?: number) => void;
   liveProgressPercent?: number;
   liveStatusLabel?: string;
@@ -159,6 +162,9 @@ export const MapContainer: React.FC<MapContainerProps> = ({
   showLocateButton = true,
   showTrafficToggle = true,
   defaultShowTraffic = false,
+  fullScreen = false,
+  hideRouteSummaryBadge = false,
+  recenterTrigger = 0,
   onClientGpsLocated,
   liveProgressPercent,
   liveStatusLabel,
@@ -875,9 +881,26 @@ export const MapContainer: React.FC<MapContainerProps> = ({
     return primaryRouteSummary;
   }, [markers, primaryRouteSummary]);
 
+  // Smoothly pan/fly to center when recenterTrigger increments
+  useEffect(() => {
+    if (!recenterTrigger || !mapInstanceRef.current) return;
+    const validLat =
+      typeof center.lat === 'number' && !Number.isNaN(center.lat) ? center.lat : 22.2876;
+    const validLng =
+      typeof center.lng === 'number' && !Number.isNaN(center.lng) ? center.lng : 89.961;
+    try {
+      mapInstanceRef.current.flyTo([validLat, validLng], 16, { duration: 0.6 });
+    } catch {
+      mapInstanceRef.current.setView([validLat, validLng], 16);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recenterTrigger]);
+
   return (
     <div
-      className={`relative w-full rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 ${heightClassName}`}
+      className={`relative w-full overflow-hidden bg-slate-100 ${
+        fullScreen ? 'rounded-none border-0' : 'rounded-2xl border border-slate-200'
+      } ${heightClassName}`}
     >
       <div ref={containerRef} className="w-full h-full z-0" />
 
@@ -951,7 +974,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
         </div>
       )}
 
-      {restToCustomerSummary && (
+      {restToCustomerSummary && !hideRouteSummaryBadge && (
         <div className="absolute bottom-2.5 right-2.5 z-[400] bg-slate-900/90 backdrop-blur-xs text-white border border-slate-700 px-3 py-1.5 rounded-xl text-[11px] font-mono font-extrabold flex items-center gap-2 shadow-md pointer-events-none">
           <span className="text-[#FF6B1A]">🏪→📍 রুট দূরত্ব: {restToCustomerSummary.distanceKm} KM</span>
           <span className="text-slate-400">•</span>
