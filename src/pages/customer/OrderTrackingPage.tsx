@@ -1,14 +1,19 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   Clock,
   CookingPot,
+  CreditCard,
+  Loader2,
   MapPin,
   MessageCircle,
   Navigation,
   Package,
   Phone,
+  RefreshCw,
+  ShieldCheck,
   Star,
   Store as StoreIcon,
   Truck,
@@ -26,6 +31,7 @@ import {
   MapMarkerItem,
   MapPolylineItem,
 } from '../../components/common/MapContainer';
+import { PaymentClient } from '../../services/paymentClient';
 import { Store, subscribeToStore } from '../../services/store';
 import { Order, OrderStatus } from '../../types';
 
@@ -98,6 +104,12 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
 }) => {
   const { lang, t, formatPrice } = useLanguage();
   const [order, setOrder] = useState<Order | undefined>(() => Store.getOrderById(orderIdOrCode));
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [retryingPayment, setRetryingPayment] = useState(false);
+  const [paymentBanner, setPaymentBanner] = useState<{
+    type: 'success' | 'error' | 'warning';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     const refreshOrder = () => {
@@ -111,6 +123,44 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     const unsubscribe = subscribeToStore(() => {
       refreshOrder();
     });
+
+    // Server-side verification when returning from ZiniPay gateway (?payment_callback=success|cancel&invoice_id=...)
+    // Never trust frontend query parameters alone! Always verify with backend /api/payments/zinipay/verify
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const callbackType = sp.get('payment_callback');
+      const invoiceIdParam = sp.get('invoice_id');
+      if (callbackType || invoiceIdParam) {
+        setVerifyingPayment(true);
+        PaymentClient.verifyPaymentServerSide({
+          invoiceId: invoiceIdParam || undefined,
+          orderCode: orderIdOrCode,
+          actor: 'customer',
+        })
+          .then((res) => {
+            refreshOrder();
+            if (res.status === 'paid') {
+              setPaymentBanner({
+                type: 'success',
+                text: lang === 'bn' ? res.messageBn : res.messageEn,
+              });
+            } else if (res.status === 'failed' || callbackType === 'cancel') {
+              setPaymentBanner({
+                type: 'error',
+                text: lang === 'bn' ? res.messageBn : res.messageEn,
+              });
+            } else {
+              setPaymentBanner({
+                type: 'warning',
+                text: lang === 'bn' ? res.messageBn : res.messageEn,
+              });
+            }
+          })
+          .finally(() => {
+            setVerifyingPayment(false);
+          });
+      }
+    }
 
     // Live auto-sync & customer GPS auto-update while tracking order
     let watchId: number | null = null;
@@ -150,7 +200,74 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
       }
       window.clearInterval(syncInterval);
     };
-  }, [orderIdOrCode]);
+  }, [orderIdOrCode, lang]);
+
+  const handleManualServerVerify = async () => {
+    if (!order) return;
+    setVerifyingPayment(true);
+    const res = await PaymentClient.verifyPaymentServerSide({
+      invoiceId: order.invoice_id,
+      orderCode: order.order_code,
+      actor: 'customer',
+    });
+    const fresh = Store.getOrderById(order.order_code);
+    if (fresh) setOrder({ ...fresh });
+    setPaymentBanner({
+      type: res.status === 'paid' ? 'success' : res.status === 'failed' ? 'error' : 'warning',
+      text: lang === 'bn' ? res.messageBn : res.messageEn,
+    });
+    setVerifyingPayment(false);
+  };
+
+  const handleRetryZiniPay = async () => {
+    if (!order) return;
+    setRetryingPayment(true);
+    setPaymentBanner(null);
+
+    const res = await PaymentClient.initiateZiniPaySession({
+      orderId: order.id,
+      orderCode: order.order_code,
+      orderType: order.order_type || 'regular',
+      paymentMethod: 'zinipay',
+      preferredChannel: order.payment_gateway_method || 'bkash',
+      amount: order.total_amount,
+      customerName: order.customer_name,
+      customerPhone: order.customer_phone,
+      preorderDate: order.preorder_date,
+      preorderSlotId: order.preorder_slot_id || 'slot-12-13',
+      preorderSlotLabel: order.preorder_slot,
+    });
+
+    setRetryingPayment(false);
+
+    if (!res.success) {
+      setPaymentBanner({
+        type: 'error',
+        text:
+          res.message ||
+          (lang === 'bn'
+            ? 'পেমেন্ট সেশন তৈরি করা যায়নি।'
+            : 'Could not start ZiniPay session.'),
+      });
+      return;
+    }
+
+    if (res.paymentUrl) {
+      if (
+        res.paymentUrl.startsWith('http') &&
+        typeof window !== 'undefined' &&
+        !res.paymentUrl.startsWith(window.location.origin)
+      ) {
+        window.location.href = res.paymentUrl;
+        return;
+      }
+      const localPath = res.paymentUrl.replace(
+        typeof window !== 'undefined' ? window.location.origin : '',
+        ''
+      );
+      navigate(localPath || `/payment/zinipay/${res.invoiceId}`);
+    }
+  };
 
   if (!order) {
     return (
@@ -180,6 +297,55 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   const stageIndex = ORDER_STAGES.findIndex((s) => s.status === order.status);
   const statusKey = `status_desc.${order.status}`;
   const statusDescription = t(statusKey);
+
+  // Payment Status Formatting (unpaid, pending, paid, failed, refunded)
+  const isOnlineOrder = order.payment_method === 'zinipay' || order.order_type === 'preorder';
+  const isPaid =
+    order.payment_status === 'paid' ||
+    order.payment_status === 'collected' ||
+    order.payment_status === 'settled';
+  const canRetryOnlinePayment =
+    isOnlineOrder &&
+    !isCancelled &&
+    order.payment_status !== 'paid' &&
+    order.payment_status !== 'refunded';
+
+  const paymentStatusBadge = (() => {
+    switch (order.payment_status) {
+      case 'paid':
+      case 'collected':
+      case 'settled':
+        return {
+          labelBn: 'পেইড (Paid)',
+          labelEn: 'PAID',
+          cls: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+        };
+      case 'failed':
+        return {
+          labelBn: 'পেমেন্ট ব্যর্থ (Failed)',
+          labelEn: 'FAILED',
+          cls: 'bg-rose-100 text-rose-800 border-rose-300',
+        };
+      case 'refunded':
+        return {
+          labelBn: 'রিফান্ডকৃত (Refunded)',
+          labelEn: 'REFUNDED',
+          cls: 'bg-purple-100 text-purple-800 border-purple-300',
+        };
+      case 'pending':
+        return {
+          labelBn: 'ভেরিফিকেশন পেন্ডিং (Pending)',
+          labelEn: 'PENDING',
+          cls: 'bg-amber-100 text-amber-800 border-amber-300',
+        };
+      default:
+        return {
+          labelBn: 'আনপেইড (Unpaid)',
+          labelEn: 'UNPAID',
+          cls: 'bg-slate-100 text-slate-700 border-slate-300',
+        };
+    }
+  })();
 
   // Rider details (only shown once a rider accepts or admin assigns one)
   const assignedRider = order.assigned_rider_id
@@ -306,7 +472,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   return (
     <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-5 sm:space-y-6">
-        {/* Top Header matching Screen #12 */}
+        {/* Top Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
@@ -318,9 +484,21 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <span className="text-[11px] font-bold text-[#FF6B1A] uppercase tracking-wider">
-                {lang === 'bn' ? 'অর্ডারের অবস্থা' : 'Track Your Order'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-[#FF6B1A] uppercase tracking-wider">
+                  {lang === 'bn' ? 'অর্ডারের অবস্থা' : 'Track Your Order'}
+                </span>
+                {order.order_type === 'preorder' ? (
+                  <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                    <CalendarClock className="w-3 h-3" />
+                    {lang === 'bn' ? 'প্রি-অর্ডার' : 'Pre-order'}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
+                    {lang === 'bn' ? 'রেগুলার অর্ডার' : 'Regular Order'}
+                  </span>
+                )}
+              </div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 flex items-center gap-2 font-mono">
                 <span>{order.order_code}</span>
               </h1>
@@ -338,27 +516,149 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
           </div>
         </div>
 
+        {/* Server-Side Payment Verification & Retry Card */}
+        {(paymentBanner || canRetryOnlinePayment || order.order_type === 'preorder') && (
+          <div
+            className={`p-4 sm:p-5 rounded-3xl border shadow-xs space-y-3 ${
+              isPaid
+                ? 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
+                : order.payment_status === 'failed'
+                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                : 'bg-amber-50/90 border-amber-200 text-amber-950'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck
+                  className={`w-5 h-5 shrink-0 ${
+                    isPaid
+                      ? 'text-emerald-600'
+                      : order.payment_status === 'failed'
+                      ? 'text-rose-600'
+                      : 'text-amber-600'
+                  }`}
+                />
+                <h3 className="text-xs sm:text-sm font-black">
+                  {isPaid
+                    ? lang === 'bn'
+                      ? 'ZiniPay সার্ভার পেমেন্ট ভেরিফাইড ও কনফার্মড'
+                      : 'ZiniPay Payment Verified & Confirmed'
+                    : order.order_type === 'preorder'
+                    ? lang === 'bn'
+                      ? 'প্রি-অর্ডার পেমেন্ট এখনো সম্পন্ন হয়নি (অর্ডার আনকনফার্মড)'
+                      : 'Pre-order Awaiting 100% Verified Online Payment'
+                    : lang === 'bn'
+                    ? 'অনলাইন পেমেন্ট ভেরিফিকেশন ও স্ট্যাটাস'
+                    : 'Online Payment Verification & Status'}
+                </h3>
+              </div>
+
+              <span
+                className={`text-[11px] font-black px-2.5 py-0.5 rounded-full border ${paymentStatusBadge.cls}`}
+              >
+                {lang === 'bn' ? paymentStatusBadge.labelBn : paymentStatusBadge.labelEn}
+              </span>
+            </div>
+
+            {paymentBanner && (
+              <p className="text-xs font-bold leading-relaxed">{paymentBanner.text}</p>
+            )}
+
+            {order.order_type === 'preorder' && (
+              <div className="text-xs font-semibold flex flex-wrap items-center gap-3 bg-white/70 px-3 py-2 rounded-xl border border-black/5">
+                <span>
+                  📅 {lang === 'bn' ? 'তারিখ:' : 'Date:'}{' '}
+                  <strong>{order.preorder_date || 'N/A'}</strong>
+                </span>
+                <span>
+                  🕒 {lang === 'bn' ? 'ডেলিভারি স্লট:' : 'Delivery Slot:'}{' '}
+                  <strong>{order.preorder_slot || 'N/A'}</strong>
+                </span>
+              </div>
+            )}
+
+            {order.transaction_id && (
+              <div className="text-xs font-mono font-bold bg-white/80 px-3 py-1.5 rounded-xl inline-block border border-black/5">
+                TrxID: {order.transaction_id} • Method:{' '}
+                {(order.payment_gateway_method || 'zinipay').toUpperCase()}
+              </div>
+            )}
+
+            {canRetryOnlinePayment && (
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={retryingPayment}
+                  onClick={handleRetryZiniPay}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  {retryingPayment ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CreditCard className="w-4 h-4" />
+                  )}
+                  <span>
+                    {lang === 'bn'
+                      ? `ZiniPay দিয়ে ৳${order.total_amount} পেমেন্ট করুন (Retry Payment)`
+                      : `Pay ৳${order.total_amount} with ZiniPay (Retry)`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={verifyingPayment}
+                  onClick={handleManualServerVerify}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${verifyingPayment ? 'animate-spin' : ''}`} />
+                  <span>
+                    {lang === 'bn'
+                      ? 'সার্ভার পেমেন্ট স্ট্যাটাস যাচাই করুন'
+                      : 'Verify Payment Status'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Live Order Status & Timeline + OpenStreetMap Live Rider Map */}
         <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
-              <span className="text-xs text-slate-400 block mb-0.5">{t('order.status')}</span>
+              <span className="text-xs text-slate-400 block mb-0.5">
+                {lang === 'bn' ? 'অর্ডার স্ট্যাটাস (order_status)' : 'Order Status'}
+              </span>
               <h3 className="text-lg font-extrabold text-slate-900">
                 {t(`status.${order.status}`)}
               </h3>
             </div>
             <div className="text-right">
-              <div className="px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide bg-[#FFF0E6] text-[#FF6B1A]">
-                COD: {formatPrice(order.total_amount)}
+              <div className="flex items-center justify-end gap-2">
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-bold border ${paymentStatusBadge.cls}`}
+                >
+                  {lang === 'bn' ? paymentStatusBadge.labelBn : paymentStatusBadge.labelEn}
+                </span>
+                <div className="px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide bg-[#FFF0E6] text-[#FF6B1A]">
+                  {order.payment_method === 'zinipay'
+                    ? `ZiniPay (${(order.payment_gateway_method || 'Online').toUpperCase()})`
+                    : 'COD'}
+                  : {formatPrice(order.total_amount)}
+                </div>
               </div>
               <span className="text-[10px] text-slate-400 font-semibold mt-1 block">
-                {order.payment_status === 'collected' || order.payment_status === 'settled'
+                {isPaid
                   ? lang === 'bn'
-                    ? '✓ পেমেন্ট পরিশোধিত'
-                    : '✓ Paid'
+                    ? `✓ পেমেন্ট পরিশোধিত${order.transaction_id ? ` (TrxID: ${order.transaction_id})` : ''}`
+                    : `✓ Paid${order.transaction_id ? ` (TrxID: ${order.transaction_id})` : ''}`
+                  : order.payment_method === 'zinipay'
+                  ? lang === 'bn'
+                    ? 'অনলাইন পেমেন্ট ভেরিফিকেশন অপেক্ষমান'
+                    : 'Awaiting Online Payment Verification'
                   : lang === 'bn'
-                  ? 'ডেলিভারির সময় পরিশোধযোগ্য'
-                  : 'Pay on Delivery'}
+                  ? 'ডেলিভারির সময় পরিশোধযোগ্য (COD)'
+                  : 'Pay on Delivery (COD)'}
               </span>
             </div>
           </div>
@@ -643,7 +943,10 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
               </div>
             ) : null}
             <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-sm sm:text-base font-extrabold text-slate-900">
-              <span>{t('cart.total')} (Cash on Delivery)</span>
+              <span>
+                {t('cart.total')} (
+                {order.payment_method === 'zinipay' ? 'ZiniPay Online' : 'Cash on Delivery'})
+              </span>
               <span className="text-xl text-[#FF6B1A] font-mono tabular-nums">
                 {formatPrice(order.total_amount)}
               </span>
@@ -684,3 +987,4 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     </div>
   );
 };
+

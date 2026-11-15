@@ -1,0 +1,274 @@
+import {
+  OrderType,
+  PaymentAuditLog,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentTransaction,
+  ZiniPayChannel,
+} from '../types';
+import { Store } from './store';
+
+export interface PreorderSlotAvailability {
+  id: string;
+  labelEn: string;
+  labelBn: string;
+  capacity: number;
+  slot_key: string;
+  preorder_date: string;
+  reserved_count: number;
+  remaining_capacity: number;
+  is_full: boolean;
+}
+
+export const PaymentClient = {
+  async fetchPreorderSlots(dateStr: string): Promise<PreorderSlotAvailability[]> {
+    try {
+      const res = await fetch(`/api/payments/slots?date=${encodeURIComponent(dateStr)}`);
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.slots)) {
+        return data.slots;
+      }
+    } catch (err) {
+      console.warn('Could not fetch preorder slots:', err);
+    }
+    return [
+      {
+        id: 'slot-12-13',
+        labelEn: '12:00 PM - 01:00 PM',
+        labelBn: 'দুপুর ১২:০০ - ০১:০০',
+        capacity: 8,
+        slot_key: `${dateStr}__slot-12-13`,
+        preorder_date: dateStr,
+        reserved_count: 0,
+        remaining_capacity: 8,
+        is_full: false,
+      },
+      {
+        id: 'slot-13-14',
+        labelEn: '01:00 PM - 02:00 PM',
+        labelBn: 'দুপুর ০১:০০ - ০২:০০',
+        capacity: 8,
+        slot_key: `${dateStr}__slot-13-14`,
+        preorder_date: dateStr,
+        reserved_count: 0,
+        remaining_capacity: 8,
+        is_full: false,
+      },
+      {
+        id: 'slot-18-19',
+        labelEn: '06:00 PM - 07:00 PM',
+        labelBn: 'সন্ধ্যা ০৬:০০ - ০৭:০০',
+        capacity: 8,
+        slot_key: `${dateStr}__slot-18-19`,
+        preorder_date: dateStr,
+        reserved_count: 0,
+        remaining_capacity: 8,
+        is_full: false,
+      },
+      {
+        id: 'slot-20-21',
+        labelEn: '08:00 PM - 09:00 PM',
+        labelBn: 'রাত ০৮:০০ - ০৯:০০',
+        capacity: 8,
+        slot_key: `${dateStr}__slot-20-21`,
+        preorder_date: dateStr,
+        reserved_count: 0,
+        remaining_capacity: 8,
+        is_full: false,
+      },
+    ];
+  },
+
+  async initiateZiniPaySession(params: {
+    orderId: string;
+    orderCode: string;
+    orderType: OrderType;
+    paymentMethod: PaymentMethod;
+    preferredChannel?: ZiniPayChannel;
+    amount: number;
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    preorderDate?: string;
+    preorderSlotId?: string;
+    preorderSlotLabel?: string;
+  }): Promise<{
+    success: boolean;
+    message?: string;
+    invoiceId?: string;
+    paymentUrl?: string;
+    transaction?: PaymentTransaction;
+  }> {
+    try {
+      const res = await fetch('/api/payments/zinipay/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        return {
+          success: false,
+          message: data?.message || 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।',
+        };
+      }
+
+      if (data.transaction) {
+        Store.applyVerifiedPaymentToOrder(params.orderCode, {
+          payment_status: data.transaction.status as PaymentStatus,
+          invoice_id: data.invoiceId,
+          payment_gateway_method: data.transaction.payment_method,
+        });
+      }
+
+      return {
+        success: true,
+        invoiceId: data.invoiceId,
+        paymentUrl: data.paymentUrl,
+        transaction: data.transaction,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।',
+      };
+    }
+  },
+
+  async getInvoiceDetails(invoiceId: string): Promise<{
+    success: boolean;
+    liveApiConfigured?: boolean;
+    transaction?: PaymentTransaction;
+    message?: string;
+  }> {
+    try {
+      const res = await fetch(`/api/payments/invoice/${encodeURIComponent(invoiceId)}`);
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        return { success: false, message: data?.message || 'ইনভয়েস পাওয়া যায়নি।' };
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Network error' };
+    }
+  },
+
+  async verifyPaymentServerSide(params: {
+    invoiceId?: string;
+    orderCode?: string;
+    transactionId?: string;
+    simulatedOutcome?: 'paid' | 'failed' | 'pending' | 'cancelled' | 'duplicate';
+    selectedChannel?: ZiniPayChannel;
+    actor?: 'customer' | 'admin' | 'system';
+  }): Promise<{
+    success: boolean;
+    alreadyPaid?: boolean;
+    duplicatePrevented?: boolean;
+    status: PaymentStatus;
+    orderStatusShouldBe?: 'confirmed' | 'pending' | 'cancelled';
+    messageBn: string;
+    messageEn: string;
+    transaction?: PaymentTransaction;
+  }> {
+    try {
+      const res = await fetch('/api/payments/zinipay/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+
+      if (data?.transaction) {
+        Store.applyVerifiedPaymentToOrder(data.transaction.order_code, {
+          payment_status: data.status as PaymentStatus,
+          order_status: data.orderStatusShouldBe === 'confirmed' ? 'confirmed' : undefined,
+          invoice_id: data.transaction.invoice_id,
+          transaction_id: data.transaction.transaction_id,
+          payment_gateway_method: data.transaction.payment_method,
+          paid_amount: data.status === 'paid' ? data.transaction.amount : undefined,
+          paid_at: data.transaction.verified_at,
+        });
+      }
+
+      return {
+        success: Boolean(data?.success),
+        alreadyPaid: data?.alreadyPaid,
+        duplicatePrevented: data?.duplicatePrevented,
+        status: (data?.status as PaymentStatus) || 'unpaid',
+        orderStatusShouldBe: data?.orderStatusShouldBe,
+        messageBn: data?.messageBn || 'পেমেন্ট যাচাই সম্পন্ন।',
+        messageEn: data?.messageEn || 'Payment verification completed.',
+        transaction: data?.transaction,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        status: 'unpaid',
+        messageBn: 'পেমেন্ট যাচাই করতে সার্ভার ত্রুটি হয়েছে।',
+        messageEn: err?.message || 'Server verification error',
+      };
+    }
+  },
+
+  async refundPayment(params: {
+    invoiceId?: string;
+    orderCode?: string;
+    reason: string;
+  }): Promise<{
+    success: boolean;
+    messageBn: string;
+    messageEn: string;
+    transaction?: PaymentTransaction;
+  }> {
+    try {
+      const res = await fetch('/api/payments/zinipay/refund', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (data?.success && data?.transaction) {
+        Store.applyVerifiedPaymentToOrder(data.transaction.order_code, {
+          payment_status: 'refunded',
+          invoice_id: data.transaction.invoice_id,
+          transaction_id: data.transaction.transaction_id,
+          refunded_at: data.transaction.refunded_at,
+          refund_reason: data.transaction.refund_reason,
+        });
+      }
+      return {
+        success: Boolean(data?.success),
+        messageBn: data?.messageBn || 'রিফান্ড স্ট্যাটাস আপডেট হয়েছে।',
+        messageEn: data?.messageEn || 'Refund status updated.',
+        transaction: data?.transaction,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        messageBn: 'রিফান্ড সম্পন্ন করা যায়নি।',
+        messageEn: err?.message || 'Refund failed',
+      };
+    }
+  },
+
+  async fetchAdminPaymentLedger(): Promise<{
+    liveApiConfigured: boolean;
+    transactions: PaymentTransaction[];
+    auditLogs: PaymentAuditLog[];
+  }> {
+    try {
+      const res = await fetch('/api/payments/transactions');
+      const data = await res.json();
+      if (data?.success) {
+        return {
+          liveApiConfigured: Boolean(data.liveApiConfigured),
+          transactions: Array.isArray(data.transactions) ? data.transactions : [],
+          auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { liveApiConfigured: false, transactions: [], auditLogs: [] };
+  },
+};

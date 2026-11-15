@@ -62,6 +62,7 @@ export const AdminOrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>(() => Store.getOrders());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | 'regular' | 'preorder'>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -323,9 +324,13 @@ export const AdminOrdersPage: React.FC = () => {
             order.status !== 'cancelled'
           : order.status === statusFilter;
 
-      return matchesSearch && matchesStatus;
+      const resolvedType = order.order_type === 'preorder' ? 'preorder' : 'regular';
+      const matchesOrderType =
+        orderTypeFilter === 'all' ? true : resolvedType === orderTypeFilter;
+
+      return matchesSearch && matchesStatus && matchesOrderType;
     });
-  }, [orders, search, statusFilter]);
+  }, [orders, search, statusFilter, orderTypeFilter]);
 
   const sortedRiders = useMemo(() => {
     const orderRank = (st: string) => (st === 'online' ? 0 : st === 'busy' ? 1 : 2);
@@ -398,6 +403,8 @@ export const AdminOrdersPage: React.FC = () => {
   const onTheWayCount = orders.filter((o) => o.status === 'ready' || o.status === 'out_for_delivery').length;
   const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
   const cancelledCount = orders.filter((o) => o.status === 'cancelled').length;
+  const regularOrdersCount = orders.filter((o) => o.order_type !== 'preorder').length;
+  const preorderOrdersCount = orders.filter((o) => o.order_type === 'preorder').length;
 
   return (
     <div className="bg-[#F6F7FB] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
@@ -720,6 +727,46 @@ export const AdminOrdersPage: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Order Type Filter Row: All vs Regular Orders vs Pre-orders */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-slate-500">Order Type:</span>
+            <button
+              type="button"
+              onClick={() => setOrderTypeFilter('all')}
+              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                orderTypeFilter === 'all'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              সকল অর্ডার ({orders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderTypeFilter('regular')}
+              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                orderTypeFilter === 'regular'
+                  ? 'bg-[#FF6B1A] text-white'
+                  : 'bg-orange-50 text-[#FF6B1A] hover:bg-orange-100'
+              }`}
+            >
+              রেগুলার অর্ডার ({regularOrdersCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderTypeFilter('preorder')}
+              className={`px-3 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                orderTypeFilter === 'preorder'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              }`}
+            >
+              প্রি-অর্ডার / Pre-orders ({preorderOrdersCount})
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Unassigned Orders / Admin Fallback Rider Dispatch Panel */}
@@ -899,12 +946,26 @@ export const AdminOrdersPage: React.FC = () => {
                       }`}
                     >
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           {isHighlighted && (
                             <span className="w-2 h-2 rounded-full bg-[#FF6B1A] animate-ping" />
                           )}
                           <span className="text-[#FF6B1A]">{order.order_code}</span>
+                          {order.order_type === 'preorder' ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-sans font-extrabold">
+                              PRE-ORDER
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-sans font-bold">
+                              REGULAR
+                            </span>
+                          )}
                         </div>
+                        {order.order_type === 'preorder' && order.preorder_slot && (
+                          <div className="text-[10px] font-sans font-bold text-emerald-700 mt-0.5">
+                            📅 {order.preorder_date} • {order.preorder_slot}
+                          </div>
+                        )}
                         <div className="text-[10px] text-slate-400 font-normal mt-0.5">
                           {new Date(order.created_at).toLocaleTimeString([], {
                             hour: '2-digit',
@@ -1072,26 +1133,55 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <select
-                          value={order.payment_status || 'pending'}
-                          onChange={(e) =>
-                            Store.updateOrderPaymentStatus(
-                              order.id,
-                              e.target.value as 'pending' | 'collected' | 'settled'
-                            )
-                          }
-                          className={`text-[11px] font-bold rounded-lg px-2 py-1 border cursor-pointer ${
-                            order.payment_status === 'settled'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : order.payment_status === 'collected'
-                              ? 'bg-blue-50 text-blue-800 border-blue-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}
-                        >
-                          <option value="pending">COD Pending</option>
-                          <option value="collected">COD Collected</option>
-                          <option value="settled">Settled</option>
-                        </select>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <span
+                              className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                                order.payment_method === 'zinipay'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-orange-100 text-[#FF6B1A]'
+                              }`}
+                            >
+                              {order.payment_method === 'zinipay'
+                                ? `ZiniPay (${(order.payment_gateway_method || 'online').toUpperCase()})`
+                                : 'COD'}
+                            </span>
+                            {order.transaction_id && (
+                              <span className="text-[10px] font-mono font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                                {order.transaction_id}
+                              </span>
+                            )}
+                          </div>
+                          <select
+                            value={order.payment_status || 'unpaid'}
+                            onChange={(e) => {
+                              Store.updateOrderPaymentStatus(
+                                order.id,
+                                e.target.value as NonNullable<Order['payment_status']>
+                              );
+                              setOrders(Store.getOrders());
+                            }}
+                            className={`text-[11px] font-bold rounded-lg px-2 py-1 border cursor-pointer ${
+                              order.payment_status === 'paid' || order.payment_status === 'settled'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : order.payment_status === 'collected'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : order.payment_status === 'failed'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : order.payment_status === 'refunded'
+                                ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            <option value="unpaid">Unpaid</option>
+                            <option value="pending">Pending</option>
+                            <option value="paid">Paid (Verified)</option>
+                            <option value="failed">Failed</option>
+                            <option value="refunded">Refunded</option>
+                            <option value="collected">COD Collected</option>
+                            <option value="settled">COD Settled</option>
+                          </select>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <select

@@ -21,17 +21,18 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
+import { AdminZiniPayTransactionsPanel } from '../../components/admin/AdminZiniPayTransactionsPanel';
 import { Store, subscribeToStore } from '../../services/store';
 import { Order, Restaurant, RestaurantPayoutRecord, Rider, RiderPayoutRecord } from '../../types';
 import { exportPayoutReportToPdf } from '../../utils/pdfExport';
 
-type FinanceSectionTab = 'overview' | 'rider_payouts' | 'ledger';
+type FinanceSectionTab = 'zinipay_payments' | 'overview' | 'rider_payouts' | 'ledger';
 type ReportPeriod = 'today' | 'week' | 'month' | 'all';
 type LedgerFilter = 'all' | 'restaurant_payout' | 'rider_payment' | 'cod_settlement';
 
 export const AdminFinancePage: React.FC = () => {
   const { lang, formatPrice } = useLanguage();
-  const [activeTab, setActiveTab] = useState<FinanceSectionTab>('overview');
+  const [activeTab, setActiveTab] = useState<FinanceSectionTab>('zinipay_payments');
   const [period, setPeriod] = useState<ReportPeriod>('all');
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>('all');
   const [selectedRiderFilter, setSelectedRiderFilter] = useState<string>('all');
@@ -1143,6 +1144,19 @@ export const AdminFinancePage: React.FC = () => {
       <div className="bg-white border border-slate-100 p-1.5 rounded-2xl flex items-center gap-1 overflow-x-auto no-scrollbar shadow-2xs">
         <button
           type="button"
+          onClick={() => setActiveTab('zinipay_payments')}
+          className={`flex-1 min-w-[165px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+            activeTab === 'zinipay_payments'
+              ? 'bg-emerald-600 text-white shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Wallet className="w-3.5 h-3.5" />
+          <span>ZiniPay পেমেন্ট ও রিফান্ড</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('overview')}
           className={`flex-1 min-w-[140px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
             activeTab === 'overview'
@@ -1190,6 +1204,13 @@ export const AdminFinancePage: React.FC = () => {
           <span>লেনদেন লেজার ({unifiedLedger.length})</span>
         </button>
       </div>
+
+      {/* ===================================================================== */}
+      {/* TAB 0: ZINIPAY ONLINE PAYMENTS, PRE-ORDERS, REFUNDS & COD SEPARATION  */}
+      {/* ===================================================================== */}
+      {activeTab === 'zinipay_payments' && (
+        <AdminZiniPayTransactionsPanel onShowToast={showToast} />
+      )}
 
       {/* ===================================================================== */}
       {/* TAB 2: RIDER PAYOUTS (রাইডার পে-আউট ও ডেলিভারি কমিশন ট্যাব)            */}

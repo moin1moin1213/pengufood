@@ -3,6 +3,7 @@ import { applySecurityHeaders } from './middleware/security.ts';
 import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
 import { customerAuthRouter } from './routes/customerAuthRoutes.ts';
 import { hubRouter } from './routes/hubRoutes.ts';
+import { paymentRouter } from './routes/paymentRoutes.ts';
 import { seoMediaRouter } from './routes/seoMediaRoutes.ts';
 import { supabaseProxyRouter } from './routes/supabaseProxyRoutes.ts';
 import { supportRouter } from './routes/supportRoutes.ts';
@@ -32,6 +33,9 @@ backendApiRouter.use('/customer', customerAuthRouter);
 // 2. Central 4-Website Synchronization Hub (/api/hub/*)
 backendApiRouter.use('/hub', hubRouter);
 
+// 2b. Unified ZiniPay Payment & Pre-order Reservation Routes (/api/payments/*)
+backendApiRouter.use('/payments', paymentRouter);
+
 // 3. Real-Time Live Support Chat Routes (/api/support/*)
 backendApiRouter.use('/support', supportRouter);
 
@@ -40,4 +44,5 @@ backendApiRouter.use('/', supabaseProxyRouter);
 
 // 5. Dynamic Social OpenGraph & SEO Media Routes (/api/seo-sync, /api/og-media/*)
 backendApiRouter.use('/', seoMediaRouter);
+
 

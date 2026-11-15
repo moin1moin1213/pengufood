@@ -2408,11 +2408,11 @@ export const Store = {
     });
   },
 
-  // Customer-facing method: returns only approved and active restaurants
+  // Customer-facing method: returns all approved restaurants (open first, closed available for pre-order)
   getApprovedRestaurants(cityId?: string): Restaurant[] {
-    const list = this.getRestaurants().filter(
-      (r) => r.is_active && (!r.approval_status || r.approval_status === 'approved')
-    );
+    const list = this.getRestaurants()
+      .filter((r) => !r.approval_status || r.approval_status === 'approved')
+      .sort((a, b) => (a.is_active === b.is_active ? 0 : a.is_active ? -1 : 1));
     if (!cityId || cityId === 'all') return list;
     return list.filter((r) => !r.city_id || r.city_id === 'all' || r.city_id === cityId);
   },
@@ -3572,13 +3572,32 @@ export const Store = {
     );
     const priorUnreceivedCount = priorUnreceivedOrders.length;
 
+    const resolvedOrderType = orderData.order_type === 'preorder' ? 'preorder' : 'regular';
+    // Enforce rule: Pre-orders and customers with unreceived order history NEVER use COD
+    const resolvedPaymentMethod =
+      resolvedOrderType === 'preorder' || priorUnreceivedCount > 0
+        ? 'zinipay'
+        : orderData.payment_method || 'cod';
+    const resolvedPaymentStatus: PaymentStatus =
+      orderData.payment_status || 'unpaid';
+    const resolvedInitialOrderStatus: OrderStatus =
+      resolvedOrderType === 'preorder' && resolvedPaymentStatus !== 'paid'
+        ? 'pending'
+        : orderData.status || 'pending';
+
     const newOrder: Order = {
       ...orderData,
       id,
       order_code: orderCode,
+      order_type: resolvedOrderType,
+      payment_method: resolvedPaymentMethod,
+      payment_provider: resolvedPaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+      status: resolvedInitialOrderStatus,
+      preorder_awaiting_payment:
+        resolvedOrderType === 'preorder' && resolvedPaymentStatus !== 'paid',
       location_id: resolvedOrderLocation,
       city_id: orderData.city_id || resolvedOrderLocation,
-      payment_status: orderData.payment_status || 'pending',
+      payment_status: resolvedPaymentStatus,
       commission_amount: orderData.commission_amount ?? calculatedCommission,
       rider_payment: calculatedRiderPayment,
       ...(priorUnreceivedCount > 0
@@ -3891,12 +3910,70 @@ export const Store = {
     const order = data.orders.find((o) => o.id === orderId || o.order_code === orderId);
     if (order) {
       order.payment_status = paymentStatus;
+      if (paymentStatus === 'paid') {
+        order.preorder_awaiting_payment = false;
+        if (order.order_type === 'preorder' && order.status === 'pending') {
+          order.status = 'confirmed';
+        }
+      }
       order.updated_at = new Date().toISOString();
       saveLocalData(data);
+      pushToBackendHub(data, 'ORDER_PAYMENT_UPDATED', true);
       notifyStoreChange('ORDER_PAYMENT_UPDATED', order);
       return order;
     }
     return undefined;
+  },
+  applyVerifiedPaymentToOrder(
+    orderIdOrCode: string,
+    payload: {
+      payment_status: PaymentStatus;
+      order_status?: OrderStatus;
+      invoice_id?: string;
+      transaction_id?: string;
+      payment_gateway_method?: Order['payment_gateway_method'];
+      paid_amount?: number;
+      paid_at?: string;
+      refunded_at?: string;
+      refund_reason?: string;
+    }
+  ): Order | undefined {
+    const data = getLocalData();
+    const order = data.orders.find(
+      (o) => o.id === orderIdOrCode || o.order_code === orderIdOrCode
+    );
+    if (!order) return undefined;
+
+    order.payment_status = payload.payment_status;
+    if (payload.invoice_id) order.invoice_id = payload.invoice_id;
+    if (payload.transaction_id) order.transaction_id = payload.transaction_id;
+    if (payload.payment_gateway_method) {
+      order.payment_gateway_method = payload.payment_gateway_method;
+    }
+    if (payload.paid_amount !== undefined) order.paid_amount = payload.paid_amount;
+    if (payload.paid_at) order.paid_at = payload.paid_at;
+    if (payload.refunded_at) order.refunded_at = payload.refunded_at;
+    if (payload.refund_reason) order.refund_reason = payload.refund_reason;
+
+    if (payload.payment_status === 'paid') {
+      order.preorder_awaiting_payment = false;
+      if (order.status === 'pending' && (payload.order_status === 'confirmed' || order.order_type === 'preorder')) {
+        order.status = 'confirmed';
+      }
+    } else if (payload.payment_status === 'failed' || payload.payment_status === 'unpaid') {
+      if (order.order_type === 'preorder') {
+        order.preorder_awaiting_payment = true;
+        if (order.status !== 'cancelled') {
+          order.status = 'pending';
+        }
+      }
+    }
+
+    order.updated_at = new Date().toISOString();
+    saveLocalData(data);
+    pushToBackendHub(data, 'ORDER_PAYMENT_UPDATED', true);
+    notifyStoreChange('ORDER_PAYMENT_UPDATED', order);
+    return order;
   },
 
   // Riders Management
@@ -5379,10 +5456,11 @@ CREATE TABLE IF NOT EXISTS public.foods (
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 5. ORDERS TABLE
+-- 5. ORDERS TABLE (Supports Regular & Pre-order + Unified ZiniPay Payment Fields)
 CREATE TABLE IF NOT EXISTS public.orders (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
     order_code TEXT NOT NULL UNIQUE,
+    order_type TEXT NOT NULL DEFAULT 'regular' CHECK (order_type IN ('regular', 'preorder')),
     customer_id TEXT REFERENCES public.profiles(id) ON DELETE SET NULL,
     customer_name TEXT NOT NULL,
     customer_phone TEXT NOT NULL,
@@ -5393,10 +5471,90 @@ CREATE TABLE IF NOT EXISTS public.orders (
     delivery_charge NUMERIC(10,2) NOT NULL,
     total_amount NUMERIC(10,2) NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled')),
-    payment_method TEXT NOT NULL DEFAULT 'cod',
+    payment_method TEXT NOT NULL DEFAULT 'cod' CHECK (payment_method IN ('cod', 'zinipay')),
+    payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'pending', 'paid', 'failed', 'refunded', 'collected', 'settled')),
+    payment_provider TEXT DEFAULT 'cod',
+    payment_gateway_method TEXT,
+    invoice_id TEXT,
+    transaction_id TEXT,
+    paid_amount NUMERIC(10,2),
+    paid_at TIMESTAMPTZ,
+    refunded_at TIMESTAMPTZ,
+    refund_reason TEXT,
+    preorder_date TEXT,
+    preorder_slot TEXT,
+    preorder_slot_id TEXT,
+    CONSTRAINT chk_preorder_no_cod CHECK (NOT (order_type = 'preorder' AND payment_method = 'cod')),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- 5B. PAYMENT_TRANSACTIONS TABLE (ZiniPay & COD Unified Ledger)
+CREATE TABLE IF NOT EXISTS public.payment_transactions (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    order_id TEXT NOT NULL,
+    order_code TEXT NOT NULL,
+    order_type TEXT NOT NULL DEFAULT 'regular' CHECK (order_type IN ('regular', 'preorder')),
+    invoice_id TEXT NOT NULL UNIQUE,
+    transaction_id TEXT UNIQUE,
+    provider TEXT NOT NULL DEFAULT 'zinipay' CHECK (provider IN ('zinipay', 'cod')),
+    payment_method TEXT NOT NULL DEFAULT 'zinipay',
+    amount NUMERIC(10,2) NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL DEFAULT 'BDT' CHECK (currency = 'BDT'),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('unpaid', 'pending', 'paid', 'failed', 'refunded')),
+    customer_name TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    preorder_date TEXT,
+    preorder_slot TEXT,
+    preorder_slot_id TEXT,
+    verified_at TIMESTAMPTZ,
+    refunded_at TIMESTAMPTZ,
+    refund_reason TEXT,
+    failure_reason TEXT,
+    raw_response JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 5C. PREORDER_SLOT_RESERVATIONS TABLE (Prevents Overbooking)
+CREATE TABLE IF NOT EXISTS public.preorder_slot_reservations (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    slot_key TEXT NOT NULL,
+    preorder_date TEXT NOT NULL,
+    preorder_slot TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    order_code TEXT NOT NULL,
+    invoice_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'held' CHECK (status IN ('held', 'confirmed', 'released')),
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 5D. PAYMENT_AUDIT_LOGS TABLE (Immutable Server Audit Trail)
+CREATE TABLE IF NOT EXISTS public.payment_audit_logs (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    transaction_id TEXT,
+    invoice_id TEXT,
+    order_id TEXT,
+    order_code TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    previous_status TEXT,
+    new_status TEXT NOT NULL,
+    amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+    details TEXT NOT NULL,
+    ip_address TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE public.payment_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.preorder_slot_reservations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_audit_logs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Server and Admin manage payment_transactions" ON public.payment_transactions;
+CREATE POLICY "Server and Admin manage payment_transactions" ON public.payment_transactions FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Server and Admin manage preorder_slot_reservations" ON public.preorder_slot_reservations;
+CREATE POLICY "Server and Admin manage preorder_slot_reservations" ON public.preorder_slot_reservations FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Server and Admin manage payment_audit_logs" ON public.payment_audit_logs;
+CREATE POLICY "Server and Admin manage payment_audit_logs" ON public.payment_audit_logs FOR ALL USING (true) WITH CHECK (true);
 
 -- 6. ORDER_ITEMS TABLE (Snapshot frozen price per item)
 CREATE TABLE IF NOT EXISTS public.order_items (

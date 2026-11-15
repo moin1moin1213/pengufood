@@ -25,6 +25,7 @@ import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
 import { SearchPage } from './pages/customer/SearchPage';
+import { ZiniPayGatewayPage } from './pages/customer/ZiniPayGatewayPage';
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
 import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
 import { AdminDeliveryPage } from './pages/admin/AdminDeliveryPage';
@@ -525,6 +526,11 @@ function AppContent() {
 
     if (pathname === '/checkout') {
       return <CheckoutPage navigate={navigate} />;
+    }
+
+    if (pathname.startsWith('/payment/zinipay/')) {
+      const invoiceId = decodeURIComponent(pathname.replace('/payment/zinipay/', '').trim());
+      return <ZiniPayGatewayPage invoiceId={invoiceId} navigate={navigate} />;
     }
 
     if (pathname === '/orders') {

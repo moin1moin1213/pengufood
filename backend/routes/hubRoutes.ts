@@ -891,3 +891,108 @@ hubRouter.get('/portals', (_req: Request, res: Response) => {
     ],
   });
 });
+
+/**
+ * Server-side atomic update of an order's payment & order status in the Central 4-Website Hub.
+ * Invoked by ZiniPay payment initiation, verification, webhook, and refund routes.
+ */
+export async function updateHubOrderPaymentState(params: {
+  orderId?: string;
+  orderCode: string;
+  paymentStatus: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
+  orderStatusIfPaid?: 'confirmed';
+  invoiceId?: string;
+  transactionId?: string;
+  paymentGatewayMethod?: string;
+  paidAmount?: number;
+  paidAt?: string;
+  refundedAt?: string;
+  refundReason?: string;
+}): Promise<any | null> {
+  if (!Array.isArray(hubMemory.state.orders)) {
+    return null;
+  }
+
+  const idx = hubMemory.state.orders.findIndex(
+    (o: any) =>
+      o &&
+      (o.order_code === params.orderCode ||
+        (params.orderId && o.id === params.orderId))
+  );
+
+  if (idx < 0) return null;
+
+  const existing = hubMemory.state.orders[idx];
+  const updated: any = {
+    ...existing,
+    payment_status: params.paymentStatus,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (params.invoiceId) updated.invoice_id = params.invoiceId;
+  if (params.transactionId) updated.transaction_id = params.transactionId;
+  if (params.paymentGatewayMethod) updated.payment_gateway_method = params.paymentGatewayMethod;
+  if (params.paidAmount !== undefined) updated.paid_amount = params.paidAmount;
+  if (params.paidAt) updated.paid_at = params.paidAt;
+  if (params.refundedAt) updated.refunded_at = params.refundedAt;
+  if (params.refundReason) updated.refund_reason = params.refundReason;
+
+  if (params.paymentStatus === 'paid') {
+    updated.preorder_awaiting_payment = false;
+    if (updated.status === 'pending' && params.orderStatusIfPaid === 'confirmed') {
+      updated.status = 'confirmed';
+    }
+  } else if (params.paymentStatus === 'failed' || params.paymentStatus === 'unpaid') {
+    if (updated.order_type === 'preorder') {
+      updated.preorder_awaiting_payment = true;
+      if (updated.status !== 'cancelled') {
+        updated.status = 'pending';
+      }
+    }
+  }
+
+  hubMemory.state.orders[idx] = updated;
+  hubMemory.version += 1;
+  hubMemory.updatedAt = updated.updated_at;
+  hubMemory.lastActor = 'zinipay_server_verifier';
+  saveHubToDisk();
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'hub_live_state',
+          password_salt: String(hubMemory.version),
+          password_hash: JSON.stringify({
+            __hub_state_v2: true,
+            state: hubMemory.state,
+            deletedIds: hubMemory.deletedIds || {},
+          }),
+          algorithm: 'json-hub-v2',
+          updated_at: hubMemory.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+      await serverSupabase
+        .from('orders')
+        .update({
+          payment_status: updated.payment_status,
+          status: updated.status,
+          invoice_id: updated.invoice_id || null,
+          transaction_id: updated.transaction_id || null,
+          payment_gateway_method: updated.payment_gateway_method || null,
+          paid_amount: updated.paid_amount || null,
+          paid_at: updated.paid_at || null,
+          refunded_at: updated.refunded_at || null,
+          refund_reason: updated.refund_reason || null,
+          updated_at: updated.updated_at,
+        })
+        .eq('order_code', params.orderCode);
+    } catch {
+      // ignore
+    }
+  }
+
+  return updated;
+}
+

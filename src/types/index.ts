@@ -7,7 +7,19 @@ export type OrderStatus =
   | 'delivered'
   | 'cancelled';
 
-export type PaymentStatus = 'pending' | 'collected' | 'settled';
+export type PaymentStatus =
+  | 'unpaid'
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'refunded'
+  | 'collected'
+  | 'settled';
+
+export type OrderType = 'regular' | 'preorder';
+export type PaymentMethod = 'cod' | 'zinipay';
+export type ZiniPayChannel = 'bkash' | 'nagad' | 'rocket' | 'upay' | 'card' | 'zinipay' | 'cod';
+
 
 export type UserRole = 'customer' | 'admin';
 
@@ -210,8 +222,21 @@ export interface Order {
   promo_code?: string;
   total_amount: number;
   status: OrderStatus;
-  payment_method: 'cod';
+  order_type?: OrderType;
+  payment_method: PaymentMethod;
   payment_status?: PaymentStatus;
+  payment_provider?: 'zinipay' | 'cod';
+  payment_gateway_method?: ZiniPayChannel;
+  invoice_id?: string;
+  transaction_id?: string;
+  paid_amount?: number;
+  paid_at?: string;
+  refunded_at?: string;
+  refund_reason?: string;
+  preorder_date?: string;
+  preorder_slot?: string;
+  preorder_slot_id?: string;
+  preorder_awaiting_payment?: boolean;
   assigned_rider_id?: string;
   assigned_rider_name?: string;
   assigned_rider_phone?: string;
@@ -226,6 +251,65 @@ export interface Order {
   admin_unlocked_for_riders?: boolean;
   items: OrderItem[];
   created_at: string;
+  updated_at: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  order_id: string;
+  order_code: string;
+  order_type: OrderType;
+  invoice_id: string;
+  transaction_id?: string;
+  provider: 'zinipay' | 'cod';
+  payment_method: ZiniPayChannel;
+  amount: number;
+  currency: 'BDT';
+  status: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
+  customer_name: string;
+  customer_phone: string;
+  preorder_date?: string;
+  preorder_slot?: string;
+  preorder_slot_id?: string;
+  verified_at?: string;
+  refunded_at?: string;
+  refund_reason?: string;
+  failure_reason?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaymentAuditLog {
+  id: string;
+  transaction_id?: string;
+  invoice_id?: string;
+  order_id?: string;
+  order_code: string;
+  event_type:
+    | 'PAYMENT_INITIATED'
+    | 'SLOT_RESERVED'
+    | 'PAYMENT_VERIFIED_PAID'
+    | 'PAYMENT_FAILED'
+    | 'PAYMENT_CANCELLED'
+    | 'DUPLICATE_PAYMENT_BLOCKED'
+    | 'WEBHOOK_RECEIVED'
+    | 'PAYMENT_REFUNDED'
+    | 'COD_RECORDED';
+  actor: 'customer' | 'system' | 'zinipay_webhook' | 'admin' | 'rider';
+  previous_status?: string;
+  new_status: string;
+  amount: number;
+  details: string;
+  created_at: string;
+}
+
+export interface PreorderSlotReservation {
+  id: string;
+  slot_key: string;
+  preorder_date: string;
+  preorder_slot: string;
+  reserved_count: number;
+  max_capacity: number;
   updated_at: string;
 }
 

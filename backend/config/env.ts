@@ -33,4 +33,17 @@ export const ENV = {
     process.env.RTCOM_API_KEY || '3d61d3b0d1aa1ae67c853d82ac3d497c830884ca'
   ).trim(),
   RTCOM_SENDER_ID: (process.env.RTCOM_SENDER_ID || '8809648906860').trim(),
+
+  // ZiniPay Payment Gateway Credentials (Strictly Server-Only)
+  ZINIPAY_API_KEY: (
+    process.env.ZINIPAY_API_KEY ||
+    process.env.ZINI_API_KEY ||
+    ''
+  ).trim(),
+  ZINIPAY_BASE_URL: (
+    process.env.ZINIPAY_BASE_URL || 'https://api.zinipay.com'
+  ).trim().replace(/\/+$/, ''),
+  ZINIPAY_BRAND_ID: (process.env.ZINIPAY_BRAND_ID || '').trim(),
+  ZINIPAY_WEBHOOK_SECRET: (process.env.ZINIPAY_WEBHOOK_SECRET || '').trim(),
 };
+

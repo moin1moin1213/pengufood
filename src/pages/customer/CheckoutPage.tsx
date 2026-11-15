@@ -1,6 +1,9 @@
 import confetti from 'canvas-confetti';
 import {
   ArrowLeft,
+  CalendarClock,
+  Check,
+  CreditCard,
   Lock,
   MapPin,
   Navigation,
@@ -23,7 +26,9 @@ import {
   reverseGeocodeOsm,
   saveCustomerCoordinates,
 } from '../../services/geo';
-import { Store } from '../../services/store';
+import { PaymentClient } from '../../services/paymentClient';
+import { Store, subscribeToStore } from '../../services/store';
+import { OrderType, PaymentMethod } from '../../types';
 import { triggerAutoWhatsAppOrder } from '../../utils/whatsapp';
 
 interface CheckoutPageProps {
@@ -75,8 +80,55 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
   const [instructions, setInstructions] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('zinipay');
+  const [storeTick, setStoreTick] = useState(0);
+
+  useEffect(() => {
+    const unsub = subscribeToStore(() => {
+      setStoreTick((t) => t + 1);
+    });
+    return () => unsub();
+  }, []);
+
+  // Automatically determine if the shop is closed -> Pre-order only when shop is closed
+  const isShopClosed = useMemo(() => {
+    return items.some((item) => {
+      const r = Store.getRestaurantById(item.food.restaurant_id);
+      return r ? !r.is_active : false;
+    });
+  }, [items]);
+
+  // Check if customer previously placed an order and did not receive it -> hide COD on next orders
+  const hasUnreceivedOrderHistory = useMemo(() => {
+    const countByPhoneOrUser = Store.getCustomerUnreceivedCount(
+      phone || currentUser?.phone,
+      currentUser?.id
+    );
+    if (countByPhoneOrUser > 0) return true;
+    const guestSessionOrders = Store.getCustomerVisibleOrders(null);
+    return guestSessionOrders.some(
+      (o) =>
+        o.customer_not_received === true ||
+        (o.status === 'cancelled' &&
+          o.cancel_reason !== 'restaurant_cancelled' &&
+          o.cancel_reason !== 'cleared_by_admin')
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, currentUser?.phone, currentUser?.id, storeTick]);
+
+  const orderType: OrderType = isShopClosed ? 'preorder' : 'regular';
+  const isCodDisabled = orderType === 'preorder' || hasUnreceivedOrderHistory;
+
   const addressRef = useRef(address);
   addressRef.current = address;
+
+  // Enforce strict rule: Pre-orders or customers with unreceived orders MUST use online payment (COD is hidden)
+  useEffect(() => {
+    if (isCodDisabled && paymentMethod !== 'zinipay') {
+      setPaymentMethod('zinipay');
+    }
+  }, [isCodDisabled, paymentMethod]);
 
   // Identify ordered restaurant for GPS distance calculation
   const orderedRestaurant = useMemo(() => {
@@ -249,6 +301,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       return;
     }
 
+    // Strict rule: Pre-orders or customers with unreceived history always use online payment
+    const effectivePaymentMethod: PaymentMethod =
+      isCodDisabled ? 'zinipay' : paymentMethod;
+
     // Resolve customer coordinates cleanly with selected city fallback if GPS permission isn't granted
     let activeCoords = customerCoords;
     if (
@@ -303,7 +359,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
           restaurantCoords.lng
         );
 
+      const autoPreorderDate = new Date().toISOString().slice(0, 10);
+      const autoSlotId = 'slot-shop-open';
+      const autoSlotLabel = 'দোকান খুললেই ডেলিভারি';
+
+      // Note: Pre-orders start as status: 'pending' and payment_status: 'unpaid' (not confirmed until server-side verification)
       const newOrder = Store.createOrder({
+        order_type: orderType,
         city_id: selectedCity.id,
         city_name: cityNameLabel,
         customer_id: currentUser?.id,
@@ -324,15 +386,67 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         promo_code: appliedPromo?.code,
         total_amount: effectiveGrandTotal,
         status: 'pending',
-        payment_method: 'cod',
-        payment_status: 'pending',
+        payment_method: effectivePaymentMethod,
+        payment_status: 'unpaid',
+        payment_provider: effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+        payment_gateway_method:
+          effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+        preorder_date: orderType === 'preorder' ? autoPreorderDate : undefined,
+        preorder_slot: orderType === 'preorder' ? autoSlotLabel : undefined,
+        preorder_slot_id: orderType === 'preorder' ? autoSlotId : undefined,
+        preorder_awaiting_payment: orderType === 'preorder',
         vehicle_preference: vehiclePreference,
         items: orderItems,
       });
 
+      // Initiate server-side payment session (ZiniPay or COD ledger)
+      const paymentInit = await PaymentClient.initiateZiniPaySession({
+        orderId: newOrder.id,
+        orderCode: newOrder.order_code,
+        orderType,
+        paymentMethod: effectivePaymentMethod,
+        preferredChannel:
+          effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+        amount: effectiveGrandTotal,
+        customerName: customerName.trim(),
+        customerPhone: cleanPhone,
+        preorderDate: orderType === 'preorder' ? autoPreorderDate : undefined,
+        preorderSlotId: orderType === 'preorder' ? autoSlotId : undefined,
+        preorderSlotLabel: orderType === 'preorder' ? autoSlotLabel : undefined,
+      });
+
+      if (!paymentInit.success) {
+        setErrorMsg(
+          paymentInit.message ||
+            (lang === 'bn'
+              ? 'পেমেন্ট সেশন তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+              : 'Could not initiate payment session. Please try again.')
+        );
+        setIsSubmitting(false);
+        return;
+      }
+
       clearCart();
 
-      // Trigger Auto WhatsApp order confirmation message
+      // If Online Payment via ZiniPay -> Redirect to ZiniPay payment URL (hosted or external)
+      if (effectivePaymentMethod === 'zinipay' && paymentInit.paymentUrl) {
+        if (
+          paymentInit.paymentUrl.startsWith('http') &&
+          typeof window !== 'undefined' &&
+          !paymentInit.paymentUrl.startsWith(window.location.origin)
+        ) {
+          window.location.href = paymentInit.paymentUrl;
+          return;
+        }
+        const localPath = paymentInit.paymentUrl.replace(
+          typeof window !== 'undefined' ? window.location.origin : '',
+          ''
+        );
+        navigate(localPath || `/payment/zinipay/${paymentInit.invoiceId}`);
+        return;
+      }
+
+      // Regular COD Order -> Trigger WhatsApp & Confetti and navigate to order tracking
       const siteSettings = Store.getSiteSettings();
       triggerAutoWhatsAppOrder(
         newOrder,
@@ -381,7 +495,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         </div>
 
         {errorMsg && (
-          <div className="p-3.5 rounded-2xl bg-red-50 text-xs text-red-700 font-semibold">
+          <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold">
             {errorMsg}
           </div>
         )}
@@ -390,162 +504,264 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
           onSubmit={handleSubmitOrder}
           className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-start"
         >
-          {/* Customer & Address Details matching Screen #10 */}
-          <div className="md:col-span-7 bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
-            <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <User className="w-4 h-4 text-[#FF6B1A]" />
-              <span>{t('checkout.customer_info')}</span>
-            </h3>
+          {/* Left Column: Pre-order (only when shop is closed), Customer Details, Payment Selection */}
+          <div className="md:col-span-7 space-y-5">
+            {orderType === 'preorder' && (
+              <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)]">
+                <div className="w-full px-4 py-3.5 rounded-2xl border-2 border-emerald-600 bg-emerald-50/40 flex items-center justify-between">
+                  <span className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-emerald-600" />
+                    <span>{lang === 'bn' ? 'Pre-order (প্রি-অর্ডার)' : 'Pre-order'}</span>
+                  </span>
+                  <span className="w-5 h-5 rounded-md border-2 bg-emerald-600 border-emerald-600 text-white flex items-center justify-center">
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  </span>
+                </div>
+              </div>
+            )}
 
-            {/* Name */}
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                {t('checkout.name')} <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder={t('checkout.name_placeholder')}
-                className="w-full px-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
-              />
-            </div>
+            {/* 2. Customer & Address Details */}
+            <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
+              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
+                <User className="w-4 h-4 text-[#FF6B1A]" />
+                <span>{t('checkout.customer_info')}</span>
+              </h3>
 
-            {/* Phone */}
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                {t('checkout.phone')} <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FF6B1A]" />
+              {/* Name */}
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                  {t('checkout.name')} <span className="text-red-500">*</span>
+                </label>
                 <input
-                  type="tel"
+                  type="text"
                   required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder={t('checkout.phone_placeholder')}
-                  className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 font-mono font-semibold focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder={t('checkout.name_placeholder')}
+                  className="w-full px-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
+                />
+              </div>
+
+              {/* Phone */}
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                  {t('checkout.phone')} <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FF6B1A]" />
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={t('checkout.phone_placeholder')}
+                    className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 font-mono font-semibold focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Multi-City & Area Dropdowns */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                    {lang === 'bn' ? 'শহর / উপজেলা নির্বাচন করুন' : 'Select City / Upazila'}{' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FF6B1A]" />
+                    <select
+                      value={selectedCity.id}
+                      onChange={(e) => {
+                        const city = activeCities.find((c) => c.id === e.target.value);
+                        if (city) setSelectedCity(city);
+                      }}
+                      className="w-full pl-10 pr-3 py-3 rounded-2xl bg-[#FFF0E6]/60 text-xs sm:text-sm font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
+                    >
+                      {activeCities.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {lang === 'bn' ? c.name_bn : c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                    {t('checkout.delivery_area')} <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <select
+                      value={selectedArea.id}
+                      onChange={(e) => {
+                        const area = availableAreas.find((a) => a.id === e.target.value);
+                        if (area) setSelectedArea(area);
+                      }}
+                      className="w-full pl-10 pr-3 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
+                    >
+                      {availableAreas.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {lang === 'bn' ? a.name_bn : a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Full Street Address */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-600">
+                    {t('checkout.address')} <span className="text-red-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleUseCurrentLocation(true)}
+                    disabled={isLocating}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFF0E6] text-[11px] font-bold text-[#FF6B1A] hover:bg-orange-100 cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    <Navigation className={`w-3 h-3 ${isLocating ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isLocating
+                        ? lang === 'bn'
+                          ? 'লোকেশন খুঁজছে...'
+                          : 'Detecting...'
+                        : lang === 'bn'
+                        ? 'বর্তমান লোকেশন ব্যবহার করুন'
+                        : 'Use Current Location'}
+                    </span>
+                  </button>
+                </div>
+                <textarea
+                  required
+                  rows={2}
+                  value={address}
+                  onChange={(e) => {
+                    setAddress(e.target.value);
+                    if (locationHint) setLocationHint('');
+                  }}
+                  placeholder={t('checkout.address_placeholder')}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
+                />
+                {locationHint && (
+                  <p className="mt-1 text-[11px] font-medium text-amber-700">{locationHint}</p>
+                )}
+              </div>
+
+              {/* Special Instructions & Food Preferences Textarea */}
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                  {lang === 'bn'
+                    ? 'বিশেষ নির্দেশনা (ঐচ্ছিক)'
+                    : 'Special Instructions (Optional)'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  placeholder={
+                    lang === 'bn'
+                      ? 'যেমন: মরিচ একটু কম দেবেন, দরজায় বেল দেবেন না ইত্যাদি...'
+                      : 'e.g. Less spicy, do not ring doorbell, delivery to 3rd floor...'
+                  }
+                  className="w-full px-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
                 />
               </div>
             </div>
 
-            {/* Multi-City & Area Dropdowns */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                  {lang === 'bn' ? 'শহর / উপজেলা নির্বাচন করুন' : 'Select City / Upazila'}{' '}
-                  <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#FF6B1A]" />
-                  <select
-                    value={selectedCity.id}
-                    onChange={(e) => {
-                      const city = activeCities.find((c) => c.id === e.target.value);
-                      if (city) setSelectedCity(city);
-                    }}
-                    className="w-full pl-10 pr-3 py-3 rounded-2xl bg-[#FFF0E6]/60 text-xs sm:text-sm font-bold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
-                  >
-                    {activeCities.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {lang === 'bn' ? c.name_bn : c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            {/* 3. Payment Method Selection (Clean Online Payment vs COD with right-side tick box) */}
+            <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[#FF6B1A]" />
+                  <span>
+                    {lang === 'bn' ? 'পেমেন্ট মেথড' : 'Payment Method'}
+                  </span>
+                </h3>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                  {t('checkout.delivery_area')} <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <select
-                    value={selectedArea.id}
-                    onChange={(e) => {
-                      const area = availableAreas.find((a) => a.id === e.target.value);
-                      if (area) setSelectedArea(area);
-                    }}
-                    className="w-full pl-10 pr-3 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
-                  >
-                    {availableAreas.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {lang === 'bn' ? a.name_bn : a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Full Street Address */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-600">
-                  {t('checkout.address')} <span className="text-red-500">*</span>
-                </label>
+              <div className="space-y-2.5">
+                {/* Online Payment */}
                 <button
                   type="button"
-                  onClick={() => handleUseCurrentLocation(true)}
-                  disabled={isLocating}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFF0E6] text-[11px] font-bold text-[#FF6B1A] hover:bg-orange-100 cursor-pointer disabled:opacity-50 transition-colors"
+                  onClick={() => setPaymentMethod('zinipay')}
+                  className={`w-full px-4 py-3.5 rounded-2xl border-2 flex items-center justify-between transition-all cursor-pointer ${
+                    paymentMethod === 'zinipay' || isCodDisabled
+                      ? 'border-emerald-600 bg-emerald-50/40'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
                 >
-                  <Navigation className={`w-3 h-3 ${isLocating ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isLocating
-                      ? lang === 'bn'
-                        ? 'লোকেশন খুঁজছে...'
-                        : 'Detecting...'
-                      : lang === 'bn'
-                      ? 'বর্তমান লোকেশন ব্যবহার করুন'
-                      : 'Use Current Location'}
+                  <span className="text-sm font-extrabold text-slate-900">
+                    {lang === 'bn' ? 'Online Payment (অনলাইন পেমেন্ট)' : 'Online Payment'}
+                  </span>
+                  <span
+                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
+                      paymentMethod === 'zinipay' || isCodDisabled
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {(paymentMethod === 'zinipay' || isCodDisabled) && (
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    )}
                   </span>
                 </button>
-              </div>
-              <textarea
-                required
-                rows={2}
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  if (locationHint) setLocationHint('');
-                }}
-                placeholder={t('checkout.address_placeholder')}
-                className="w-full px-4 py-2.5 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
-              />
-              {locationHint && (
-                <p className="mt-1 text-[11px] font-medium text-amber-700">{locationHint}</p>
-              )}
-            </div>
 
-            {/* Special Instructions & Food Preferences Textarea */}
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                {lang === 'bn'
-                  ? 'বিশেষ নির্দেশনা (ঐচ্ছিক)'
-                  : 'Special Instructions (Optional)'}
-              </label>
-              <textarea
-                rows={3}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-                placeholder={
-                  lang === 'bn'
-                    ? 'যেমন: মরিচ একটু কম দেবেন, দরজায় বেল দেবেন না ইত্যাদি...'
-                    : 'e.g. Less spicy, do not ring doorbell, delivery to 3rd floor...'
-                }
-                className="w-full px-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
-              />
+                {/* COD (Hidden for Pre-orders and for customers who previously did not receive an order) */}
+                {!isCodDisabled && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('cod')}
+                    className={`w-full px-4 py-3.5 rounded-2xl border-2 flex items-center justify-between transition-all cursor-pointer ${
+                      paymentMethod === 'cod'
+                        ? 'border-[#FF6B1A] bg-[#FFF0E6]/40'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="text-sm font-extrabold text-slate-900">
+                      {lang === 'bn' ? 'COD (ক্যাশ অন ডেলিভারি)' : 'COD'}
+                    </span>
+                    <span
+                      className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
+                        paymentMethod === 'cod'
+                          ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
+                          : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {paymentMethod === 'cod' && (
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      )}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
           {/* Right Summary & Submit */}
           <div className="md:col-span-5 bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
-            <h3 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-2.5">
-              {t('order.summary')}
-            </h3>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {t('order.summary')}
+              </h3>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                  orderType === 'preorder'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-orange-100 text-[#FF6B1A]'
+                }`}
+              >
+                {orderType === 'preorder'
+                  ? lang === 'bn'
+                    ? 'প্রি-অর্ডার'
+                    : 'Pre-order'
+                  : lang === 'bn'
+                  ? 'রেগুলার অর্ডার'
+                  : 'Regular Order'}
+              </span>
+            </div>
 
             {/* Items summary */}
             <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
@@ -629,11 +845,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3.5 px-5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-[0.98] disabled:opacity-70 text-white text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 cursor-pointer"
+                className={`w-full py-3.5 px-5 rounded-full active:scale-[0.98] disabled:opacity-70 text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                  paymentMethod === 'zinipay' || isCodDisabled
+                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)]'
+                    : 'bg-[#FF6B1A] hover:bg-[#E85B0D] shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)]'
+                }`}
               >
                 <Lock className="w-4 h-4" />
                 <span>
-                  {isSubmitting ? t('checkout.submitting') : t('checkout.place_order')}
+                  {isSubmitting
+                    ? t('checkout.submitting')
+                    : paymentMethod === 'zinipay' || isCodDisabled
+                    ? lang === 'bn'
+                      ? `পেমেন্ট করুন (৳${effectiveGrandTotal})`
+                      : `Proceed to Pay (৳${effectiveGrandTotal})`
+                    : t('checkout.place_order')}
                 </span>
               </button>
             </div>
@@ -643,3 +869,4 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     </div>
   );
 };
+
