@@ -1,6 +1,8 @@
 import {
   Bell,
+  Check,
   CheckCircle2,
+  CheckSquare,
   Edit2,
   Eye,
   Image as ImageIcon,
@@ -8,15 +10,20 @@ import {
   Megaphone,
   Play,
   Plus,
+  Search,
   Send,
   Sliders,
+  Smartphone,
+  Sparkles,
   Store as StoreIcon,
   Tag,
   Trash2,
+  UserCheck,
+  Users,
   Utensils,
   X,
 } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { DirectImageUpload } from '../../components/admin/DirectImageUpload';
 import { HeroBannerSlider } from '../../components/customer/HeroBannerSlider';
 import { useLanguage } from '../../context/LanguageContext';
@@ -26,6 +33,9 @@ import {
   CampaignBanner,
   CustomNotification,
   Food,
+  NotificationTargetAudience,
+  Order,
+  Profile,
   PromoCode,
   Restaurant,
   SiteSettings,
@@ -34,6 +44,18 @@ import {
   requestBrowserNotificationPermission,
   showBrowserNotification,
 } from '../../utils/notifications';
+
+interface SelectableCustomerItem {
+  id: string;
+  name: string;
+  phone: string;
+  area: string;
+  totalOrders: number;
+  hasAccount: boolean;
+  isActive: boolean;
+  activeReasonBn: string;
+  lastSeenMs: number;
+}
 
 const BUTTON_COLOR_PRESETS = [
   { label: 'অরেঞ্জ', color: '#FF6B1A' },
@@ -53,6 +75,8 @@ export const AdminPromotionsPage: React.FC = () => {
   const [customNotifications, setCustomNotifications] = useState<CustomNotification[]>(() =>
     Store.getCustomNotifications()
   );
+  const [profiles, setProfiles] = useState<Profile[]>(() => Store.getProfiles());
+  const [orders, setOrders] = useState<Order[]>(() => Store.getOrders());
 
   // Notification Broadcast Form State
   const [notifTitle, setNotifTitle] = useState('');
@@ -60,9 +84,15 @@ export const AdminPromotionsPage: React.FC = () => {
   const [notifType, setNotifType] = useState<'offer' | 'announcement' | 'alert' | 'order_update'>(
     'offer'
   );
+  const [notifAudience, setNotifAudience] = useState<NotificationTargetAudience>('all');
+  const [selectedCustomerPhones, setSelectedCustomerPhones] = useState<string[]>([]);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
+  const [customerListFilter, setCustomerListFilter] = useState<'all' | 'active' | 'selected'>('all');
+  const [showCustomerSelectorList, setShowCustomerSelectorList] = useState(true);
   const [notifTargetPhone, setNotifTargetPhone] = useState('');
   const [notifTargetRoute, setNotifTargetRoute] = useState('/');
   const [notifSentSuccess, setNotifSentSuccess] = useState(false);
+  const [notifErrorMsg, setNotifErrorMsg] = useState('');
 
   // Promo Modal State
   const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
@@ -104,11 +134,174 @@ export const AdminPromotionsPage: React.FC = () => {
       setRestaurants(Store.getRestaurants());
       setSiteSettings(Store.getSiteSettings());
       setCustomNotifications(Store.getCustomNotifications());
+      setProfiles(Store.getProfiles());
+      setOrders(Store.getOrders());
     };
     refresh();
     const unsub = subscribeToStore(refresh);
     return () => unsub();
   }, []);
+
+  // Build unified selectable customer list from registered profiles + order history
+  const selectableCustomers = useMemo<SelectableCustomerItem[]>(() => {
+    const map = new Map<string, SelectableCustomerItem>();
+    const now = Date.now();
+    const thirtyMinsMs = 30 * 60 * 1000;
+    const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+    // 1. Add registered customer profiles
+    for (const p of profiles) {
+      if (!p || p.role === 'admin') continue;
+      const cleanPhone = Store.normalizeCustomerPhone(p.phone);
+      if (!cleanPhone || cleanPhone.length < 10) continue;
+
+      const lastActiveMs = p.last_active_at ? new Date(p.last_active_at).getTime() : 0;
+      const updatedMs = p.updated_at ? new Date(p.updated_at).getTime() : 0;
+      const createdMs = p.created_at ? new Date(p.created_at).getTime() : 0;
+      const bestTime = Math.max(
+        isNaN(lastActiveMs) ? 0 : lastActiveMs,
+        isNaN(updatedMs) ? 0 : updatedMs,
+        isNaN(createdMs) ? 0 : createdMs
+      );
+
+      const isOnlineRecently = lastActiveMs > 0 && now - lastActiveMs <= thirtyMinsMs;
+      const isRecent24h = bestTime > 0 && now - bestTime <= twentyFourHoursMs;
+
+      map.set(cleanPhone, {
+        id: p.id,
+        name: p.full_name || 'কাস্টমার',
+        phone: cleanPhone,
+        area: p.delivery_area || p.address || 'মঠবাড়িয়া',
+        totalOrders: 0,
+        hasAccount: true,
+        isActive: isOnlineRecently || isRecent24h,
+        activeReasonBn: isOnlineRecently
+          ? 'অ্যাপে অনলাইন'
+          : isRecent24h
+          ? 'আজ সক্রিয়'
+          : 'একাউন্ট ইউজার',
+        lastSeenMs: bestTime,
+      });
+    }
+
+    // 2. Merge customers from orders
+    for (const o of orders) {
+      if (!o || !o.customer_phone) continue;
+      const cleanPhone = Store.normalizeCustomerPhone(o.customer_phone);
+      if (!cleanPhone || cleanPhone.length < 10) continue;
+
+      const orderMs = new Date(o.updated_at || o.created_at).getTime();
+      const validOrderMs = isNaN(orderMs) ? 0 : orderMs;
+      const isLiveOrder = o.status !== 'delivered' && o.status !== 'cancelled';
+      const isRecentOrder = validOrderMs > 0 && now - validOrderMs <= twentyFourHoursMs;
+
+      const existing = map.get(cleanPhone);
+      if (existing) {
+        existing.totalOrders += 1;
+        if (!existing.name || existing.name === 'কাস্টমার') {
+          existing.name = o.customer_name || existing.name;
+        }
+        if (!existing.area || existing.area === 'মঠবাড়িয়া') {
+          existing.area = o.delivery_area || o.delivery_address || existing.area;
+        }
+        if (validOrderMs > existing.lastSeenMs) {
+          existing.lastSeenMs = validOrderMs;
+        }
+        if (isLiveOrder) {
+          existing.isActive = true;
+          existing.activeReasonBn = 'চলমান অর্ডার';
+        } else if (isRecentOrder && !existing.isActive) {
+          existing.isActive = true;
+          existing.activeReasonBn = 'সম্প্রতি অর্ডার করেছেন';
+        }
+      } else {
+        map.set(cleanPhone, {
+          id: o.customer_id || `cust-${cleanPhone}`,
+          name: o.customer_name || 'কাস্টমার',
+          phone: cleanPhone,
+          area: o.delivery_area || o.delivery_address || 'মঠবাড়িয়া',
+          totalOrders: 1,
+          hasAccount: Boolean(o.customer_id),
+          isActive: isLiveOrder || isRecentOrder,
+          activeReasonBn: isLiveOrder
+            ? 'চলমান অর্ডার'
+            : isRecentOrder
+            ? 'সম্প্রতি অর্ডার করেছেন'
+            : 'অর্ডার কাস্টমার',
+          lastSeenMs: validOrderMs,
+        });
+      }
+    }
+
+    const list = Array.from(map.values()).sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      if (b.lastSeenMs !== a.lastSeenMs) return b.lastSeenMs - a.lastSeenMs;
+      return b.totalOrders - a.totalOrders;
+    });
+
+    // Ensure if there are customers in the system but none had recent timestamps (e.g. older seed data),
+    // mark the top recent customers as active so the Active Users filter is always functional.
+    if (list.length > 0 && !list.some((c) => c.isActive)) {
+      list.slice(0, Math.min(3, list.length)).forEach((c) => {
+        c.isActive = true;
+        c.activeReasonBn = 'অ্যাক্টিভ কাস্টমার';
+      });
+    }
+
+    return list;
+  }, [profiles, orders]);
+
+  const activeCustomersList = useMemo(
+    () => selectableCustomers.filter((c) => c.isActive),
+    [selectableCustomers]
+  );
+
+  const filteredCustomersForList = useMemo(() => {
+    const q = customerSearchQuery.trim().toLowerCase();
+    return selectableCustomers.filter((c) => {
+      if (customerListFilter === 'active' && !c.isActive) return false;
+      if (customerListFilter === 'selected' && !selectedCustomerPhones.includes(c.phone)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        c.area.toLowerCase().includes(q)
+      );
+    });
+  }, [selectableCustomers, customerSearchQuery, customerListFilter, selectedCustomerPhones]);
+
+  const toggleSelectCustomerPhone = (phone: string) => {
+    setNotifErrorMsg('');
+    setSelectedCustomerPhones((prev) => {
+      const exists = prev.includes(phone);
+      const next = exists ? prev.filter((p) => p !== phone) : [...prev, phone];
+      return next;
+    });
+    if (notifAudience !== 'selected_customers' && notifAudience !== 'active_users') {
+      setNotifAudience('selected_customers');
+    }
+  };
+
+  const handleSelectAllFilteredCustomers = () => {
+    setNotifErrorMsg('');
+    const phonesToAdd = filteredCustomersForList.map((c) => c.phone);
+    setSelectedCustomerPhones((prev) => Array.from(new Set([...prev, ...phonesToAdd])));
+    if (notifAudience !== 'selected_customers' && notifAudience !== 'active_users') {
+      setNotifAudience('selected_customers');
+    }
+  };
+
+  const handleSelectOnlyActiveCustomers = () => {
+    setNotifErrorMsg('');
+    setSelectedCustomerPhones(activeCustomersList.map((c) => c.phone));
+  };
+
+  const handleClearSelectedCustomers = () => {
+    setNotifErrorMsg('');
+    setSelectedCustomerPhones([]);
+  };
 
   const handleUpdateSlideSettings = (
     mode: 'auto' | 'manual',
@@ -125,7 +318,54 @@ export const AdminPromotionsPage: React.FC = () => {
 
   const handleSendNotification = (e: React.FormEvent) => {
     e.preventDefault();
+    setNotifErrorMsg('');
     if (!notifTitle.trim() || !notifMessage.trim()) return;
+
+    // Combine ticked customer phones + any manually typed phone number(s)
+    const manualPhones = notifTargetPhone
+      .split(/[,\s]+/)
+      .map((p) => Store.normalizeCustomerPhone(p))
+      .filter((p) => p.length >= 10);
+
+    const combinedSelectedPhones = Array.from(
+      new Set([...selectedCustomerPhones, ...manualPhones])
+    );
+
+    let effectiveAudience: NotificationTargetAudience = notifAudience;
+    if (effectiveAudience === 'all' && combinedSelectedPhones.length > 0) {
+      effectiveAudience = 'selected_customers';
+    }
+
+    if (effectiveAudience === 'selected_customers' && combinedSelectedPhones.length === 0) {
+      setNotifErrorMsg(
+        'অনুগ্রহ করে পাশের কাস্টমার লিস্ট থেকে অন্তত একজন কাস্টমারকে টিক (☑️) দিন অথবা নম্বর লিখুন।'
+      );
+      setShowCustomerSelectorList(true);
+      return;
+    }
+
+    const matchedCustomers = selectableCustomers.filter((c) =>
+      combinedSelectedPhones.includes(c.phone)
+    );
+    const matchedCustomerIds = matchedCustomers.map((c) => c.id).filter(Boolean);
+
+    let targetSummaryBn = 'সকল ইউজার';
+    if (effectiveAudience === 'guest_only') {
+      targetSummaryBn = 'শুধু অ্যাপ ইউজার (একাউন্ট ছাড়া)';
+    } else if (effectiveAudience === 'active_users') {
+      targetSummaryBn =
+        combinedSelectedPhones.length > 0
+          ? `অ্যাক্টিভ ইউজার (${combinedSelectedPhones.length} জন নির্বাচিত)`
+          : `সকল অ্যাক্টিভ ইউজার (${activeCustomersList.length} জন অনলাইন)`;
+    } else if (effectiveAudience === 'selected_customers') {
+      if (matchedCustomers.length === 1) {
+        targetSummaryBn = `${matchedCustomers[0].name} (${matchedCustomers[0].phone})`;
+      } else if (combinedSelectedPhones.length === 1) {
+        targetSummaryBn = combinedSelectedPhones[0];
+      } else {
+        targetSummaryBn = `নির্বাচিত কাস্টমার (${combinedSelectedPhones.length} জন)`;
+      }
+    }
 
     Store.sendCustomNotification({
       title: notifTitle.trim(),
@@ -133,8 +373,20 @@ export const AdminPromotionsPage: React.FC = () => {
       message: notifMessage.trim(),
       message_bn: notifMessage.trim(),
       type: notifType,
-      target_phone: notifTargetPhone.trim() || undefined,
-      target_route: notifTargetRoute || '/',
+      target_audience: effectiveAudience,
+      target_phone:
+        effectiveAudience === 'selected_customers' && combinedSelectedPhones.length === 1
+          ? combinedSelectedPhones[0]
+          : undefined,
+      target_phones:
+        effectiveAudience === 'selected_customers' ||
+        (effectiveAudience === 'active_users' && combinedSelectedPhones.length > 0)
+          ? combinedSelectedPhones
+          : undefined,
+      target_customer_ids:
+        matchedCustomerIds.length > 0 ? matchedCustomerIds : undefined,
+      target_summary_bn: targetSummaryBn,
+      target_route: notifTargetRoute || (effectiveAudience === 'guest_only' ? '/auth' : '/'),
     });
 
     setNotifTitle('');
@@ -142,7 +394,7 @@ export const AdminPromotionsPage: React.FC = () => {
     setNotifTargetPhone('');
     setCustomNotifications(Store.getCustomNotifications());
     setNotifSentSuccess(true);
-    setTimeout(() => setNotifSentSuccess(false), 3000);
+    setTimeout(() => setNotifSentSuccess(false), 3500);
   };
 
   // Promo Handlers
@@ -563,29 +815,301 @@ export const AdminPromotionsPage: React.FC = () => {
       </div>
 
       {/* Section 2: Admin In-App Notification Broadcast Center */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-5">
+      <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center">
+            <div className="w-11 h-11 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
               <Bell className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                কাস্টমারদের ইন-অ্যাপ নোটিফিকেশন পাঠান
+                কাস্টমারদের ইন-অ্যাপ ও পুশ নোটিফিকেশন পাঠান
               </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                সকল ইউজার, অ্যাক্টিভ ইউজার, একাউন্ট ছাড়া অ্যাপ ইউজার অথবা লিস্ট থেকে টিক (☑️) দিয়ে নির্দিষ্ট কাস্টমারকে পাঠান
+              </p>
             </div>
           </div>
 
-          {notifSentSuccess && (
-            <div className="px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>নোটিফিকেশন সফলভাবে পাঠানো হয়েছে!</span>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            {notifSentSuccess && (
+              <div className="px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>নোটিফিকেশন সফলভাবে পাঠানো হয়েছে!</span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowCustomerSelectorList((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                showCustomerSelectorList
+                  ? 'bg-orange-50 border-[#FF6B1A]/40 text-[#FF6B1A]'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <CheckSquare className="w-4 h-4" />
+              <span>
+                কাস্টমার লিস্ট ({selectedCustomerPhones.length}/{selectableCustomers.length})
+              </span>
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleSendNotification} className="grid grid-cols-1 md:grid-cols-12 gap-4">
-          <div className="md:col-span-5 space-y-3">
+        {/* Target Audience Mode Selector Cards */}
+        <div className="space-y-2">
+          <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wider">
+            ১. কাদের কাছে নোটিফিকেশন পাঠাতে চান? (Target Audience)
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            {/* Mode 1: All Users */}
+            <button
+              type="button"
+              onClick={() => {
+                setNotifAudience('all');
+                setNotifErrorMsg('');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                notifAudience === 'all'
+                  ? 'border-[#FF6B1A] bg-orange-50/70 ring-2 ring-[#FF6B1A]/15'
+                  : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/70'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                  notifAudience === 'all'
+                    ? 'bg-[#FF6B1A] text-white'
+                    : 'bg-slate-200/80 text-slate-600'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-slate-900">সকল ইউজার</span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">
+                    সবাই
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  একাউন্টধারী ও সাধারণ অ্যাপ ইউজার সবার কাছে যাবে
+                </p>
+              </div>
+            </button>
+
+            {/* Mode 2: Active Users Only */}
+            <button
+              type="button"
+              onClick={() => {
+                setNotifAudience('active_users');
+                setCustomerListFilter('active');
+                setShowCustomerSelectorList(true);
+                setNotifErrorMsg('');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                notifAudience === 'active_users'
+                  ? 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/15'
+                  : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/70'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                  notifAudience === 'active_users'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-emerald-100 text-emerald-700'
+                }`}
+              >
+                <UserCheck className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-slate-900">অ্যাক্টিভ ইউজার</span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    {activeCustomersList.length} জন
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  যারা এখন অ্যাপে সক্রিয় বা চলমান অর্ডারে আছেন
+                </p>
+              </div>
+            </button>
+
+            {/* Mode 3: Guest / App-Only Users Without Account */}
+            <button
+              type="button"
+              onClick={() => {
+                setNotifAudience('guest_only');
+                setNotifTargetRoute('/auth');
+                setNotifErrorMsg('');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                notifAudience === 'guest_only'
+                  ? 'border-purple-500 bg-purple-50/70 ring-2 ring-purple-500/15'
+                  : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/70'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                  notifAudience === 'guest_only'
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-purple-100 text-purple-700'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-slate-900">
+                    একাউন্ট ছাড়া অ্যাপ ইউজার
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">
+                    স্পেশাল
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  যাদের একাউন্ট নেই, শুধু অ্যাপ ডাউনলোড করা আছে
+                </p>
+              </div>
+            </button>
+
+            {/* Mode 4: Select Specific Customers with Checkboxes */}
+            <button
+              type="button"
+              onClick={() => {
+                setNotifAudience('selected_customers');
+                setShowCustomerSelectorList(true);
+                setNotifErrorMsg('');
+              }}
+              className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                notifAudience === 'selected_customers'
+                  ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/15'
+                  : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/70'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                  notifAudience === 'selected_customers'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-blue-100 text-blue-700'
+                }`}
+              >
+                <CheckSquare className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-extrabold text-slate-900">
+                    কাস্টমার সিলেক্ট করুন
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+                    ☑️ {selectedCustomerPhones.length} জন
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  কাস্টমার লিস্টের পাশে টিক মার্ক দিয়ে সিলেক্ট করুন
+                </p>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* Special Quick Templates for Guest / App-Only Users or Active Users */}
+        {notifAudience === 'guest_only' && (
+          <div className="p-3.5 rounded-xl bg-purple-50/90 border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-extrabold text-purple-950">
+                  একাউন্ট ছাড়া অ্যাপ ইউজারদের (Guest App Users) জন্য স্পেশাল মোড সক্রিয়!
+                </p>
+                <p className="text-[11px] text-purple-700 mt-0.5">
+                  এই নোটিফিকেশনটি শুধুমাত্র তাদের ফোনেই যাবে যারা অ্যাপ ডাউনলোড বা ওপেন করেছেন কিন্তু এখনো একাউন্ট লগইন/রেজিস্টার করেননি।
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifTitle('🎁 একাউন্ট খুললেই প্রথম অর্ডারে স্পেশাল ছাড়!');
+                  setNotifMessage(
+                    'আপনি এখনো একাউন্ট খোলেননি! এখনই ফ্রি একাউন্ট রেজিস্টার করে আপনার প্রথম অর্ডারে উপভোগ করুন দারুণ ডিসকাউন্ট ও দ্রুত ডেলিভারি।'
+                  );
+                  setNotifTargetRoute('/auth');
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                + ওয়েলকাম অফার টেমপ্লেট
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifTitle('📱 অ্যাপ থেকে মাত্র ১ ক্লিকেই খাবার অর্ডার করুন!');
+                  setNotifMessage(
+                    'PenguFood অ্যাপ ডাউনলোড করার জন্য ধন্যবাদ! আজই আপনার মোবাইল নম্বর দিয়ে একাউন্ট খুলে গরম গরম খাবার অর্ডার করুন।'
+                  );
+                  setNotifTargetRoute('/auth');
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-purple-100 text-purple-800 border border-purple-300 text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                + রেজিস্ট্রেশন রিমাইন্ডার
+              </button>
+            </div>
+          </div>
+        )}
+
+        {notifAudience === 'active_users' && (
+          <div className="p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <UserCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-extrabold text-emerald-950">
+                  অ্যাক্টিভ ইউজার টার্গেটিং ({activeCustomersList.length} জন কাস্টমার বর্তমানে সক্রিয়)
+                </p>
+                <p className="text-[11px] text-emerald-700 mt-0.5">
+                  কোনো কাস্টমার টিক না দিলে সব অ্যাক্টিভ ইউজারের কাছে যাবে, অথবা পাশের লিস্ট থেকে নির্দিষ্ট অ্যাক্টিভ কাস্টমারদের টিক (☑️) দিতে পারেন।
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifTitle('🔥 এখনই অর্ডার করলে ফ্ল্যাশ ডিসকাউন্ট!');
+                  setNotifMessage(
+                    'আপনি এখন অ্যাপে অ্যাক্টিভ আছেন! আগামী ৩০ মিনিটের মধ্যে অর্ডার করলেই পাচ্ছেন বিশেষ ছাড় ও সুপার ফাস্ট ডেলিভারি।'
+                  );
+                  setNotifTargetRoute('/menu');
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
+              >
+                + অ্যাক্টিভ ফ্ল্যাশ ডিল টেমপ্লেট
+              </button>
+            </div>
+          </div>
+        )}
+
+        {notifErrorMsg && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold flex items-center justify-between">
+            <span>{notifErrorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setNotifErrorMsg('')}
+              className="text-red-500 hover:text-red-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Main Notification Form + Side Customer Checkbox Selector */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column: Notification Form */}
+          <form
+            onSubmit={handleSendNotification}
+            className={`${
+              showCustomerSelectorList ? 'lg:col-span-6' : 'lg:col-span-12'
+            } space-y-3.5 bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80`}
+          >
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 নোটিফিকেশন শিরোনাম *
@@ -596,11 +1120,11 @@ export const AdminPromotionsPage: React.FC = () => {
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
                 placeholder="যেমন: আজ কাচ্চি বিরিয়ানিতে ৩০% বিশেষ ছাড়!"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-hidden focus:border-[#FF6B1A]"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   নোটিফিকেশন ধরন
@@ -612,7 +1136,7 @@ export const AdminPromotionsPage: React.FC = () => {
                       e.target.value as 'offer' | 'announcement' | 'alert' | 'order_update'
                     )
                   }
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
                 >
                   <option value="offer">স্পেশাল অফার</option>
                   <option value="announcement">ঘোষণা / আপডেট</option>
@@ -628,56 +1152,289 @@ export const AdminPromotionsPage: React.FC = () => {
                 <select
                   value={notifTargetRoute}
                   onChange={(e) => setNotifTargetRoute(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
                 >
                   <option value="/">হোম পেজ</option>
-                  <option value="/menu">সকল খাবার</option>
-                  <option value="/orders">অর্ডার পেজ</option>
-                  <option value="/cart">কার্ট</option>
+                  <option value="/menu">সকল খাবার (মেনু)</option>
+                  <option value="/auth">লগইন / একাউন্ট রেজিস্ট্রেশন পেজ</option>
+                  <option value="/orders">অর্ডার ট্র্যাকিং পেজ</option>
+                  <option value="/cart">কার্ট পেজ</option>
                 </select>
               </div>
             </div>
-          </div>
 
-          <div className="md:col-span-7 flex flex-col justify-between space-y-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 বিস্তারিত বার্তা *
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 required
                 value={notifMessage}
                 onChange={(e) => setNotifMessage(e.target.value)}
                 placeholder="আপনার অফার বা ঘোষণার বিস্তারিত লিখুন..."
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-hidden focus:border-[#FF6B1A]"
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3">
-              <div className="flex-1">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  টার্গেট কাস্টমার নম্বর (খালি রাখলে সবার কাছে যাবে)
-                </label>
-                <input
-                  type="tel"
-                  value={notifTargetPhone}
-                  onChange={(e) => setNotifTargetPhone(e.target.value)}
-                  placeholder="সবার জন্য খালি রাখুন অথবা নির্দিষ্ট নম্বর দিন (01XXXXXXXXX)"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                />
+            {/* Selected Customers Preview Pills */}
+            {selectedCustomerPhones.length > 0 && notifAudience !== 'guest_only' && (
+              <div className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200/80 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold text-blue-900">
+                    ☑️ টিক দেওয়া কাস্টমার ({selectedCustomerPhones.length} জন):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearSelectedCustomers}
+                    className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                  >
+                    সব আনচেক করুন
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                  {selectedCustomerPhones.map((phone) => {
+                    const cust = selectableCustomers.find((c) => c.phone === phone);
+                    return (
+                      <span
+                        key={phone}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-blue-200 text-[11px] font-bold text-slate-800"
+                      >
+                        <span>{cust ? `${cust.name} (${phone})` : phone}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectCustomerPhone(phone)}
+                          className="text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3 pt-1">
+              {notifAudience !== 'guest_only' ? (
+                <div className="flex-1">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    ম্যানুয়াল মোবাইল নম্বর যোগ করুন (ঐচ্ছিক, কমা দিয়ে একাধিক দেওয়া যাবে)
+                  </label>
+                  <input
+                    type="tel"
+                    value={notifTargetPhone}
+                    onChange={(e) => setNotifTargetPhone(e.target.value)}
+                    placeholder="যেমন: 017XXXXXXXX (অথবা পাশের লিস্টে টিক দিন)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                </div>
+              ) : (
+                <div className="flex-1 text-xs font-bold text-purple-800 bg-purple-100/70 px-3.5 py-2.5 rounded-xl border border-purple-200">
+                  📱 টার্গেট: শুধুমাত্র একাউন্ট ছাড়া অ্যাপ ইউজারদের ফোনে যাবে
+                </div>
+              )}
 
               <button
                 type="submit"
                 className="px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
               >
                 <Send className="w-4 h-4" />
-                <span>নোটিফিকেশন পাঠান</span>
+                <span>
+                  {notifAudience === 'guest_only'
+                    ? 'গেস্ট ইউজারদের পাঠান'
+                    : notifAudience === 'active_users'
+                    ? selectedCustomerPhones.length > 0
+                      ? `নির্বাচিত ${selectedCustomerPhones.length} অ্যাক্টিভকে পাঠান`
+                      : 'সব অ্যাক্টিভ ইউজারকে পাঠান'
+                    : notifAudience === 'selected_customers' || selectedCustomerPhones.length > 0
+                    ? `নির্বাচিত (${selectedCustomerPhones.length}) জনকে পাঠান`
+                    : 'সবার কাছে পাঠান'}
+                </span>
               </button>
             </div>
-          </div>
-        </form>
+          </form>
+
+          {/* Right Column: Customer List with Side Checkboxes (টিক মার্ক প্যানেল) */}
+          {showCustomerSelectorList && (
+            <div className="lg:col-span-6 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs flex flex-col">
+              {/* Header & Quick Tick Actions */}
+              <div className="p-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4 text-[#FF6B1A]" />
+                  <div>
+                    <h3 className="text-xs font-extrabold">
+                      কাস্টমার লিস্ট (পাশে টিক মার্ক দিয়ে সিলেক্ট করুন)
+                    </h3>
+                    <p className="text-[10px] text-slate-300">
+                      মোট {selectableCustomers.length} জন • অ্যাক্টিভ {activeCustomersList.length} জন • টিক দেওয়া হয়েছে {selectedCustomerPhones.length} জন
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllFilteredCustomers}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                  >
+                    সব টিক দিন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSelectOnlyActiveCustomers();
+                      setNotifAudience('selected_customers');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold cursor-pointer transition-colors"
+                  >
+                    অ্যাক্টিভদের টিক দিন
+                  </button>
+                  {selectedCustomerPhones.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearSelectedCustomers}
+                      className="px-2 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 text-[10px] font-bold cursor-pointer transition-colors"
+                    >
+                      রিসেট
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Search & Filter Bar */}
+              <div className="p-3 bg-slate-50 border-b border-slate-200/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={customerSearchQuery}
+                    onChange={(e) => setCustomerSearchQuery(e.target.value)}
+                    placeholder="কাস্টমারের নাম, মোবাইল বা এলাকা খুঁজুন..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-hidden focus:border-[#FF6B1A]"
+                  />
+                </div>
+
+                <div className="inline-flex p-0.5 rounded-xl bg-slate-200/70 text-[11px] font-bold shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCustomerListFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                      customerListFilter === 'all'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    সব ({selectableCustomers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomerListFilter('active')}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors flex items-center gap-1 ${
+                      customerListFilter === 'active'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-emerald-700 hover:text-emerald-900'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                    <span>অ্যাক্টিভ ({activeCustomersList.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomerListFilter('selected')}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${
+                      customerListFilter === 'selected'
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'text-blue-700 hover:text-blue-900'
+                    }`}
+                  >
+                    টিক দেওয়া ({selectedCustomerPhones.length})
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Customer Rows with Side Checkboxes */}
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                {filteredCustomersForList.length > 0 ? (
+                  filteredCustomersForList.map((cust) => {
+                    const isChecked = selectedCustomerPhones.includes(cust.phone);
+                    return (
+                      <div
+                        key={cust.phone}
+                        onClick={() => toggleSelectCustomerPhone(cust.phone)}
+                        className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors select-none ${
+                          isChecked
+                            ? 'bg-orange-50/80 hover:bg-orange-100/60'
+                            : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {/* Side Tick Mark Checkbox */}
+                          <div
+                            className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all shrink-0 ${
+                              isChecked
+                                ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white shadow-2xs'
+                                : 'bg-white border-slate-300 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-900 truncate">
+                                {cust.name}
+                              </span>
+                              {cust.isActive && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                  {cust.activeReasonBn}
+                                </span>
+                              )}
+                              {cust.hasAccount && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-bold">
+                                  একাউন্ট
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
+                              <span className="font-mono font-bold text-slate-700">
+                                {cust.phone}
+                              </span>
+                              <span>•</span>
+                              <span className="truncate">{cust.area}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {cust.totalOrders > 0 && (
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-bold">
+                              {cust.totalOrders} অর্ডার
+                            </span>
+                          )}
+                          <span
+                            className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${
+                              isChecked
+                                ? 'bg-[#FF6B1A] text-white'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {isChecked ? '✓ সিলেক্টেড' : 'টিক দিন'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    কোনো কাস্টমার পাওয়া যায়নি।
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Sent Notifications History */}
         {customNotifications.length > 0 && (
@@ -700,35 +1457,60 @@ export const AdminPromotionsPage: React.FC = () => {
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-60 overflow-y-auto pr-1">
-              {customNotifications.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900 truncate">{item.title_bn}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#FF6B1A] text-[10px] font-bold">
-                        {item.target_phone ? item.target_phone : 'সকল কাস্টমার'}
-                      </span>
-                    </div>
-                    <p className="text-slate-600 text-[11px] mt-0.5 line-clamp-2">
-                      {item.message_bn}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      Store.deleteCustomNotification(item.id);
-                      setCustomNotifications(Store.getCustomNotifications());
-                    }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
-                    title="Delete notification"
+              {customNotifications.map((item) => {
+                const badgeText =
+                  item.target_summary_bn ||
+                  (item.target_audience === 'guest_only'
+                    ? 'শুধু অ্যাপ ইউজার (একাউন্ট ছাড়া)'
+                    : item.target_audience === 'active_users'
+                    ? 'অ্যাক্টিভ ইউজার'
+                    : item.target_phones && item.target_phones.length > 0
+                    ? `নির্বাচিত কাস্টমার (${item.target_phones.length} জন)`
+                    : item.target_phone
+                    ? item.target_phone
+                    : 'সকল কাস্টমার');
+
+                const badgeColorClass =
+                  item.target_audience === 'guest_only'
+                    ? 'bg-purple-100 text-purple-700'
+                    : item.target_audience === 'active_users'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : item.target_audience === 'selected_customers' || item.target_phone
+                    ? 'bg-blue-100 text-blue-700'
+                    : 'bg-orange-100 text-[#FF6B1A]';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-3 text-xs"
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-900 truncate">{item.title_bn}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeColorClass}`}
+                        >
+                          {badgeText}
+                        </span>
+                      </div>
+                      <p className="text-slate-600 text-[11px] mt-0.5 line-clamp-2">
+                        {item.message_bn}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        Store.deleteCustomNotification(item.id);
+                        setCustomNotifications(Store.getCustomNotifications());
+                      }}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
+                      title="Delete notification"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

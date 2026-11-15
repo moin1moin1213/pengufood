@@ -162,11 +162,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
   });
 
   useEffect(() => {
+    if (currentUser?.phone || currentUser?.id) {
+      Store.touchCustomerActivity(currentUser.phone || currentUser.id);
+    }
     const unsub = subscribeToStore(() => {
       setTick((prev) => prev + 1);
     });
     return () => unsub();
-  }, []);
+  }, [currentUser?.id, currentUser?.phone]);
 
   // Close notification dropdown on outside click
   useEffect(() => {
@@ -188,18 +191,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
 
     // 0. Custom Notifications Sent by Admin
     const customNotifs = Store.getCustomNotifications();
-    const myPhones = new Set<string>();
-    if (currentUser?.phone) {
-      const cleanP = currentUser.phone.replace(/[^0-9]/g, '');
-      if (cleanP) myPhones.add(cleanP);
-    }
-    myOrders.forEach((o) => {
-      if (o.customer_phone) {
-        const cleanP = o.customer_phone.replace(/[^0-9]/g, '');
-        if (cleanP) myPhones.add(cleanP);
-      }
-    });
-
     const firstVisitTime = getOrInitFirstVisitTime();
     const rawUserCreated = currentUser?.created_at
       ? new Date(currentUser.created_at).getTime()
@@ -210,45 +201,56 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
     customNotifs.forEach((cn) => {
       if (deletedIds.includes(cn.id)) return;
 
-      const targetClean = (cn.target_phone || '').replace(/[^0-9]/g, '');
       const createdTime = new Date(cn.created_at).getTime();
       if (isNaN(createdTime)) return;
 
-      const isTargetedToMe =
-        Boolean(targetClean && myPhones.has(targetClean)) &&
-        (!userCreatedTime || createdTime >= userCreatedTime - 60 * 1000);
+      const matchesViewer = Store.isCustomNotificationForViewer(cn, currentUser, myOrders);
+      if (!matchesViewer) return;
 
-      // Brand-new users should NEVER see general broadcasts sent before their first visit or registration
-      const isRelevantBroadcast = !targetClean && createdTime >= baselineTime;
+      const timeStr = new Date(createdTime).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const isGuestSpecial = cn.target_audience === 'guest_only';
+      const isActiveSpecial = cn.target_audience === 'active_users';
+      const isPersonalTargeted =
+        cn.target_audience === 'selected_customers' ||
+        Boolean(cn.target_phone) ||
+        Boolean(cn.target_phones && cn.target_phones.length > 0);
 
-      if (isTargetedToMe || isRelevantBroadcast) {
-        const timeStr = new Date(createdTime).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
-        list.push({
-          id: cn.id,
-          type:
-            cn.type === 'order_update'
-              ? 'order_confirmed'
-              : cn.type === 'alert'
-              ? 'order_active'
-              : 'offer',
-          titleBn: cn.title_bn || cn.title,
-          titleEn: cn.title || cn.title_bn,
-          descBn: cn.message_bn || cn.message,
-          descEn: cn.message || cn.message_bn,
-          timeLabel: timeStr,
-          timestamp: createdTime,
-          targetRoute: cn.target_route || '/',
-          badgeColor:
-            cn.type === 'alert'
-              ? 'bg-amber-100 text-amber-700'
-              : cn.type === 'order_update'
-              ? 'bg-blue-100 text-blue-700'
-              : 'bg-orange-100 text-[#FF6B1A]',
-        });
-      }
+      list.push({
+        id: cn.id,
+        type:
+          cn.type === 'order_update'
+            ? 'order_confirmed'
+            : cn.type === 'alert'
+            ? 'order_active'
+            : 'offer',
+        titleBn: cn.title_bn || cn.title,
+        titleEn: cn.title || cn.title_bn,
+        descBn:
+          (isGuestSpecial
+            ? '🎁 অ্যাপ ইউজার স্পেশাল: '
+            : isActiveSpecial
+            ? '🟢 অ্যাক্টিভ ইউজার অফার: '
+            : isPersonalTargeted
+            ? '✨ আপনার জন্য বিশেষ বার্তা: '
+            : '') + (cn.message_bn || cn.message),
+        descEn: cn.message || cn.message_bn,
+        timeLabel: timeStr,
+        timestamp: createdTime,
+        targetRoute: cn.target_route || (isGuestSpecial ? '/auth' : '/'),
+        badgeColor:
+          cn.type === 'alert'
+            ? 'bg-amber-100 text-amber-700'
+            : cn.type === 'order_update'
+            ? 'bg-blue-100 text-blue-700'
+            : isGuestSpecial
+            ? 'bg-purple-100 text-purple-700'
+            : isActiveSpecial
+            ? 'bg-emerald-100 text-emerald-700'
+            : 'bg-orange-100 text-[#FF6B1A]',
+      });
     });
 
     myOrders.slice(0, 12).forEach((order) => {

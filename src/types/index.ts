@@ -25,6 +25,7 @@ export interface Profile {
   longitude?: number;
   favorite_food_ids?: string[];
   unreceived_flag_cleared_at?: string;
+  last_active_at?: string;
   created_at: string;
   updated_at?: string;
 }
@@ -321,6 +322,12 @@ export interface DeliverySetting {
   description_bn?: string;
 }
 
+export type NotificationTargetAudience =
+  | 'all'
+  | 'active_users'
+  | 'guest_only'
+  | 'selected_customers';
+
 export interface CustomNotification {
   id: string;
   title: string;
@@ -328,7 +335,11 @@ export interface CustomNotification {
   message: string;
   message_bn: string;
   type: 'offer' | 'announcement' | 'alert' | 'order_update';
+  target_audience?: NotificationTargetAudience;
   target_phone?: string;
+  target_phones?: string[];
+  target_customer_ids?: string[];
+  target_summary_bn?: string;
   target_route?: string;
   created_at: string;
 }

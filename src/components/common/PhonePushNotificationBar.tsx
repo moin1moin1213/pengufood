@@ -237,6 +237,7 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
 
       // Determine active user/rider/partner identity
       let loggedCustomerPhone = '';
+      let loggedCustomerProfile = null;
       let loggedRiderId = '';
       let loggedRestaurantId = '';
 
@@ -245,7 +246,13 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
           const authRaw = localStorage.getItem('pengufood_auth_user');
           if (authRaw) {
             const parsed = JSON.parse(authRaw);
-            if (parsed?.phone) loggedCustomerPhone = String(parsed.phone).trim();
+            if (parsed?.phone) {
+              loggedCustomerPhone = String(parsed.phone).trim();
+              loggedCustomerProfile = parsed;
+              if (role === 'customer') {
+                Store.touchCustomerActivity(loggedCustomerPhone);
+              }
+            }
           }
         } catch {
           // ignore
@@ -405,43 +412,28 @@ export const PhonePushNotificationBar: React.FC<PhonePushNotificationBarProps> =
         }
 
         // 2. Check Custom Broadcast Notifications (from Admin Promotions/Announcements)
-        let firstVisitBaseline = 0;
-        if (typeof window !== 'undefined') {
-          try {
-            const rawFirstVisit = localStorage.getItem('pengufood_first_visit_time_v1');
-            if (rawFirstVisit) {
-              const parsed = parseInt(rawFirstVisit, 10);
-              if (!isNaN(parsed) && parsed > 0) firstVisitBaseline = parsed;
-            } else {
-              firstVisitBaseline = Date.now();
-              localStorage.setItem('pengufood_first_visit_time_v1', String(firstVisitBaseline));
-            }
-          } catch {
-            // ignore
-          }
-        }
-
+        const customerVisibleOrders = Store.getCustomerVisibleOrders(loggedCustomerProfile);
         for (const notif of customNotifs) {
           if (!prevCustomNotifIdsRef.current.has(notif.id)) {
             const notifTime = new Date(notif.created_at).getTime();
             const notifAgeMs = Date.now() - notifTime;
-            // Only push notify if broadcast was created after user's first visit AND within last 5 minutes
+            // Only push notify if broadcast was created within last 5 minutes
             if (
               !isNaN(notifTime) &&
-              notifTime >= firstVisitBaseline &&
-              notifAgeMs >= 0 &&
+              notifAgeMs >= -5000 &&
               notifAgeMs < 300000
             ) {
-              const targetClean = (notif.target_phone || '').replace(/\D/g, '');
-              const matchesTarget =
-                !targetClean ||
-                (cleanCustomerPhone && cleanCustomerPhone.length >= 10 && cleanCustomerPhone === targetClean);
+              const matchesTarget = Store.isCustomNotificationForViewer(
+                notif,
+                loggedCustomerProfile,
+                customerVisibleOrders
+              );
 
               if (matchesTarget && role === 'customer') {
                 showBrowserNotification(notif.title_bn || notif.title || '🔔 PenguFood আপডেট', {
                   body: notif.message_bn || notif.message,
                   tag: `custom-notif-${notif.id}`,
-                  url: notif.target_route || '/',
+                  url: notif.target_route || (notif.target_audience === 'guest_only' ? '/auth' : '/'),
                 });
               }
             }

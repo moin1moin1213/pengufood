@@ -4461,6 +4461,132 @@ export const Store = {
   },
 
   // Custom In-App Notifications Broadcast by Admin
+  normalizeCustomerPhone(raw?: string): string {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length === 13 && digits.startsWith('8801')) {
+      return digits.slice(2);
+    }
+    return digits;
+  },
+  touchCustomerActivity(phoneOrId?: string): void {
+    if (!phoneOrId) return;
+    const cleanPhone = this.normalizeCustomerPhone(phoneOrId);
+    const data = getLocalData();
+    if (!Array.isArray(data.profiles)) return;
+    const idx = data.profiles.findIndex(
+      (p) =>
+        p.id === phoneOrId ||
+        (cleanPhone.length >= 10 && this.normalizeCustomerPhone(p.phone) === cleanPhone)
+    );
+    if (idx < 0) return;
+    const existing = data.profiles[idx];
+    const lastMs = existing.last_active_at ? new Date(existing.last_active_at).getTime() : 0;
+    // Throttle heartbeat writes to once every 45 seconds per profile
+    if (lastMs && Date.now() - lastMs < 45000) return;
+    const nowIso = new Date().toISOString();
+    data.profiles[idx] = {
+      ...existing,
+      last_active_at: nowIso,
+      updated_at: nowIso,
+    };
+    saveLocalData(data);
+  },
+  isCustomNotificationForViewer(
+    notif: CustomNotification,
+    currentUser?: Profile | null,
+    customerOrders?: Order[]
+  ): boolean {
+    if (!notif) return false;
+
+    const hasExplicitPhones =
+      Boolean(notif.target_phone && notif.target_phone.trim()) ||
+      Boolean(Array.isArray(notif.target_phones) && notif.target_phones.length > 0) ||
+      Boolean(Array.isArray(notif.target_customer_ids) && notif.target_customer_ids.length > 0);
+
+    const audience =
+      notif.target_audience || (hasExplicitPhones ? 'selected_customers' : 'all');
+
+    // 1. Guest / App-Only Users (যাদের একাউন্ট নেই, শুধু অ্যাপ ডাউনলোড করা আছে)
+    if (audience === 'guest_only') {
+      return !currentUser;
+    }
+
+    // 2. Selected Specific Customers (টিক মার্ক দিয়ে সিলেক্ট করা কাস্টমার)
+    if (audience === 'selected_customers') {
+      const targetPhoneSet = new Set<string>();
+      if (notif.target_phone) {
+        for (const part of notif.target_phone.split(/[,\s]+/)) {
+          const norm = this.normalizeCustomerPhone(part);
+          if (norm.length >= 10) targetPhoneSet.add(norm);
+        }
+      }
+      if (Array.isArray(notif.target_phones)) {
+        for (const p of notif.target_phones) {
+          const norm = this.normalizeCustomerPhone(p);
+          if (norm.length >= 10) targetPhoneSet.add(norm);
+        }
+      }
+
+      const targetIdSet = new Set<string>(
+        Array.isArray(notif.target_customer_ids) ? notif.target_customer_ids.filter(Boolean) : []
+      );
+
+      if (currentUser?.id && targetIdSet.has(currentUser.id)) {
+        return true;
+      }
+
+      const viewerPhones = new Set<string>();
+      if (currentUser?.phone) {
+        const norm = this.normalizeCustomerPhone(currentUser.phone);
+        if (norm.length >= 10) viewerPhones.add(norm);
+      }
+      if (Array.isArray(customerOrders)) {
+        for (const o of customerOrders) {
+          const norm = this.normalizeCustomerPhone(o?.customer_phone);
+          if (norm.length >= 10) viewerPhones.add(norm);
+        }
+      }
+
+      for (const vp of viewerPhones) {
+        if (targetPhoneSet.has(vp)) return true;
+      }
+      return false;
+    }
+
+    // 3. Active Users Only (যারা বর্তমানে অ্যাপে অ্যাক্টিভ বা চলমান অর্ডারে আছেন)
+    if (audience === 'active_users') {
+      // If specific active customers were also ticked by admin, check if they match OR if no specific phones were restricted
+      if (hasExplicitPhones) {
+        const targetPhoneSet = new Set<string>();
+        for (const p of notif.target_phones || []) {
+          const norm = this.normalizeCustomerPhone(p);
+          if (norm.length >= 10) targetPhoneSet.add(norm);
+        }
+        if (notif.target_phone) {
+          for (const part of notif.target_phone.split(/[,\s]+/)) {
+            const norm = this.normalizeCustomerPhone(part);
+            if (norm.length >= 10) targetPhoneSet.add(norm);
+          }
+        }
+        const targetIdSet = new Set<string>(notif.target_customer_ids || []);
+        if (currentUser?.id && targetIdSet.has(currentUser.id)) return true;
+        const userNorm = this.normalizeCustomerPhone(currentUser?.phone);
+        if (userNorm.length >= 10 && targetPhoneSet.has(userNorm)) return true;
+        if (Array.isArray(customerOrders)) {
+          for (const o of customerOrders) {
+            const norm = this.normalizeCustomerPhone(o?.customer_phone);
+            if (norm.length >= 10 && targetPhoneSet.has(norm)) return true;
+          }
+        }
+        return false;
+      }
+      // General Active Users broadcast: any user currently active in the app session receives it
+      return true;
+    }
+
+    // 4. All Users ('all')
+    return true;
+  },
   getCustomNotifications(): CustomNotification[] {
     const list = getLocalData().custom_notifications || [];
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
