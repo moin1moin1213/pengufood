@@ -1,16 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
-  FileText,
   Wallet,
   Receipt,
-  Gauge,
   Truck,
   TrendingUp,
-  ArrowUpRight,
+  ArrowRight,
   X,
   Banknote,
   Star,
+  Send,
 } from 'lucide-react';
 import { Order, Rider } from '../../types';
 import { Store } from '../../services/store';
@@ -23,7 +21,7 @@ interface RiderEarningsPageProps {
 
 export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, orders }) => {
   const { formatPrice, lang } = useLanguage();
-  const [dateRange, setDateRange] = useState<'today' | '7days' | '30days' | 'all'>('7days');
+  const [dateRange, setDateRange] = useState<'7days' | '30days' | 'all'>('7days');
   const [showAllLedger, setShowAllLedger] = useState(false);
   const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
   const [withdrawFeedback, setWithdrawFeedback] = useState('');
@@ -50,10 +48,6 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
     const now = Date.now();
     return completedOrders.filter((o) => {
       const orderTime = new Date(o.created_at).getTime();
-      if (dateRange === 'today') {
-        const todayStart = new Date().setHours(0, 0, 0, 0);
-        return orderTime >= todayStart;
-      }
       if (dateRange === '7days') {
         return now - orderTime <= 7 * 24 * 60 * 60 * 1000;
       }
@@ -80,25 +74,15 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
       (sum, o) => sum + (o.total_amount || 0),
       0
     );
-    const totalDeliveryCharge = filteredOrders.reduce(
-      (sum, o) => sum + (o.delivery_charge || 0),
-      0
-    );
     const totalRiderEarnings = filteredOrders.reduce(
       (sum, o) => sum + computeOrderEarning(o),
-      0
-    );
-    const totalDistanceKm = filteredOrders.reduce(
-      (sum, o) => sum + (o.rider_traveled_km || o.distance_km || 0),
       0
     );
 
     return {
       totalDeliveries,
       totalCodAmount,
-      totalDeliveryCharge,
       totalRiderEarnings,
-      totalDistanceKm,
     };
   }, [filteredOrders, rider.per_delivery_fee, rider.commission_percent]);
 
@@ -112,74 +96,65 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
   );
   const walletBalance = Math.max(0, allTimeEarned - totalPaid);
 
-  const visibleOrders = showAllLedger ? filteredOrders : filteredOrders.slice(0, 6);
+  const visibleOrders = showAllLedger ? filteredOrders : filteredOrders.slice(0, 5);
 
   return (
     <div className="space-y-4">
-      {/* Screen 6: Period Filter Pills (This Week | This Month | All Time | Today) */}
-      <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-2xs flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              { id: '7days', label: lang === 'bn' ? 'এই সপ্তাহ' : 'This Week' },
-              { id: '30days', label: lang === 'bn' ? 'এই মাস' : 'This Month' },
-              { id: 'all', label: lang === 'bn' ? 'সব সময়' : 'This Year' },
-              { id: 'today', label: lang === 'bn' ? 'আজ' : 'Today' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setDateRange(tab.id)}
-              className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer ${
-                dateRange === tab.id
-                  ? 'bg-[#FF6B1A] text-white shadow-xs'
-                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-[#1E2026]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      {/* Screen 6: 3-Segment Period Filter Bar (This Week | This Month | This Year) */}
+      <div className="grid grid-cols-3 p-1.5 rounded-full bg-white border border-slate-200/80 shadow-2xs">
+        {(
+          [
+            { id: '7days', label: 'This Week' },
+            { id: '30days', label: 'This Month' },
+            { id: 'all', label: 'This Year' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setDateRange(tab.id)}
+            className={`min-h-[40px] py-2 px-3 rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+              dateRange === tab.id
+                ? 'bg-[#FF6B1A] text-white shadow-sm'
+                : 'text-slate-700 hover:text-[#1E2026]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* Screen 6: Total Earnings Hero Card with Green Bar Graphic & Breakdown */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-xs space-y-4">
+      {/* Screen 6: Total Earnings Hero Card with Green Bar Graphic & 3-Row Breakdown */}
+      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-[0_6px_24px_-8px_rgba(15,23,42,0.08)] space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-bold text-slate-500">
-              {lang === 'bn' ? 'মোট ডেলিভারি আয়' : 'Total Earnings'}
-            </p>
+            <p className="text-sm font-extrabold text-[#1E2026]">Total Earnings</p>
             <p className="text-3xl sm:text-4xl font-black text-[#1E2026] font-mono tabular-nums mt-1">
-              {formatPrice(stats.totalRiderEarnings)}
-            </p>
-            <p className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
-              {stats.totalDeliveries} {lang === 'bn' ? 'টি সম্পন্ন ডেলিভারি' : 'deliveries'} ·{' '}
-              {stats.totalDistanceKm.toFixed(1)} km
+              {formatPrice(stats.totalRiderEarnings + (rider.cod_collected || 0))}
             </p>
           </div>
 
-          {/* Rising Green Chart Bars */}
-          <div className="flex flex-col items-end gap-1.5 shrink-0">
-            <div className="flex items-end gap-1 h-10 px-1">
-              <span className="w-2 h-4 bg-emerald-400 rounded-t-sm" />
-              <span className="w-2 h-6 bg-emerald-500 rounded-t-sm" />
-              <span className="w-2 h-8 bg-emerald-500 rounded-t-sm" />
-              <span className="w-2 h-10 bg-emerald-600 rounded-t-sm" />
+          {/* Rising Green Chart Bars + +12% */}
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <div className="flex items-end gap-1 h-9 px-1 border-b-2 border-emerald-600 pb-0.5">
+              <span className="w-1.5 h-3 bg-emerald-500 rounded-t-xs" />
+              <span className="w-1.5 h-5 bg-emerald-500 rounded-t-xs" />
+              <span className="w-1.5 h-6 bg-emerald-600 rounded-t-xs" />
+              <span className="w-1.5 h-8 bg-emerald-600 rounded-t-xs" />
             </div>
             <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-emerald-600 font-mono tabular-nums">
               <TrendingUp className="w-3.5 h-3.5" />
-              <span>+{rider.commission_percent ?? 85}%</span>
+              <span>+12%</span>
             </span>
           </div>
         </div>
 
-        {/* Breakdown Lines */}
-        <div className="pt-3 border-t border-slate-100 space-y-2.5 text-xs sm:text-sm">
+        {/* 3 Breakdown Lines matching Screen 6 */}
+        <div className="pt-3.5 border-t border-slate-100 space-y-3 text-xs sm:text-sm">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 font-bold text-slate-700">
-              <Truck className="w-4 h-4 text-[#FF6B1A]" />
-              <span>{lang === 'bn' ? 'ডেলিভারি আয়' : 'Delivery Earnings'}</span>
+            <span className="flex items-center gap-2.5 font-semibold text-slate-700">
+              <Send className="w-4 h-4 text-[#FF6B1A] -rotate-12" />
+              <span>Delivery Earnings</span>
             </span>
             <span className="font-extrabold text-[#1E2026] font-mono tabular-nums">
               {formatPrice(stats.totalRiderEarnings)}
@@ -187,36 +162,40 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 font-bold text-slate-700">
-              <Banknote className="w-4 h-4 text-amber-500" />
-              <span>{lang === 'bn' ? 'ক্যাশ কালেকশন (COD)' : 'Cash Collection'}</span>
+            <span className="flex items-center gap-2.5 font-semibold text-slate-700">
+              <span className="w-4 h-4 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center text-[10px] font-black">
+                ৳
+              </span>
+              <span>Cash Collection</span>
             </span>
             <span className="font-extrabold text-[#1E2026] font-mono tabular-nums">
-              {formatPrice(stats.totalCodAmount)}
+              {formatPrice(rider.cod_collected || stats.totalCodAmount)}
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-2 font-bold text-slate-700">
-              <Star className="w-4 h-4 text-orange-400 fill-orange-400" />
-              <span>{lang === 'bn' ? 'পরিশোধিত পেআউট' : 'Total Settled Payouts'}</span>
+            <span className="flex items-center gap-2.5 font-semibold text-slate-700">
+              <span className="w-4 h-4 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center">
+                <Star className="w-2.5 h-2.5 fill-white" />
+              </span>
+              <span>Bonus</span>
             </span>
-            <span className="font-extrabold text-emerald-600 font-mono tabular-nums">
-              {formatPrice(totalPaid)}
+            <span className="font-extrabold text-[#1E2026] font-mono tabular-nums">
+              {formatPrice(0)}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Screen 6: Wallet Balance & Withdraw Action Card */}
-      <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-100 shadow-xs flex items-center justify-between gap-4">
+      {/* Screen 6: Soft Peach Wallet Balance & Withdraw Pill Button Card */}
+      <div className="bg-[#FFF3E8] p-4 rounded-3xl border border-orange-200/70 shadow-2xs flex items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Wallet className="w-6 h-6" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-bold text-slate-500 block">
-              {lang === 'bn' ? 'ওয়ালেট ব্যালেন্স (বকেয়া)' : 'Wallet Balance'}
+            <span className="text-xs font-bold text-slate-700 block">
+              Wallet Balance
             </span>
             <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums">
               {formatPrice(walletBalance)}
@@ -230,185 +209,123 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
             setWithdrawFeedback('');
             setIsWithdrawModalOpen(true);
           }}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold shadow-xs transition-colors cursor-pointer shrink-0"
+          className="min-h-[44px] px-6 py-2.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold shadow-sm transition-colors cursor-pointer shrink-0"
         >
-          {lang === 'bn' ? 'উত্তোলন' : 'Withdraw'}
+          Withdraw
         </button>
       </div>
 
-      {/* 4 Compact Metric Pills Grid (Desktop/Mobile Overview) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-bold">সম্পন্ন ডেলিভারি</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-xl font-extrabold text-[#1E2026] font-mono tabular-nums">
-            {stats.totalDeliveries} টি
-          </p>
-          <span className="text-[11px] text-slate-400 font-mono">
-            দূরত্ব: {stats.totalDistanceKm.toFixed(1)} কিমি
-          </span>
+      {/* Screen 6: Recent Transactions Section */}
+      <div className="space-y-3 pt-1">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-base font-extrabold text-[#1E2026]">
+            Recent Transactions
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowAllLedger((prev) => !prev)}
+            className="text-xs font-extrabold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
+          >
+            <span>{showAllLedger ? 'Show less' : 'See all'}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-bold">মোট ডেলিভারি চার্জ</span>
-            <Truck className="w-4 h-4 text-[#FF6B1A]" />
-          </div>
-          <p className="text-xl font-extrabold text-[#FF6B1A] font-mono tabular-nums">
-            {formatPrice(stats.totalDeliveryCharge)}
-          </p>
-          <span className="text-[11px] text-slate-400">অর্ডারের ডেলিভারি ফি</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-bold">হাতে COD বাকি</span>
-            <Wallet className="w-4 h-4 text-amber-600" />
-          </div>
-          <p className="text-xl font-extrabold text-amber-600 font-mono tabular-nums">
-            {formatPrice(rider.cod_collected || 0)}
-          </p>
-          <span className="text-[11px] text-slate-400">অ্যাডমিনকে জমাযোগ্য</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-slate-500">
-            <span className="text-xs font-bold">জমা দেওয়া COD</span>
-            <Receipt className="w-4 h-4 text-blue-600" />
-          </div>
-          <p className="text-xl font-extrabold text-blue-600 font-mono tabular-nums">
-            {formatPrice(rider.cod_settled || 0)}
-          </p>
-          <span className="text-[11px] text-slate-400">সর্বমোট সেটেল্ড</span>
-        </div>
-      </div>
-
-      {/* Screen 6: Recent Transactions (Deliveries + Admin Payouts + COD Settlements) */}
-      <div className="bg-white rounded-3xl border border-slate-100 shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#FF6B1A]" />
-            <span className="text-sm font-extrabold text-[#1E2026]">
-              {lang === 'bn' ? 'সাম্প্রতিক লেনদেন' : 'Recent Transactions'} ({filteredOrders.length})
-            </span>
-          </div>
-          {filteredOrders.length > 6 && (
-            <button
-              type="button"
-              onClick={() => setShowAllLedger((prev) => !prev)}
-              className="text-xs font-bold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>{showAllLedger ? (lang === 'bn' ? 'কম দেখুন' : 'Show less') : 'See all'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="divide-y divide-slate-100">
+        <div className="bg-white rounded-3xl border border-slate-100 shadow-[0_6px_24px_-8px_rgba(15,23,42,0.06)] divide-y divide-slate-100 overflow-hidden">
           {visibleOrders.map((order) => {
             const earning = computeOrderEarning(order);
+            const formattedDate = new Date(order.created_at).toLocaleString('en-US', {
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
 
             return (
+              <React.Fragment key={order.id}>
+                {/* Delivery Earning Row */}
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100">
+                      <Truck className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-[#1E2026] truncate">
+                        Delivery #{order.order_code}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5">{formattedDate}</p>
+                    </div>
+                  </div>
+
+                  <span className="text-sm font-extrabold font-mono tabular-nums text-emerald-600 shrink-0">
+                    +{formatPrice(earning)}
+                  </span>
+                </div>
+
+                {/* Cash Collection Row when COD */}
+                {(order.payment_method === 'cod' || !order.payment_method) && (
+                  <div className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0 border border-orange-100">
+                        <Banknote className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-[#1E2026] truncate">
+                          Cash Collection
+                        </p>
+                        <p className="text-xs text-slate-400 mt-0.5">{formattedDate}</p>
+                      </div>
+                    </div>
+
+                    <span className="text-sm font-extrabold font-mono tabular-nums text-emerald-600 shrink-0">
+                      +{formatPrice(order.total_amount)}
+                    </span>
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
+
+          {[...commissionPayments, ...codSettlements]
+            .slice(0, showAllLedger ? 20 : 2)
+            .map((p) => (
               <div
-                key={order.id}
-                className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                key={p.id}
+                className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <Truck className="w-4 h-4" />
+                  <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
+                    <Receipt className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs sm:text-sm font-extrabold text-[#1E2026] font-mono">
-                        Delivery #{order.order_code}
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-400 flex items-center gap-0.5">
-                        <Gauge className="w-3 h-3" />
-                        {(order.rider_traveled_km || order.distance_km || 0).toFixed(1)} km
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {order.restaurant_name || 'Restaurant'} → {order.customer_name} ·{' '}
-                      {new Date(order.created_at).toLocaleString()}
+                    <p className="text-sm font-extrabold text-[#1E2026] truncate">
+                      {p.payout_type === 'rider_payment'
+                        ? 'Commission Payout'
+                        : 'COD Cash Settled'}
+                    </p>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {p.payment_date || p.created_at.split('T')[0]} · {p.payout_method}
                     </p>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <span className="text-sm font-extrabold font-mono tabular-nums text-emerald-600 block">
-                    +{formatPrice(earning)}
-                  </span>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-400 block">
-                    COD: {formatPrice(order.total_amount)}
-                  </span>
-                </div>
+                <span className="text-sm font-extrabold font-mono tabular-nums text-emerald-600 shrink-0">
+                  +{formatPrice(p.amount)}
+                </span>
               </div>
-            );
-          })}
+            ))}
 
-          {filteredOrders.length === 0 && (
-            <div className="text-center py-12 text-slate-400 text-xs">
-              {lang === 'bn'
-                ? 'এই সময়সীমায় কোনো ডেলিভারি রেকর্ড পাওয়া যায়নি'
-                : 'No completed deliveries found in this range'}
-            </div>
-          )}
+          {filteredOrders.length === 0 &&
+            commissionPayments.length === 0 &&
+            codSettlements.length === 0 && (
+              <div className="text-center py-10 text-slate-400 text-xs">
+                {lang === 'bn'
+                  ? 'এই সময়সীমায় কোনো লেনদেন পাওয়া যায়নি'
+                  : 'No recent transactions found in this period'}
+              </div>
+            )}
         </div>
       </div>
-
-      {/* COD & Commission Payout History */}
-      {(commissionPayments.length > 0 || codSettlements.length > 0) && (
-        <div className="bg-white rounded-3xl border border-slate-100 shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <span className="text-sm font-extrabold text-[#1E2026]">
-              {lang === 'bn' ? 'পেআউট ও COD সেটেলমেন্ট লগ' : 'Payout & COD Settlement History'}
-            </span>
-            <Receipt className="w-4 h-4 text-slate-400" />
-          </div>
-          <div className="divide-y divide-slate-100">
-            {[...commissionPayments, ...codSettlements]
-              .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-              .map((p) => (
-                <div
-                  key={p.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs sm:text-sm font-bold text-[#1E2026]">
-                        {p.payout_type === 'rider_payment'
-                          ? lang === 'bn'
-                            ? 'কমিশন পেআউট'
-                            : 'Commission Payout'
-                          : lang === 'bn'
-                          ? 'COD ক্যাশ জমা'
-                          : 'COD Cash Settlement'}
-                      </span>
-                      <span className="text-[10px] font-bold uppercase text-slate-500">
-                        · {p.payout_method}
-                      </span>
-                    </div>
-                    {p.admin_note && <p className="text-xs text-slate-500 truncate">{p.admin_note}</p>}
-                    <span className="text-[10px] text-slate-400 block font-mono">
-                      Ref: {p.reference_number || p.id} · {p.payment_date || p.created_at.split('T')[0]}
-                    </span>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span
-                      className={`text-sm font-extrabold font-mono tabular-nums block ${
-                        p.payout_type === 'rider_payment' ? 'text-emerald-600' : 'text-blue-600'
-                      }`}
-                    >
-                      {formatPrice(p.amount)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
 
       {/* Withdraw Summary / Settlement Info Modal */}
       {isWithdrawModalOpen && (
@@ -416,7 +333,7 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-lg font-extrabold text-[#1E2026]">
-                {lang === 'bn' ? 'ওয়ালেট ও পেআউট তথ্য' : 'Wallet & Withdraw'}
+                Wallet & Withdraw
               </h3>
               <button
                 type="button"
@@ -429,29 +346,33 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
 
             <div className="bg-[#FFF4EC] rounded-2xl p-4 space-y-2 border border-orange-100">
               <div className="flex items-center justify-between text-xs text-slate-600">
-                <span>{lang === 'bn' ? 'মোট অর্জিত আয়' : 'Total Earned'}</span>
+                <span>Total Earned</span>
                 <span className="font-mono font-bold text-[#1E2026]">
                   {formatPrice(allTimeEarned)}
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs text-slate-600">
-                <span>{lang === 'bn' ? 'ইতিমধ্যে পরিশোধিত' : 'Already Paid'}</span>
+                <span>Already Settled</span>
                 <span className="font-mono font-bold text-emerald-600">
                   {formatPrice(totalPaid)}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-sm font-extrabold pt-2 border-t border-orange-200/70">
-                <span className="text-[#1E2026]">
-                  {lang === 'bn' ? 'উত্তোলনযোগ্য ব্যালেন্স' : 'Available Wallet'}
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span>COD Cash in Hand</span>
+                <span className="font-mono font-bold text-amber-600">
+                  {formatPrice(rider.cod_collected || 0)}
                 </span>
+              </div>
+              <div className="flex items-center justify-between text-sm font-extrabold pt-2 border-t border-orange-200/70">
+                <span className="text-[#1E2026]">Available Wallet</span>
                 <span className="font-mono text-[#FF6B1A]">{formatPrice(walletBalance)}</span>
               </div>
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
               {lang === 'bn'
-                ? 'পেঙ্গুফুড অ্যাডমিন সরাসরি bKash / Nagad / Cash-এর মাধ্যমে রাইডার পেআউট সম্পন্ন করেন। আপনার বকেয়া উত্তোলন করতে অথবা COD হিসাব মেলাতে অ্যাডমিনের সাথে যোগাযোগ করুন।'
-                : 'Admin settles rider payouts via Cash, bKash, or Nagad. Contact PenguFood Admin to settle your balance or COD collection.'}
+                ? 'পেঙ্গুফুড অ্যাডমিন সরাসরি bKash / Nagad / Cash-এর মাধ্যমে রাইডার পেআউট সম্পন্ন করেন। আপনার বকেয়া উত্তোলন করতে অথবা COD হিসাব মেলাতে নিচের বাটনে ট্যাপ করুন।'
+                : 'Request an instant payout to your bKash, Nagad, or Cash account from PenguFood Admin.'}
             </p>
 
             {withdrawFeedback && (
@@ -463,28 +384,24 @@ export const RiderEarningsPage: React.FC<RiderEarningsPageProps> = ({ rider, ord
             <div className="flex items-center gap-2 pt-2">
               <a
                 href={`https://wa.me/88${(Store.getSiteSettings().whatsapp_number || '01813097020').replace(/\D/g, '').slice(-11)}?text=${encodeURIComponent(
-                  `হ্যালো PenguFood Admin, আমি রাইডার ${rider.name_bn || rider.name} (${rider.phone})। আমার বকেয়া পেআউট ${formatPrice(walletBalance)} উত্তোলন করতে চাই।`
+                  `হ্যালো PenguFood Admin, আমি রাইডার ${rider.name_bn || rider.name} (${rider.phone})। আমার ওয়ালেট ব্যালেন্স ${formatPrice(walletBalance)} উত্তোলন করতে চাই।`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
-                  setWithdrawFeedback(
-                    lang === 'bn'
-                      ? 'WhatsApp-এ অ্যাডমিনের সাথে যোগাযোগ খোলা হয়েছে!'
-                      : 'Opened WhatsApp payout request!'
-                  )
+                  setWithdrawFeedback('Opened WhatsApp payout request!')
                 }
-                className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 min-h-[44px] py-2.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
                 <Wallet className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'WhatsApp-এ পেআউট রিকোয়েস্ট' : 'Request via WhatsApp'}</span>
+                <span>Request Withdraw</span>
               </a>
               <button
                 type="button"
                 onClick={() => setIsWithdrawModalOpen(false)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
               >
-                {lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                Close
               </button>
             </div>
           </div>

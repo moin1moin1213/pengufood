@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Banknote,
   Bell,
   Bike,
   Camera,
@@ -12,7 +13,6 @@ import {
   Clock,
   Copy,
   Crosshair,
-  ExternalLink,
   Eye,
   EyeOff,
   Gauge,
@@ -32,12 +32,8 @@ import {
   RefreshCw,
   Settings,
   Shield,
-  ShieldCheck,
-  Sparkles,
   Star,
-  Store as StoreIcon,
   Trash2,
-  Truck,
   User,
   UserPlus,
   Wallet,
@@ -56,7 +52,6 @@ import {
   calculatePreciseDistanceKm,
   formatGoogleMapsCoords,
   getOsmDirectionsUrl,
-  getOsmViewUrl,
   resolveOrderGeoSummary,
 } from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
@@ -308,7 +303,6 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
   const {
     coords: bgGpsCoords,
-    isSyncing: isBgGpsSyncing,
     manualSync: triggerManualBgSync,
   } = useRiderGeolocation({
     riderId: currentRider?.id,
@@ -923,473 +917,436 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
   // ============================================================================
   if (!currentRider) {
     return (
-      <div className="min-h-screen bg-[#FFF7F2] flex flex-col lg:flex-row">
-        {/* Desktop Left Brand Showcase */}
-        <div className="hidden lg:flex lg:w-5/12 bg-gradient-to-br from-[#FF6B1A] to-[#EA580C] text-white flex-col justify-between p-10 relative overflow-hidden">
-          <div className="relative z-10">
-            <h1 className="text-3xl font-black tracking-tight">PenguFood Rider</h1>
-            <p className="text-sm text-white/85 mt-1">Deliver Happiness · Ride · Earn · Grow</p>
-          </div>
-          <div className="relative z-10 flex flex-col items-center text-center my-auto py-8">
-            <img
-              src={riderScooterMascot}
-              alt="PenguFood Rider Mascot"
-              className="w-72 h-72 object-contain rounded-3xl shadow-2xl border-4 border-white/25 bg-white"
-            />
-            <h2 className="text-2xl font-extrabold mt-6">
-              {lang === 'bn'
-                ? 'পেঙ্গুফুড ডেলিভারি পার্টনার হিসেবে যুক্ত হোন'
-                : 'Earn on Every Delivery with PenguFood'}
-            </h2>
-            <p className="text-sm text-white/85 mt-2 max-w-sm">
-              {lang === 'bn'
-                ? 'লাইভ রুট ম্যাপ, তাৎক্ষণিক অর্ডার অ্যালার্ট এবং স্বচ্ছ পে-আউট হিসাব এক জায়গায়।'
-                : 'Real-time order alerts, live GPS routes, and instant transparent earnings tracking.'}
-            </p>
-          </div>
-          <p className="relative z-10 text-xs text-white/75">© 2026 PenguFood Delivery Fleet</p>
-        </div>
-
-        {/* Mobile/Centered Auth Screen matching Screen 2 Mockup */}
-        <div className="flex-1 flex flex-col items-center justify-center sm:p-6">
-          <div className="w-full max-w-md bg-white sm:rounded-[32px] sm:shadow-xl sm:border border-orange-100 overflow-hidden min-h-screen sm:min-h-0 flex flex-col">
-            {/* Top Cityscape & Scooter Hero Banner */}
-            <div className="relative bg-gradient-to-b from-[#FFE6D5] via-[#FFF1E6] to-white pt-6 pb-8 px-6 flex flex-col items-center">
-              <div className="w-full flex items-center justify-between mb-1">
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  className="text-xs font-extrabold text-[#1E2026] hover:text-[#FF6B1A] cursor-pointer"
-                >
-                  Pengu<span className="text-[#FF6B1A]">Food</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-                  className="px-3 py-1 rounded-full bg-white/90 border border-orange-200 text-[11px] font-bold text-[#FF6B1A] shadow-2xs cursor-pointer"
-                >
-                  {lang === 'bn' ? 'EN' : 'বাংলা'}
-                </button>
-              </div>
-
-              <div className="w-36 h-36 sm:w-40 sm:h-40 rounded-3xl overflow-hidden bg-white p-1.5 shadow-md border border-orange-100">
-                <img
-                  src={riderScooterMascot}
-                  alt="PenguFood Rider Scooter"
-                  className="w-full h-full object-contain rounded-2xl"
-                />
-              </div>
-
-              {/* Curved Orange-White Transition */}
-              <svg
-                viewBox="0 0 400 36"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                className="absolute bottom-0 inset-x-0 w-full h-7 pointer-events-none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
+      <div className="min-h-screen bg-[#FFF7F2] flex flex-col items-center justify-center sm:p-6">
+        <div className="w-full max-w-md bg-white sm:rounded-[36px] sm:shadow-[0_20px_50px_-15px_rgba(255,107,26,0.18)] sm:border border-orange-100 overflow-hidden min-h-screen sm:min-h-0 flex flex-col relative">
+          {/* Top Cityscape & Scooter Hero Banner matching Screen 2 */}
+          <div className="relative bg-gradient-to-b from-[#FFE3CF] via-[#FFF0E4] to-white pt-5 pb-9 px-5 flex flex-col items-center">
+            <div className="w-full flex items-center justify-between mb-1">
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center text-[#1E2026] shadow-2xs cursor-pointer"
+                aria-label="Back to Home"
               >
-                <path d="M0 32C110 2 290 2 400 32V36H0V32Z" fill="#FFFFFF" />
-              </svg>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
+                className="w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center text-[#FF6B1A] shadow-2xs cursor-pointer"
+                title={lang === 'bn' ? 'Switch to English' : 'বাংলায় দেখুন'}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
             </div>
 
-            {/* White Auth Card Body */}
-            <div className="flex-1 bg-white px-6 pb-7 pt-2 flex flex-col justify-between space-y-5">
-              {authView === 'forgot' ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2 text-sm font-extrabold text-[#1E2026]">
-                      <KeyRound className="w-4 h-4 text-[#FF6B1A]" />
-                      <span>{lang === 'bn' ? 'পাসওয়ার্ড রিসেট (OTP)' : 'Reset Password (OTP)'}</span>
+            <div className="w-44 h-44 sm:w-48 sm:h-48 flex items-center justify-center">
+              <img
+                src={riderScooterMascot}
+                alt="PenguFood Rider Scooter"
+                className="w-full h-full object-contain rounded-3xl drop-shadow-md"
+              />
+            </div>
+
+            {/* Curved White Sheet Transition */}
+            <svg
+              viewBox="0 0 400 40"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="absolute bottom-0 inset-x-0 w-full h-8 pointer-events-none"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path d="M0 36C110 2 290 2 400 36V40H0V36Z" fill="#FFFFFF" />
+            </svg>
+          </div>
+
+          {/* White Auth Card Body */}
+          <div className="flex-1 bg-white px-6 pb-12 pt-1 flex flex-col justify-between space-y-5 relative z-10">
+            {authView === 'forgot' ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#1E2026]">
+                    <KeyRound className="w-4 h-4 text-[#FF6B1A]" />
+                    <span>Reset Password (OTP)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('login');
+                      setResetStep('phone');
+                      setResetError('');
+                    }}
+                    className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                  >
+                    ← Back to Login
+                  </button>
+                </div>
+
+                {resetError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold">
+                    {resetError}
+                  </div>
+                )}
+
+                {resetStep === 'phone' && (
+                  <form onSubmit={handleSendResetOtp} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Registered Phone Number *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={resetPhone}
+                        onChange={(e) => setResetPhone(e.target.value)}
+                        placeholder="01711000000"
+                        className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                      />
                     </div>
                     <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView('login');
-                        setResetStep('phone');
-                        setResetError('');
-                      }}
-                      className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full min-h-[48px] py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold cursor-pointer shadow-sm"
                     >
-                      ← {lang === 'bn' ? 'লগইনে ফিরুন' : 'Back to Login'}
+                      {resetLoading ? 'Sending OTP...' : 'Send OTP Code'}
                     </button>
-                  </div>
+                  </form>
+                )}
 
-                  {resetError && (
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold">
-                      {resetError}
+                {resetStep === 'otp' && (
+                  <form onSubmit={handleVerifyResetOtp} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        Enter 6-Digit OTP *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={resetOtp}
+                        onChange={(e) => setResetOtp(e.target.value)}
+                        placeholder="123456"
+                        className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-slate-200 text-center tracking-widest text-base font-mono font-bold focus:outline-hidden focus:border-[#FF6B1A]"
+                      />
                     </div>
-                  )}
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full min-h-[48px] py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold cursor-pointer shadow-sm"
+                    >
+                      {resetLoading ? 'Verifying...' : 'Verify OTP'}
+                    </button>
+                  </form>
+                )}
 
-                  {resetStep === 'phone' && (
-                    <form onSubmit={handleSendResetOtp} className="space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          আপনার নিবন্ধিত মোবাইল নম্বর দিন *
-                        </label>
+                {resetStep === 'new_password' && (
+                  <form onSubmit={handleCompleteResetPassword} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                        New Password *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        placeholder="At least 4 characters"
+                        className="w-full min-h-[46px] px-4 py-2.5 rounded-2xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full min-h-[48px] py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold cursor-pointer shadow-sm"
+                    >
+                      {resetLoading ? 'Saving...' : 'Save New Password'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="text-center">
+                  <h2 className="text-2xl font-extrabold text-[#1E2026]">
+                    {authView === 'login' ? 'Welcome Back!' : 'Register as Rider'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 font-medium">
+                    {authView === 'login'
+                      ? 'Login to continue as Rider'
+                      : 'Create your PenguFood Rider account'}
+                  </p>
+                </div>
+
+                {/* Segmented Login / Register Pills matching Screen 2 */}
+                <div className="grid grid-cols-2 p-1 rounded-full bg-[#F3F4F8] border border-slate-200/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('login');
+                      setRegError('');
+                    }}
+                    className={`min-h-[42px] rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                      authView === 'login'
+                        ? 'bg-[#FF6B1A] text-white shadow-sm'
+                        : 'text-[#1E2026] hover:text-[#FF6B1A]'
+                    }`}
+                  >
+                    Login
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('register');
+                      setLoginError('');
+                    }}
+                    className={`min-h-[42px] rounded-full text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+                      authView === 'register'
+                        ? 'bg-[#FF6B1A] text-white shadow-sm'
+                        : 'text-[#1E2026] hover:text-[#FF6B1A]'
+                    }`}
+                  >
+                    Register
+                  </button>
+                </div>
+
+                {authView === 'login' ? (
+                  <>
+                    {loginSuccessMsg && (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{loginSuccessMsg}</span>
+                      </div>
+                    )}
+
+                    {loginError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{loginError}</span>
+                      </div>
+                    )}
+
+                    <form onSubmit={handleLogin} className="space-y-3.5">
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
                         <input
                           type="tel"
                           required
-                          value={resetPhone}
-                          onChange={(e) => setResetPhone(e.target.value)}
-                          placeholder="01711000000"
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                          value={phoneInput}
+                          onChange={(e) => setPhoneInput(e.target.value)}
+                          placeholder="Phone Number"
+                          className="w-full min-h-[48px] pl-11 pr-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                         />
                       </div>
+
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+                        <input
+                          type={showLoginPassword ? 'text' : 'password'}
+                          required
+                          value={passwordInput}
+                          onChange={(e) => setPasswordInput(e.target.value)}
+                          placeholder="Password"
+                          className="w-full min-h-[48px] pl-11 pr-11 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowLoginPassword((v) => !v)}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center absolute right-0.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        >
+                          {showLoginPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAuthView('forgot');
+                            setResetPhone(phoneInput);
+                            setResetError('');
+                          }}
+                          className="text-xs font-extrabold text-[#FF6B1A] hover:underline cursor-pointer"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+
                       <button
                         type="submit"
-                        disabled={resetLoading}
-                        className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold cursor-pointer"
+                        disabled={isLoggingIn}
+                        className="w-full min-h-[48px] py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-sm font-extrabold transition-all shadow-md cursor-pointer"
                       >
-                        {resetLoading ? 'ওটিপি পাঠানো হচ্ছে...' : 'ওটিপি (OTP) পাঠান'}
+                        {isLoggingIn ? 'Signing in...' : 'Login'}
                       </button>
                     </form>
-                  )}
 
-                  {resetStep === 'otp' && (
-                    <form onSubmit={handleVerifyResetOtp} className="space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          ৬ ডিজিটের ওটিপি (OTP) কোড লিখুন *
-                        </label>
+                    <div className="flex items-center gap-3 py-0.5">
+                      <div className="flex-1 h-px bg-slate-200" />
+                      <span className="text-xs font-semibold text-slate-400">or</span>
+                      <div className="flex-1 h-px bg-slate-200" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setAuthView('register')}
+                      className="w-full min-h-[48px] py-2.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-[#1E2026] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors shadow-2xs cursor-pointer"
+                    >
+                      <UserPlus className="w-4 h-4 text-[#1E2026]" />
+                      <span>Register as Rider</span>
+                    </button>
+                  </>
+                ) : (
+                  /* Register New Rider Form */
+                  <>
+                    {regError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{regError}</span>
+                      </div>
+                    )}
+
+                    <form onSubmit={handleRegisterRider} className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <input
                           type="text"
                           required
-                          maxLength={6}
-                          value={resetOtp}
-                          onChange={(e) => setResetOtp(e.target.value)}
-                          placeholder="123456"
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl border border-slate-200 text-center tracking-widest text-base font-mono font-bold focus:outline-hidden focus:border-[#FF6B1A]"
+                          value={regNameBn}
+                          onChange={(e) => {
+                            setRegNameBn(e.target.value);
+                            if (!regNameEn) setRegNameEn(e.target.value);
+                          }}
+                          placeholder="Full Name (বাংলায়/English) *"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#FF6B1A]"
+                        />
+                        <input
+                          type="text"
+                          value={regNameEn}
+                          onChange={(e) => setRegNameEn(e.target.value)}
+                          placeholder="English Name"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#FF6B1A]"
                         />
                       </div>
-                      <button
-                        type="submit"
-                        disabled={resetLoading}
-                        className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold cursor-pointer"
-                      >
-                        {resetLoading ? 'যাচাই হচ্ছে...' : 'ওটিপি যাচাই করুন'}
-                      </button>
-                    </form>
-                  )}
 
-                  {resetStep === 'new_password' && (
-                    <form onSubmit={handleCompleteResetPassword} className="space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          নতুন পাসওয়ার্ড সেট করুন *
-                        </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="tel"
+                          required
+                          value={regPhone}
+                          onChange={(e) => setRegPhone(e.target.value)}
+                          placeholder="Phone Number (017...) *"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                        />
                         <input
                           type="password"
                           required
                           minLength={4}
-                          value={resetNewPassword}
-                          onChange={(e) => setResetNewPassword(e.target.value)}
-                          placeholder="কমপক্ষে ৪ অক্ষর"
-                          className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          placeholder="Password (4+ chars) *"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
                         />
                       </div>
-                      <button
-                        type="submit"
-                        disabled={resetLoading}
-                        className="w-full min-h-[46px] py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold cursor-pointer"
-                      >
-                        {resetLoading ? 'সংরক্ষণ হচ্ছে...' : 'নতুন পাসওয়ার্ড সেভ করুন'}
-                      </button>
-                    </form>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="text-center">
-                    <h2 className="text-2xl font-extrabold text-[#1E2026]">
-                      {authView === 'login'
-                        ? lang === 'bn'
-                          ? 'স্বাগতম!'
-                          : 'Welcome Back!'
-                        : lang === 'bn'
-                        ? 'নতুন রাইডার রেজিস্ট্রেশন'
-                        : 'Become a Rider Partner'}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {authView === 'login'
-                        ? lang === 'bn'
-                          ? 'রাইডার হিসেবে চালিয়ে যেতে লগইন করুন'
-                          : 'Login to continue as Rider'
-                        : lang === 'bn'
-                        ? 'তথ্য দিয়ে PenguFood রাইডার অ্যাকাউন্ট খুলুন'
-                        : 'Create your PenguFood Rider account'}
-                    </p>
-                  </div>
 
-                  {/* Segmented Login / Register Pills */}
-                  <div className="grid grid-cols-2 p-1 rounded-full bg-[#F6F7FB] border border-slate-200/80">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView('login');
-                        setRegError('');
-                      }}
-                      className={`min-h-[40px] rounded-full text-xs font-extrabold transition-all cursor-pointer ${
-                        authView === 'login'
-                          ? 'bg-[#FF6B1A] text-white shadow-xs'
-                          : 'text-slate-600 hover:text-[#1E2026]'
-                      }`}
-                    >
-                      {lang === 'bn' ? 'লগইন' : 'Login'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView('register');
-                        setLoginError('');
-                      }}
-                      className={`min-h-[40px] rounded-full text-xs font-extrabold transition-all cursor-pointer ${
-                        authView === 'register'
-                          ? 'bg-[#FF6B1A] text-white shadow-xs'
-                          : 'text-slate-600 hover:text-[#1E2026]'
-                      }`}
-                    >
-                      {lang === 'bn' ? 'রেজিস্টার' : 'Register'}
-                    </button>
-                  </div>
-
-                  {authView === 'login' ? (
-                    <>
-                      {loginSuccessMsg && (
-                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-bold flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>{loginSuccessMsg}</span>
-                        </div>
-                      )}
-
-                      {loginError && (
-                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center gap-2">
-                          <AlertCircle className="w-4 h-4 shrink-0" />
-                          <span>{loginError}</span>
-                        </div>
-                      )}
-
-                      <form onSubmit={handleLogin} className="space-y-3.5">
-                        <div className="relative">
-                          <Phone className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="tel"
-                            required
-                            value={phoneInput}
-                            onChange={(e) => setPhoneInput(e.target.value)}
-                            placeholder={lang === 'bn' ? 'মোবাইল নম্বর (017...)' : 'Phone Number'}
-                            className="w-full min-h-[46px] pl-11 pr-4 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                        </div>
-
-                        <div className="relative">
-                          <Lock className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-                          <input
-                            type={showLoginPassword ? 'text' : 'password'}
-                            required
-                            value={passwordInput}
-                            onChange={(e) => setPasswordInput(e.target.value)}
-                            placeholder={lang === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
-                            className="w-full min-h-[46px] pl-11 pr-11 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowLoginPassword((v) => !v)}
-                            className="min-w-[44px] min-h-[44px] flex items-center justify-center absolute right-0.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                          >
-                            {showLoginPassword ? (
-                              <EyeOff className="w-4 h-4" />
-                            ) : (
-                              <Eye className="w-4 h-4" />
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAuthView('forgot');
-                              setResetPhone(phoneInput);
-                              setResetError('');
-                            }}
-                            className="text-xs font-bold text-[#FF6B1A] hover:underline cursor-pointer"
-                          >
-                            {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
-                          </button>
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={isLoggingIn}
-                          className="w-full min-h-[48px] py-3 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-sm font-extrabold transition-all shadow-sm cursor-pointer"
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <select
+                          value={regCityId}
+                          onChange={(e) => setRegCityId(e.target.value)}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-bold text-[#1E2026]"
                         >
-                          {isLoggingIn
-                            ? lang === 'bn'
-                              ? 'যাচাই করা হচ্ছে...'
-                              : 'Signing in...'
-                            : lang === 'bn'
-                            ? 'লগইন করুন'
-                            : 'Login'}
-                        </button>
-                      </form>
+                          {cities.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name_bn}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={regZone}
+                          onChange={(e) => setRegZone(e.target.value)}
+                          placeholder="Delivery Zone / Area"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#FF6B1A]"
+                        />
+                      </div>
 
-                      <div className="flex items-center gap-3 py-1">
-                        <div className="flex-1 h-px bg-slate-200" />
-                        <span className="text-[11px] font-bold text-slate-400">or</span>
-                        <div className="flex-1 h-px bg-slate-200" />
+                      <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#F6F7FB] border border-slate-200/80">
+                        <button
+                          type="button"
+                          onClick={() => setRegVehicleType('bike')}
+                          className={`min-h-[38px] rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            regVehicleType === 'bike'
+                              ? 'bg-[#1E2026] text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          <Bike className="w-3.5 h-3.5" />
+                          <span>Motorcycle</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRegVehicleType('cycle')}
+                          className={`min-h-[38px] rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            regVehicleType === 'cycle'
+                              ? 'bg-[#1E2026] text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          <Gauge className="w-3.5 h-3.5" />
+                          <span>Bicycle</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          value={regVehicleNumber}
+                          onChange={(e) => setRegVehicleNumber(e.target.value)}
+                          placeholder="Vehicle No. (Optional)"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs focus:outline-hidden focus:border-[#FF6B1A]"
+                        />
+                        <input
+                          type="text"
+                          value={regNid}
+                          onChange={(e) => setRegNid(e.target.value)}
+                          placeholder="NID Number (Optional)"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs font-mono focus:outline-hidden focus:border-[#FF6B1A]"
+                        />
                       </div>
 
                       <button
-                        type="button"
-                        onClick={() => setAuthView('register')}
-                        className="w-full min-h-[46px] py-2.5 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-[#1E2026] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        type="submit"
+                        disabled={isRegistering}
+                        className="w-full min-h-[48px] py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-sm font-extrabold transition-all shadow-md cursor-pointer"
                       >
-                        <UserPlus className="w-4 h-4 text-[#FF6B1A]" />
-                        <span>{lang === 'bn' ? 'রাইডার হিসেবে রেজিস্টার করুন' : 'Register as Rider'}</span>
+                        {isRegistering ? 'Creating Account...' : 'Register as Rider'}
                       </button>
-                    </>
-                  ) : (
-                    /* Register New Rider Form */
-                    <>
-                      {regError && (
-                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center gap-2">
-                          <AlertCircle className="w-4 h-4 shrink-0" />
-                          <span>{regError}</span>
-                        </div>
-                      )}
+                    </form>
+                  </>
+                )}
+              </div>
+            )}
 
-                      <form onSubmit={handleRegisterRider} className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            type="text"
-                            required
-                            value={regNameBn}
-                            onChange={(e) => {
-                              setRegNameBn(e.target.value);
-                              if (!regNameEn) setRegNameEn(e.target.value);
-                            }}
-                            placeholder={lang === 'bn' ? 'পুরো নাম (বাংলায়) *' : 'Full Name *'}
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                          <input
-                            type="text"
-                            value={regNameEn}
-                            onChange={(e) => setRegNameEn(e.target.value)}
-                            placeholder="English Name"
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            type="tel"
-                            required
-                            value={regPhone}
-                            onChange={(e) => setRegPhone(e.target.value)}
-                            placeholder="017XXXXXXXX *"
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                          <input
-                            type="password"
-                            required
-                            minLength={4}
-                            value={regPassword}
-                            onChange={(e) => setRegPassword(e.target.value)}
-                            placeholder={lang === 'bn' ? 'পাসওয়ার্ড (৪+ অক্ষর) *' : 'Password *'}
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2.5">
-                          <select
-                            value={regCityId}
-                            onChange={(e) => setRegCityId(e.target.value)}
-                            className="w-full min-h-[44px] px-3 py-2 rounded-2xl border border-slate-200 bg-slate-50 text-xs font-bold text-[#1E2026]"
-                          >
-                            {cities.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name_bn}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            value={regZone}
-                            onChange={(e) => setRegZone(e.target.value)}
-                            placeholder={lang === 'bn' ? 'এলাকা / জোন' : 'Delivery Zone'}
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#F6F7FB] border border-slate-200/80">
-                          <button
-                            type="button"
-                            onClick={() => setRegVehicleType('bike')}
-                            className={`min-h-[38px] rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                              regVehicleType === 'bike'
-                                ? 'bg-[#1E2026] text-white'
-                                : 'text-slate-600'
-                            }`}
-                          >
-                            <Bike className="w-3.5 h-3.5" />
-                            <span>{lang === 'bn' ? 'বাইক' : 'Motorcycle'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRegVehicleType('cycle')}
-                            className={`min-h-[38px] rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                              regVehicleType === 'cycle'
-                                ? 'bg-[#1E2026] text-white'
-                                : 'text-slate-600'
-                            }`}
-                          >
-                            <Gauge className="w-3.5 h-3.5" />
-                            <span>{lang === 'bn' ? 'সাইকেল' : 'Bicycle'}</span>
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            type="text"
-                            value={regVehicleNumber}
-                            onChange={(e) => setRegVehicleNumber(e.target.value)}
-                            placeholder={lang === 'bn' ? 'গাড়ির নম্বর (ঐচ্ছিক)' : 'Vehicle No. (Optional)'}
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                          <input
-                            type="text"
-                            value={regNid}
-                            onChange={(e) => setRegNid(e.target.value)}
-                            placeholder={lang === 'bn' ? 'NID নম্বর (ঐচ্ছিক)' : 'NID Number (Optional)'}
-                            className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl border border-slate-200 text-xs font-mono focus:outline-hidden focus:border-[#FF6B1A]"
-                          />
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={isRegistering}
-                          className="w-full min-h-[48px] py-3 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-sm font-extrabold transition-all shadow-sm cursor-pointer"
-                        >
-                          {isRegistering
-                            ? lang === 'bn'
-                              ? 'অ্যাকাউন্ট তৈরি হচ্ছে...'
-                              : 'Registering...'
-                            : lang === 'bn'
-                            ? 'রেজিস্ট্রেশন সম্পন্ন করুন'
-                            : 'Complete Registration'}
-                        </button>
-                      </form>
-                    </>
-                  )}
-                </div>
-              )}
-
-              <p className="text-center text-xs font-extrabold text-[#1E2026] pt-1">
-                Ride · Earn · Grow
-              </p>
-            </div>
+            <p className="text-center text-xs font-black italic text-[#1E2026] pt-1">
+              Ride · Earn · Grow
+            </p>
           </div>
+
+          {/* Bottom Curved Orange Wave matching Screen 2 */}
+          <svg
+            viewBox="0 0 400 44"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="pointer-events-none absolute bottom-0 inset-x-0 w-full h-9 z-20"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path d="M0 14C120 44 260 44 400 8V44H0V14Z" fill="#FF6B1A" />
+          </svg>
         </div>
       </div>
     );
@@ -1449,7 +1406,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
   const riderLat = bgGpsCoords?.latitude || currentRider.latitude || 22.2876;
   const riderLng = bgGpsCoords?.longitude || currentRider.longitude || 89.961;
-  const riderShortCode = `Rider #${currentRider.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || 'PF101'}`;
+  const riderShortCode = `Rider #${currentRider.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || 'PF12345'}`;
   const isRiderOnline = currentRider.status === 'online' || currentRider.status === 'busy';
 
   const latestAlertOrder = assignedOrders[0] || availablePoolOrders[0] || null;
@@ -1469,23 +1426,15 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
   const subTabTitle =
     activeTab === 'orders'
-      ? lang === 'bn'
-        ? 'অর্ডার সমূহ'
-        : 'Available Orders'
+      ? 'Available Orders'
       : activeTab === 'map'
-      ? lang === 'bn'
-        ? 'লাইভ ডেলিভারি'
-        : 'Live Delivery'
+      ? 'Live Delivery'
       : activeTab === 'earnings-report'
-      ? lang === 'bn'
-        ? 'আয় ও ওয়ালেট রিপোর্ট'
-        : 'Earnings Report'
-      : lang === 'bn'
-      ? 'আমার প্রোফাইল'
+      ? 'Earnings Report'
       : 'My Profile';
 
   return (
-    <div className="min-h-screen bg-[#F6F7FB] flex flex-col">
+    <div className="min-h-screen bg-[#F6F7FB] pb-24">
       {/* Screen 8: Slide-Out Navigation Drawer */}
       <RiderDrawer
         isOpen={isDrawerOpen}
@@ -1515,122 +1464,12 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         className="hidden"
       />
 
-      {/* Desktop Top Navigation Bar */}
-      <header className="hidden md:flex bg-[#FF6B1A] text-white px-6 py-3 items-center justify-between shadow-sm sticky top-0 z-30">
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={() => setIsDrawerOpen(true)}
-            className="p-2 rounded-xl bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
-            aria-label="Open menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div className="flex items-center gap-2.5">
-            <img
-              src={currentRider.image_url || riderScooterMascot}
-              alt={currentRider.name_bn || currentRider.name}
-              className="w-9 h-9 rounded-full object-cover border-2 border-white bg-white"
-            />
-            <div>
-              <span className="text-sm font-extrabold block leading-tight">
-                {currentRider.name_bn || currentRider.name}
-              </span>
-              <span className="text-[11px] text-white/80 font-mono block">
-                {riderShortCode}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Desktop Single-Line Nav Tabs */}
-        <nav className="flex items-center gap-1 bg-black/10 p-1 rounded-2xl">
-          {(
-            [
-              { id: 'home', label: lang === 'bn' ? 'হোম' : 'Home', icon: Home },
-              {
-                id: 'orders',
-                label: lang === 'bn' ? 'অর্ডার' : 'Orders',
-                icon: Package,
-                badge: assignedOrders.length + availablePoolOrders.length,
-              },
-              { id: 'map', label: lang === 'bn' ? 'লাইভ ম্যাপ' : 'Live Map', icon: MapPin },
-              {
-                id: 'earnings-report',
-                label: lang === 'bn' ? 'আয় ও ওয়ালেট' : 'Earnings',
-                icon: Wallet,
-              },
-              { id: 'profile', label: lang === 'bn' ? 'প্রোফাইল' : 'Profile', icon: User },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (tab.id === 'profile') setProfileSection('menu');
-                }}
-                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
-                  isActive ? 'bg-white text-[#FF6B1A] shadow-xs' : 'text-white/90 hover:bg-white/15'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-                {'badge' in tab && tab.badge > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${
-                      isActive ? 'bg-[#FF6B1A] text-white' : 'bg-white text-[#FF6B1A]'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
-            className={`px-3 py-1.5 rounded-full text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              isRiderOnline
-                ? 'bg-emerald-500 text-white'
-                : 'bg-neutral-800 text-neutral-200'
-            }`}
-          >
-            <Power className="w-3.5 h-3.5" />
-            <span>{isRiderOnline ? 'Online' : 'Offline'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-            className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
-          >
-            {lang === 'bn' ? 'EN' : 'বাংলা'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="p-2 rounded-xl bg-white/15 hover:bg-rose-600 text-white transition-colors cursor-pointer"
-            title="Logout"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile Top Header Bar: Screen 3 Curved Home Header OR Sub-Tab Orange App Bar */}
-      <div className="md:hidden">
+      {/* Centered Mobile-First App Frame (Matches Screens 3, 4, 5, 6, 7 on all viewports) */}
+      <div className="max-w-lg mx-auto min-h-screen bg-[#F6F7FB] sm:shadow-[0_12px_40px_rgba(15,23,42,0.08)] sm:border-x border-slate-200/70 flex flex-col">
+        {/* Top Header Bar: Screen 3 Curved Home Header OR Sub-Tab Orange App Bar */}
         {activeTab === 'home' ? (
-          <header className="relative bg-[#FF6B1A] text-white pt-4 pb-12 px-4">
-            <div className="flex items-center justify-between">
+          <header className="relative bg-[#FF6B1A] text-white pt-4 pb-16 px-4">
+            <div className="flex items-center justify-between relative z-10">
               <button
                 type="button"
                 onClick={() => setIsDrawerOpen(true)}
@@ -1640,17 +1479,13 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                 <Menu className="w-6 h-6" />
               </button>
 
-              <span className="text-sm font-extrabold tracking-tight text-white/95">
-                PenguFood Rider
-              </span>
-
               <button
                 type="button"
                 onClick={() => setIsAlertsSheetOpen(true)}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-end text-white relative cursor-pointer"
                 aria-label="Notifications"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-5 h-5 fill-white" />
                 {availablePoolOrders.length + assignedOrders.length > 0 && (
                   <span className="absolute top-2 right-0 w-4 h-4 rounded-full bg-[#1E2026] text-white text-[9px] font-bold flex items-center justify-center border border-white">
                     {availablePoolOrders.length + assignedOrders.length}
@@ -1659,33 +1494,37 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
               </button>
             </div>
 
+            {/* Curved White/Gray Arch Bottom matching Screen 3 */}
             <svg
-              viewBox="0 0 400 32"
+              viewBox="0 0 400 44"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
-              className="absolute bottom-0 inset-x-0 w-full h-7 pointer-events-none"
+              className="absolute bottom-0 inset-x-0 w-full h-10 pointer-events-none"
               preserveAspectRatio="none"
               aria-hidden="true"
             >
-              <path d="M0 32C110 2 290 2 400 32V32H0Z" fill="#F6F7FB" />
+              <path d="M0 44C115 2 285 2 400 44H0Z" fill="#F6F7FB" />
             </svg>
           </header>
         ) : (
           <header className="sticky top-0 z-30 bg-[#FF6B1A] text-white px-3 h-14 flex items-center justify-between shadow-sm">
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'profile' && profileSection !== 'menu') {
-                  setProfileSection('menu');
-                } else {
-                  setActiveTab('home');
-                }
-              }}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-white cursor-pointer"
-              aria-label="Back"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'profile' && profileSection !== 'menu') {
+                    setProfileSection('menu');
+                  } else {
+                    setActiveTab('home');
+                  }
+                }}
+                className="min-w-[40px] min-h-[44px] flex items-center justify-center text-white cursor-pointer"
+                aria-label="Back"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              {activeTab === 'orders' && <Package className="w-5 h-5 text-white shrink-0" />}
+            </div>
 
             <h1 className="text-base font-extrabold truncate">{subTabTitle}</h1>
 
@@ -1698,7 +1537,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     if (activeTab === 'map') {
                       void handleManualLocationSync();
                     } else {
-                      showToast(lang === 'bn' ? 'অর্ডার তালিকা রিফ্রেশ হয়েছে!' : 'Orders refreshed!');
+                      showToast('Orders refreshed!');
                     }
                   }}
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-white cursor-pointer"
@@ -1718,287 +1557,191 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                   <Settings className="w-5 h-5" />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-                  className="px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold text-white cursor-pointer"
-                >
-                  {lang === 'bn' ? 'EN' : 'বাংলা'}
-                </button>
+                <span className="w-10" />
               )}
             </div>
           </header>
         )}
-      </div>
 
-      {/* Toast Feedback Banner */}
-      {actionToast && (
-        <div className="bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 text-center shadow-sm flex items-center justify-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{actionToast}</span>
-        </div>
-      )}
-
-      {locationNotice && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-800 text-xs font-bold px-4 py-2 text-center">
-          {locationNotice}
-        </div>
-      )}
-
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pb-24 md:pb-8 pt-4">
-        {/* ===================================================================== */}
-        {/* TAB 0: RIDER HOME DASHBOARD (Screen 3 Mockup)                         */}
-        {/* ===================================================================== */}
-        {activeTab === 'home' && (
-          <div className="space-y-5">
-            {/* Overlapping Avatar + Identity Card matching Screen 3 */}
-            <div className="flex flex-col items-center text-center -mt-12 md:mt-2 relative z-10">
-              <div className="w-22 h-22 sm:w-24 sm:h-24 rounded-full bg-white p-1 shadow-lg border-2 border-white overflow-hidden">
-                <img
-                  src={currentRider.image_url || riderScooterMascot}
-                  alt={currentRider.name_bn || currentRider.name}
-                  className="w-full h-full object-cover rounded-full"
-                />
-              </div>
-
-              <div className="mt-2.5 flex items-center gap-1.5">
-                <h2 className="text-lg sm:text-xl font-extrabold text-[#1E2026]">
-                  {currentRider.name_bn || currentRider.name}
-                </h2>
-                {currentRider.is_verified && (
-                  <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                )}
-              </div>
-              <p className="text-xs font-mono text-slate-500">{riderShortCode}</p>
-
-              {/* Online / Offline Toggle Pill Switch matching Screen 3 */}
-              <div className="mt-3 inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-white border border-slate-200 shadow-2xs">
-                <span
-                  className={`text-xs font-extrabold flex items-center gap-1.5 ${
-                    isRiderOnline ? 'text-emerald-600' : 'text-slate-500'
-                  }`}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>
-                    {currentRider.status === 'busy'
-                      ? lang === 'bn'
-                        ? 'ব্যস্ত (Busy)'
-                        : 'Busy'
-                      : isRiderOnline
-                      ? lang === 'bn'
-                        ? 'অনলাইন (Online)'
-                        : 'Online'
-                      : lang === 'bn'
-                      ? 'অফলাইন (Offline)'
-                      : 'Offline'}
-                  </span>
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
-                  aria-label="Toggle Online Status"
-                  className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
-                    isRiderOnline ? 'bg-emerald-500' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                      isRiderOnline ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
-
-            {/* Wallet Balance & Today's Earnings Grid matching Screen 3 (+ desktop extras) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <button
-                type="button"
-                onClick={() => setActiveTab('earnings-report')}
-                className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-100 shadow-xs text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="w-9 h-9 rounded-xl bg-[#FFF3EC] text-[#FF6B1A] mx-auto flex items-center justify-center">
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-semibold text-slate-500 block">
-                  {lang === 'bn' ? 'ওয়ালেট ব্যালেন্স' : 'Wallet Balance'}
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
-                  {formatPrice(walletBalance)}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('earnings-report')}
-                className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-100 shadow-xs text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="w-9 h-9 rounded-xl bg-[#FFF3EC] text-[#FF6B1A] mx-auto flex items-center justify-center">
-                  <Truck className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-semibold text-slate-500 block">
-                  {lang === 'bn' ? 'আজকের আয়' : "Today's Earnings"}
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
-                  {formatPrice(todayEarnings)}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('orders')}
-                className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-100 shadow-xs text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 mx-auto flex items-center justify-center">
-                  <Package className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-semibold text-slate-500 block">
-                  {lang === 'bn' ? 'মোট ডেলিভারি' : 'Total Deliveries'}
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
-                  {Math.max(completedOrders.length, currentRider.total_deliveries || 0)} টি
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('map')}
-                className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-100 shadow-xs text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center">
-                  <Gauge className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-semibold text-slate-500 block">
-                  {lang === 'bn' ? 'আজকের দূরত্ব (KM)' : "Today's Distance"}
-                </span>
-                <span className="text-xl sm:text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
-                  {(currentRider.today_distance_km || 0).toFixed(1)} km
-                </span>
-              </button>
-            </div>
-
-            {/* New Order Available! Soft Peach Alert Card matching Screen 3 */}
-            {latestAlertOrder && !dismissedPoolBanner && (
-              <div className="bg-[#FFF4EC] border border-orange-200/80 rounded-2xl p-4 shadow-xs space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div className="w-11 h-11 rounded-full bg-[#FFE2CE] text-[#FF6B1A] flex items-center justify-center shrink-0">
-                      <Bell className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
-                        {assignedOrders.length > 0
-                          ? lang === 'bn'
-                            ? 'চলমান ডেলিভারি রয়েছে!'
-                            : 'Active Delivery Assigned!'
-                          : lang === 'bn'
-                          ? 'নতুন অর্ডার এসেছে!'
-                          : 'New Order Available!'}
-                      </h3>
-                      <p className="text-xs text-slate-600 font-mono mt-0.5">
-                        #{latestAlertOrder.order_code} · {latestAlertGeo?.restaurantToCustomerKm ?? 2.5} km ·{' '}
-                        {formatPrice(computeOrderEarning(latestAlertOrder))}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedPoolBanner(true)}
-                    className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                    aria-label="Dismiss alert"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('orders')}
-                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FF6B1A] hover:underline cursor-pointer"
-                  >
-                    <span>{lang === 'bn' ? 'বিস্তারিত দেখুন' : 'View Details'}</span>
-                    <span className="w-5 h-5 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center">
-                      <ArrowRight className="w-3 h-3" />
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Quick Summary Banner when Idle */}
-            {!latestAlertOrder && (
-              <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-2xs flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                    <Bike className="w-5 h-5 text-[#FF6B1A]" />
-                  </div>
-                  <div>
-                    <p className="text-xs sm:text-sm font-extrabold text-[#1E2026]">
-                      {lang === 'bn' ? 'অপেক্ষমান কোনো নতুন অর্ডার নেই' : 'No pending orders right now'}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {lang === 'bn'
-                        ? 'অনলাইন থাকলে নতুন কাস্টমার অর্ডার সাথে সাথে এখানে চলে আসবে।'
-                        : 'Stay Online to receive incoming delivery orders instantly.'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('orders')}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#1E2026] shrink-0 cursor-pointer"
-                >
-                  {lang === 'bn' ? 'অর্ডার দেখুন' : 'Orders'}
-                </button>
-              </div>
-            )}
-
-            {/* Primary Go Offline / Go Online Full-Width CTA matching Screen 3 */}
-            <button
-              type="button"
-              onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
-              className={`w-full min-h-[50px] py-3.5 rounded-2xl text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer ${
-                isRiderOnline
-                  ? 'bg-[#FF6B1A] hover:bg-[#E85B0D]'
-                  : 'bg-emerald-600 hover:bg-emerald-700'
-              }`}
-            >
-              <Power className="w-4 h-4" />
-              <span>
-                {isRiderOnline
-                  ? lang === 'bn'
-                    ? 'অফলাইন হন (Go Offline)'
-                    : 'Go Offline'
-                  : lang === 'bn'
-                  ? 'অনলাইন হন (Go Online)'
-                  : 'Go Online'}
-              </span>
-            </button>
+        {/* Toast Feedback Banner */}
+        {actionToast && (
+          <div className="bg-emerald-600 text-white text-xs font-bold px-4 py-2.5 text-center shadow-sm flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{actionToast}</span>
           </div>
         )}
 
-        {/* ===================================================================== */}
-        {/* TAB 1: ORDERS & DELIVERY POOL (Screen 4 Mockup + Assigned Cards)      */}
-        {/* ===================================================================== */}
-        {activeTab === 'orders' && (
-          <div className="space-y-6">
-            {/* Available Pool Orders matching Screen 4 Card Design */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm sm:text-base font-extrabold text-[#1E2026] flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#FF6B1A]" />
-                  <span>
-                    {lang === 'bn' ? 'উন্মুক্ত ডেলিভারি অর্ডার' : 'Available Orders'} (
-                    {availablePoolOrders.length})
-                  </span>
+        {locationNotice && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-800 text-xs font-bold px-4 py-2 text-center">
+            {locationNotice}
+          </div>
+        )}
+
+        {/* Main Tab Content */}
+        <main className="flex-1 px-4 pt-3 pb-6">
+          {/* ===================================================================== */}
+          {/* TAB 0: RIDER HOME DASHBOARD (Screen 3 Mockup)                         */}
+          {/* ===================================================================== */}
+          {activeTab === 'home' && (
+            <div className="space-y-4">
+              {/* Overlapping Avatar + Identity Card matching Screen 3 */}
+              <div className="flex flex-col items-center text-center -mt-16 relative z-10">
+                <div className="w-24 h-24 rounded-full bg-white p-1 shadow-lg border-2 border-white overflow-hidden">
+                  <img
+                    src={currentRider.image_url || riderScooterMascot}
+                    alt={currentRider.name_bn || currentRider.name}
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                </div>
+
+                <h2 className="mt-2.5 text-xl font-extrabold text-[#1E2026]">
+                  {currentRider.name || currentRider.name_bn}
                 </h2>
+                <span className="mt-1 px-3 py-0.5 rounded-full bg-slate-200/70 text-slate-600 text-xs font-bold font-mono">
+                  {riderShortCode}
+                </span>
+
+                {/* Soft Green Online Toggle Pill matching Screen 3 */}
+                <div className="mt-3 inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 shadow-2xs">
+                  <span
+                    className={`text-xs font-extrabold flex items-center gap-1.5 ${
+                      isRiderOnline ? 'text-emerald-700' : 'text-slate-500'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full flex items-center justify-center text-white ${
+                        isRiderOnline ? 'bg-emerald-600' : 'bg-slate-400'
+                      }`}
+                    >
+                      <Check className="w-2.5 h-2.5" />
+                    </span>
+                    <span>{isRiderOnline ? 'Online' : 'Offline'}</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
+                    aria-label="Toggle Online Status"
+                    className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
+                      isRiderOnline ? 'bg-emerald-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                        isRiderOnline ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
 
+              {/* Exact 2-Card Grid matching Screen 3: Wallet Balance & Today's Earnings */}
+              <div className="grid grid-cols-2 gap-3.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('earnings-report')}
+                  className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
+                >
+                  <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] mx-auto flex items-center justify-center">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <span className="text-xs font-semibold text-slate-600 block">
+                    Wallet Balance
+                  </span>
+                  <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
+                    {formatPrice(walletBalance)}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('earnings-report')}
+                  className="bg-white p-4 rounded-3xl border border-slate-100 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] text-center hover:border-orange-200 transition-colors cursor-pointer space-y-1.5"
+                >
+                  <div className="w-10 h-10 rounded-2xl bg-[#FFF3EC] text-[#FF6B1A] mx-auto flex items-center justify-center">
+                    <Banknote className="w-5 h-5" />
+                  </div>
+                  <span className="text-xs font-semibold text-slate-600 block">
+                    Today&apos;s Earnings
+                  </span>
+                  <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums block">
+                    {formatPrice(todayEarnings)}
+                  </span>
+                </button>
+              </div>
+
+              {/* New Order Available! Soft Peach Alert Card matching Screen 3 */}
+              {!dismissedPoolBanner && (
+                <div className="bg-[#FFF3E8] border border-orange-200/70 rounded-3xl p-4 shadow-2xs space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-full bg-[#FFE0C8] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                        <Bell className="w-5 h-5 fill-[#FF6B1A]" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
+                          {latestAlertOrder
+                            ? assignedOrders.length > 0
+                              ? 'Active Delivery Assigned!'
+                              : 'New Order Available!'
+                            : 'New Order Available!'}
+                        </h3>
+                        <p className="text-xs text-slate-600 font-mono mt-0.5">
+                          {latestAlertOrder
+                            ? `#${latestAlertOrder.order_code} • ${latestAlertGeo?.restaurantToCustomerKm ?? 2.5} km`
+                            : 'Stay online to receive nearby orders'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedPoolBanner(true)}
+                      className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      aria-label="Dismiss alert"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('orders')}
+                      className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FF6B1A] hover:underline cursor-pointer"
+                    >
+                      <span>View Details</span>
+                      <span className="w-5 h-5 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center">
+                        <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Primary Go Offline / Go Online Full-Width CTA matching Screen 3 */}
+              <button
+                type="button"
+                onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
+                className={`w-full min-h-[50px] py-3.5 rounded-full text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer ${
+                  isRiderOnline
+                    ? 'bg-[#FF6B1A] hover:bg-[#E85B0D]'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                <Power className="w-4 h-4" />
+                <span>{isRiderOnline ? 'Go Offline' : 'Go Online'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* ===================================================================== */}
+          {/* TAB 1: AVAILABLE ORDERS & ASSIGNED DELIVERIES (Screen 4 Mockup)       */}
+          {/* ===================================================================== */}
+          {activeTab === 'orders' && (
+            <div className="space-y-4">
+              {/* Available Orders List matching Screen 4 */}
               {availablePoolOrders.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3.5">
                   {availablePoolOrders.map((order) => {
                     const rest = restaurants.find(
                       (r) =>
@@ -2010,40 +1753,44 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     const restName =
                       order.restaurant_name ||
                       order.items?.[0]?.restaurant_name ||
-                      rest?.name_bn ||
                       rest?.name ||
+                      rest?.name_bn ||
                       'Restaurant';
-                    const restAddress = rest?.address_bn || rest?.address || 'Mathbaria Bazar';
+                    const restAddress = rest?.address || rest?.address_bn || 'Mathbaria Bazar';
                     const foodThumb = order.items?.[0]?.image_url || rest?.image_url || '';
                     const geo = resolveOrderGeoSummary(order, rest, {
                       latitude: riderLat,
                       longitude: riderLng,
                     });
                     const ageMin = Math.max(
-                      1,
-                      Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000)
+                      5,
+                      Math.min(
+                        45,
+                        Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000) || 5
+                      )
                     );
                     const riderEarning = computeOrderEarning(order);
 
                     return (
                       <div
                         key={order.id}
-                        className="bg-white rounded-2xl border border-slate-100 p-4 shadow-xs flex flex-col justify-between gap-3.5"
+                        className="bg-white rounded-3xl border border-slate-100 p-4 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)] space-y-3"
                       >
-                        {/* Top Row: Orange KM pill + Right ETA clock */}
+                        {/* Top Row: Solid Orange KM Pill + Right Clock ETA */}
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FF6B1A] text-white text-[11px] font-extrabold font-mono tabular-nums">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold font-mono tabular-nums">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
                             <span>{geo.restaurantToCustomerKm} km</span>
                           </span>
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 font-mono tabular-nums">
-                            <Clock className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#1E2026] font-mono tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-slate-500" />
                             <span>{ageMin} min</span>
                           </span>
                         </div>
 
-                        {/* Middle Row: Square Food Image + Pickup & Dropoff Addresses */}
+                        {/* Middle Row: Square Food Photo + Restaurant & Locations */}
                         <div className="flex items-center gap-3.5">
-                          <div className="w-20 h-20 rounded-xl bg-orange-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                          <div className="w-20 h-20 rounded-2xl bg-orange-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
                             {foodThumb ? (
                               <img
                                 src={foodThumb}
@@ -2057,15 +1804,15 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                           </div>
 
                           <div className="min-w-0 flex-1 space-y-1">
-                            <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026] truncate">
+                            <h3 className="text-base font-extrabold text-[#1E2026] truncate">
                               {restName}
                             </h3>
-                            <p className="text-xs text-slate-600 flex items-center gap-1 truncate">
-                              <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                            <p className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
+                              <MapPin className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
                               <span className="truncate">{restAddress}</span>
                             </p>
-                            <p className="text-xs font-semibold text-slate-700 flex items-center gap-1 truncate">
-                              <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <p className="text-xs font-bold text-[#1E2026] flex items-center gap-1.5 truncate">
+                              <ArrowRight className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                               <span className="truncate">
                                 {order.delivery_area || order.delivery_address}
                               </span>
@@ -2073,318 +1820,157 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                           </div>
                         </div>
 
-                        {/* Bottom Row: Bold Delivery Earning + Orange Accept Order CTA */}
+                        {/* Bottom Row: Bold Price on Left + Solid Orange Accept Order Pill on Right */}
                         <div className="flex items-center justify-between gap-3 pt-1">
-                          <div>
-                            <span className="text-xl font-black text-[#1E2026] font-mono tabular-nums block leading-none">
-                              {formatPrice(riderEarning)}
-                            </span>
-                            <span className="text-[11px] text-slate-400 font-mono mt-1 block">
-                              COD: {formatPrice(order.total_amount)}
-                            </span>
-                          </div>
+                          <span className="text-2xl font-black text-[#1E2026] font-mono tabular-nums">
+                            {formatPrice(riderEarning)}
+                          </span>
 
                           <button
                             type="button"
                             disabled={acceptingOrderId === order.id}
                             onClick={() => handleAcceptOpenOrder(order.id)}
-                            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold shadow-xs transition-colors cursor-pointer"
+                            className="min-h-[44px] px-6 py-2.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold shadow-sm transition-colors cursor-pointer"
                           >
-                            {acceptingOrderId === order.id
-                              ? lang === 'bn'
-                                ? 'গ্রহণ হচ্ছে...'
-                                : 'Accepting...'
-                              : lang === 'bn'
-                              ? 'অর্ডার গ্রহণ করুন'
-                              : 'Accept Order'}
+                            {acceptingOrderId === order.id ? 'Accepting...' : 'Accept Order'}
                           </button>
                         </div>
                       </div>
                     );
                   })}
                 </div>
-              ) : (
-                <div className="bg-white rounded-2xl border border-slate-100 p-6 text-center text-xs text-slate-400">
-                  {lang === 'bn'
-                    ? 'বর্তমানে কোনো নতুন পুল অর্ডার অপেক্ষমান নেই।'
-                    : 'No new unassigned orders waiting right now.'}
+              ) : assignedOrders.length === 0 ? (
+                <div className="bg-white rounded-3xl border border-slate-100 p-8 text-center space-y-2 shadow-2xs">
+                  <Package className="w-10 h-10 text-[#FF6B1A] mx-auto" />
+                  <h3 className="text-sm font-extrabold text-[#1E2026]">
+                    No Available Orders Right Now
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    New customer orders in your delivery zone will appear here automatically.
+                  </p>
                 </div>
-              )}
-            </div>
+              ) : null}
 
-            {/* Active Assigned Deliveries */}
-            <div className="space-y-3">
-              <h2 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
-                {lang === 'bn' ? 'আপনার অ্যাসাইনড ডেলিভারি' : 'Active Assigned Deliveries'} (
-                {assignedOrders.length})
-              </h2>
+              {/* Active Assigned Deliveries (Clean Cards matching Screen 4 aesthetic) */}
+              {assignedOrders.length > 0 && (
+                <div className="space-y-3 pt-2">
+                  <h2 className="text-sm font-extrabold text-[#1E2026] px-1">
+                    Active Assigned Deliveries ({assignedOrders.length})
+                  </h2>
 
-              {assignedOrders.map((order) => {
-                const rest = restaurants.find(
-                  (r) =>
-                    r.id === (order as any).restaurant_id ||
-                    r.id === order.items?.[0]?.restaurant_id ||
-                    r.name === order.restaurant_name ||
-                    r.name_bn === order.restaurant_name
-                );
-                const restName =
-                  order.restaurant_name ||
-                  order.items?.[0]?.restaurant_name ||
-                  rest?.name_bn ||
-                  rest?.name ||
-                  'PenguFood Partner Restaurant';
-                const restAddress = rest?.address_bn || rest?.address || 'সদর বাজার';
-                const restPhone = rest?.account_phone || '';
-                const deliveryCharge = order.delivery_charge || 0;
+                  {assignedOrders.map((order) => {
+                    const rest = restaurants.find(
+                      (r) =>
+                        r.id === (order as any).restaurant_id ||
+                        r.id === order.items?.[0]?.restaurant_id ||
+                        r.name === order.restaurant_name ||
+                        r.name_bn === order.restaurant_name
+                    );
+                    const restName =
+                      order.restaurant_name ||
+                      order.items?.[0]?.restaurant_name ||
+                      rest?.name ||
+                      rest?.name_bn ||
+                      'Restaurant';
+                    const restAddress = rest?.address || rest?.address_bn || 'Mathbaria Bazar';
+                    const foodThumb = order.items?.[0]?.image_url || rest?.image_url || '';
+                    const geo = resolveOrderGeoSummary(order, rest, {
+                      latitude: riderLat,
+                      longitude: riderLng,
+                    });
+                    const custCoordStr = formatGoogleMapsCoords(geo.customerLat, geo.customerLng);
+                    const osmRouteUrl = getOsmDirectionsUrl(
+                      riderLat,
+                      riderLng,
+                      geo.customerLat,
+                      geo.customerLng
+                    );
+                    const riderEarning = computeOrderEarning(order);
 
-                const geo = resolveOrderGeoSummary(order, rest, {
-                  latitude: riderLat,
-                  longitude: riderLng,
-                });
-
-                const custCoordStr = formatGoogleMapsCoords(geo.customerLat, geo.customerLng);
-                const osmRouteUrl = getOsmDirectionsUrl(
-                  riderLat,
-                  riderLng,
-                  geo.customerLat,
-                  geo.customerLng
-                );
-                const osmCustomerViewUrl = getOsmViewUrl(geo.customerLat, geo.customerLng);
-
-                const orderMarkers: MapMarkerItem[] = [
-                  {
-                    id: `rest-${order.id}`,
-                    lat: geo.restaurantLat,
-                    lng: geo.restaurantLng,
-                    type: 'restaurant',
-                    label: restName,
-                    subLabel: restAddress,
-                    phone: restPhone,
-                  },
-                  {
-                    id: `cust-${order.id}`,
-                    lat: geo.customerLat,
-                    lng: geo.customerLng,
-                    type: 'customer',
-                    label: `${order.customer_name} (কাস্টমার)`,
-                    subLabel: order.delivery_address,
-                    phone: order.customer_phone,
-                    badgeText: `${geo.restaurantToCustomerKm} KM`,
-                  },
-                  {
-                    id: `rider-${order.id}`,
-                    lat: riderLat,
-                    lng: riderLng,
-                    type: 'rider',
-                    label: `${currentRider.name_bn || currentRider.name} (আপনি)`,
-                    status: currentRider.status,
-                    badgeText:
-                      geo.riderToCustomerKm !== null
-                        ? `কাস্টমার: ${geo.riderToCustomerKm} KM`
-                        : undefined,
-                  },
-                ];
-
-                const orderPolylines: MapPolylineItem[] = [
-                  {
-                    id: `line-rest-cust-${order.id}`,
-                    points: [
-                      [geo.restaurantLat, geo.restaurantLng],
-                      [geo.customerLat, geo.customerLng],
-                    ],
-                    color: '#FF6B1A',
-                    dashed: true,
-                    label: `রেস্তোরাঁ → কাস্টমার: ${geo.restaurantToCustomerKm} কিমি`,
-                  },
-                  {
-                    id: `line-rider-cust-${order.id}`,
-                    points: [
-                      [riderLat, riderLng],
-                      [geo.customerLat, geo.customerLng],
-                    ],
-                    color: '#2563EB',
-                    dashed: false,
-                    label:
-                      geo.riderToCustomerKm !== null
-                        ? `আপনি → কাস্টমার: ${geo.riderToCustomerKm} কিমি`
-                        : undefined,
-                  },
-                ];
-
-                const riderOrderProgress =
-                  order.status === 'out_for_delivery'
-                    ? 80
-                    : order.status === 'ready'
-                    ? 55
-                    : order.status === 'preparing'
-                    ? 35
-                    : 20;
-
-                return (
-                  <div
-                    key={order.id}
-                    className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-4"
-                  >
-                    {/* Order Top Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-mono font-extrabold text-[#FF6B1A]">
-                            অর্ডার #{order.order_code}
-                          </span>
-                          <span className="text-[11px] font-bold uppercase text-slate-500">
-                            · {order.payment_method || 'COD'}
-                          </span>
-                          <span className="text-xs font-extrabold font-mono text-emerald-700">
-                            · দূরত্ব: {geo.restaurantToCustomerKm} কিমি
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-white rounded-3xl border-2 border-orange-200 p-4 shadow-sm space-y-3.5"
+                      >
+                        {/* Top Row: Order Code + Distance + Odometer KM */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold font-mono">
+                              #{order.order_code} · {geo.restaurantToCustomerKm} km
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold font-mono">
+                              <Gauge className="w-3 h-3" />
+                              {(order.rider_traveled_km || 0).toFixed(2)} km
+                            </span>
+                          </div>
+                          <span className="text-xs font-extrabold text-[#FF6B1A] uppercase">
+                            {order.status === 'out_for_delivery' ? 'On the Way' : 'Pickup'}
                           </span>
                         </div>
-                        <span className="text-[11px] text-slate-400 block mt-0.5">
-                          অর্ডার সময়: {new Date(order.created_at).toLocaleTimeString()}
-                        </span>
-                      </div>
 
-                      <span className="px-3 py-1 rounded-full bg-orange-50 text-[#FF6B1A] text-xs font-extrabold">
-                        {order.status === 'confirmed'
-                          ? 'কনফার্মড'
-                          : order.status === 'preparing'
-                          ? 'রান্না হচ্ছে'
-                          : order.status === 'ready'
-                          ? 'পিকআপের জন্য প্রস্তুত'
-                          : order.status === 'out_for_delivery'
-                          ? 'ডেলিভারিতে পথে'
-                          : order.status}
-                      </span>
-                    </div>
-
-                    {/* Live Bike Odometer Counter */}
-                    <div className="p-3.5 rounded-2xl bg-[#1E2026] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-[#FF6B1A]/20 text-[#FF6B1A] flex items-center justify-center shrink-0">
-                          <Gauge className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <span className="text-xs font-bold text-slate-200 uppercase tracking-wider block">
-                            বাইক ওডোমিটার ·{' '}
-                            {order.status === 'out_for_delivery' ? 'লাইভ GPS সক্রিয়' : 'প্রস্তুত'}
-                          </span>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
-                            এই অর্ডারের জন্য অতিক্রান্ত দূরত্ব:
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-baseline gap-1.5 self-end sm:self-auto bg-black/35 px-3.5 py-1.5 rounded-xl">
-                        <span className="text-2xl font-black font-mono tabular-nums text-emerald-400">
-                          {(order.rider_traveled_km || 0).toFixed(2)}
-                        </span>
-                        <span className="text-xs font-bold text-slate-300">কিমি</span>
-                      </div>
-                    </div>
-
-                    {/* KM Summary Row */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                      <div className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-100 flex items-center justify-between">
-                        <span className="font-bold text-slate-700">রেস্তোরাঁ → কাস্টমার</span>
-                        <span className="font-black font-mono tabular-nums text-[#FF6B1A]">
-                          {geo.restaurantToCustomerKm} KM
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
-                        <span className="font-bold text-slate-700">আপনি → কাস্টমার</span>
-                        <span className="font-black font-mono tabular-nums text-emerald-700">
-                          {geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
-                        <span className="font-bold text-slate-700">আপনি → রেস্তোরাঁ</span>
-                        <span className="font-black font-mono tabular-nums text-[#1E2026]">
-                          {geo.riderToRestaurantKm ?? 0.5} KM
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Pickup & Customer Cards */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1">
-                            <StoreIcon className="w-3.5 h-3.5 text-[#FF6B1A]" />
-                            <span>১. পিকআপ (রেস্তোরাঁ)</span>
-                          </span>
-                          {restPhone && (
-                            <a
-                              href={`tel:${restPhone}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-[#FF6B1A] font-bold text-[11px]"
-                            >
-                              <Phone className="w-3 h-3" />
-                              <span>কল করুন</span>
-                            </a>
-                          )}
-                        </div>
-                        <p className="font-extrabold text-slate-900 text-sm">{restName}</p>
-                        <p className="text-slate-600">{restAddress}</p>
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
-                          <a
-                            href={getOsmViewUrl(geo.restaurantLat, geo.restaurantLng)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
-                          >
-                            <MapPin className="w-3 h-3" />
-                            <span>ম্যাপে রেস্তোরাঁ</span>
-                          </a>
-                          <a
-                            href={getOsmDirectionsUrl(
-                              riderLat,
-                              riderLng,
-                              geo.restaurantLat,
-                              geo.restaurantLng
+                        {/* Middle Row: Food Photo + Pickup & Customer Dropoff */}
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-20 h-20 rounded-2xl bg-orange-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                            {foodThumb ? (
+                              <img
+                                src={foodThumb}
+                                alt={restName}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Package className="w-7 h-7 text-[#FF6B1A]" />
                             )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6B1A] hover:underline"
-                          >
-                            <Navigation className="w-3 h-3" />
-                            <span>রেস্তোরাঁ রুট</span>
-                          </a>
-                        </div>
-                      </div>
+                          </div>
 
-                      <div className="p-3.5 rounded-2xl bg-orange-50/40 border border-orange-200/70 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-extrabold text-[#FF6B1A] uppercase flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5" />
-                            <span>২. ডেলিভারি (কাস্টমার)</span>
-                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <h3 className="text-base font-extrabold text-[#1E2026] truncate">
+                              {restName}
+                            </h3>
+                            <p className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
+                              <MapPin className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
+                              <span className="truncate">{restAddress}</span>
+                            </p>
+                            <p className="text-xs font-bold text-[#1E2026] flex items-center gap-1.5 truncate">
+                              <ArrowRight className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span className="truncate">
+                                {order.customer_name} · {order.delivery_address}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Quick Call / WhatsApp / Live Map Route Strip */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
                           <div className="flex items-center gap-1.5">
                             <a
                               href={`tel:${order.customer_phone}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-[11px]"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-600 text-white font-bold"
                             >
-                              <Phone className="w-3 h-3" />
-                              <span>কল</span>
+                              <Phone className="w-3.5 h-3.5" />
+                              <span>Call</span>
                             </a>
                             <a
                               href={`https://wa.me/88${order.customer_phone.replace(/\D/g, '').slice(-11)}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-bold text-[11px]"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 font-bold"
                             >
-                              <MessageCircle className="w-3 h-3" />
+                              <MessageCircle className="w-3.5 h-3.5" />
                               <span>WhatsApp</span>
                             </a>
+                            <a
+                              href={osmRouteUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-orange-50 text-[#FF6B1A] font-bold"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>Route</span>
+                            </a>
                           </div>
-                        </div>
-                        <p className="font-extrabold text-slate-900 text-sm">
-                          {order.customer_name} ({order.customer_phone})
-                        </p>
-                        <p className="text-slate-700 font-medium">{order.delivery_address}</p>
 
-                        {custCoordStr && (
-                          <div className="flex items-center gap-1.5 pt-0.5">
-                            <span className="font-mono text-[11px] font-bold text-slate-800 bg-white px-2 py-0.5 rounded border border-orange-200 select-all">
-                              {custCoordStr}
-                            </span>
+                          {custCoordStr && (
                             <button
                               type="button"
                               onClick={() => {
@@ -2392,302 +1978,187 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                                 setCopiedOrderCoordId(order.id);
                                 setTimeout(() => setCopiedOrderCoordId(null), 2000);
                               }}
-                              className="px-2 py-0.5 rounded bg-[#1E2026] text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer"
                             >
                               {copiedOrderCoordId === order.id ? (
-                                <>
-                                  <Check className="w-3 h-3" />
-                                  <span>কপি</span>
-                                </>
+                                <Check className="w-3 h-3 text-emerald-600" />
                               ) : (
-                                <>
-                                  <Copy className="w-3 h-3" />
-                                  <span>কপি</span>
-                                </>
+                                <Copy className="w-3 h-3" />
                               )}
+                              <span>GPS</span>
                             </button>
+                          )}
+                        </div>
+
+                        {/* Bottom Row: Fee + COD + Status Action Buttons */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div>
+                            <span className="text-xl font-black text-[#1E2026] font-mono tabular-nums">
+                              {formatPrice(riderEarning)}
+                            </span>
+                            <span className="text-[11px] text-slate-500 font-mono block">
+                              COD: {formatPrice(order.total_amount)}
+                            </span>
                           </div>
-                        )}
 
-                        <div className="pt-1 flex flex-wrap items-center gap-2">
-                          <a
-                            href={osmRouteUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold transition-colors shadow-2xs"
-                          >
-                            <Navigation className="w-3.5 h-3.5" />
-                            <span>ম্যাপ রুট</span>
-                          </a>
-                          <a
-                            href={osmCustomerViewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            <span>লোকেশন পিন</span>
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Live Embedded Map */}
-                    <MapContainer
-                      center={{ lat: geo.customerLat, lng: geo.customerLng }}
-                      zoom={15}
-                      markers={orderMarkers}
-                      polylines={orderPolylines}
-                      heightClassName="h-52 sm:h-60"
-                      autoFitBounds={true}
-                      liveProgressPercent={riderOrderProgress}
-                      liveStatusLabel={
-                        order.status === 'out_for_delivery'
-                          ? 'কাস্টমারের ঠিকানায় ডেলিভারি চলছে'
-                          : 'রেস্তোরাঁ থেকে পিকআপ পর্যায়'
-                      }
-                      onClientGpsLocated={(lat, lng) => {
-                        const updated: Rider = {
-                          ...currentRider,
-                          latitude: lat,
-                          longitude: lng,
-                        };
-                        Store.saveRider(updated);
-                        setCurrentRider(updated);
-                      }}
-                    />
-
-                    {/* Items List */}
-                    {Array.isArray(order.items) && order.items.length > 0 && (
-                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/70 space-y-1.5">
-                        <span className="text-[11px] font-extrabold text-slate-600 block">
-                          খাবারের তালিকা ({order.items.length} আইটেম):
-                        </span>
-                        <div className="divide-y divide-slate-200/60">
-                          {order.items.map((item, idx) => (
-                            <div
-                              key={item.id || idx}
-                              className="py-1.5 flex items-center justify-between text-xs"
-                            >
-                              <span className="font-bold text-slate-800">
-                                {item.quantity}x {item.food_name_bn || item.food_name}
-                              </span>
-                              <span className="font-mono font-semibold text-slate-700">
-                                {formatPrice(item.total_price || item.unit_price * item.quantity)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                        {order.special_instructions && (
-                          <p className="text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200 mt-1">
-                            <strong>কাস্টমার নোট:</strong> {order.special_instructions}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Bottom Action Bar */}
-                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-4">
-                        <div>
-                          <span className="text-[11px] text-slate-500 block">কাস্টমার থেকে আদায়যোগ্য (COD):</span>
-                          <span className="text-base font-extrabold font-mono tabular-nums text-[#1E2026]">
-                            {formatPrice(order.total_amount)}
-                          </span>
-                        </div>
-                        <div className="pl-4 border-l border-slate-200">
-                          <span className="text-[11px] text-slate-500 block">ডেলিভারি চার্জ:</span>
-                          <span className="text-sm font-extrabold font-mono tabular-nums text-emerald-600">
-                            {formatPrice(deliveryCharge)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {order.status !== 'out_for_delivery' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
-                            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
-                          >
-                            পিকআপ সম্পন্ন
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors shadow-xs cursor-pointer"
-                        >
-                          ডেলিভারি সম্পন্ন
-                        </button>
-                        {confirmNotReceivedOrderId === order.id ? (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {order.status !== 'out_for_delivery' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateOrderStatus(order.id, 'out_for_delivery')}
+                                className="min-h-[42px] px-4 py-2 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold shadow-xs cursor-pointer"
+                              >
+                                Picked Up
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleMarkNotReceived(order.id)}
-                              className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                              onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
+                              className="min-h-[42px] px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer"
                             >
-                              নিশ্চিত: রিসিভ করেনি
+                              Delivered
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmNotReceivedOrderId(null)}
-                              className="min-h-[44px] px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                            >
-                              বাদ দিন
-                            </button>
+                            {confirmNotReceivedOrderId === order.id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkNotReceived(order.id)}
+                                className="min-h-[42px] px-3.5 py-2 rounded-full bg-rose-600 text-white text-xs font-extrabold cursor-pointer"
+                              >
+                                Confirm Not Received
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmNotReceivedOrderId(order.id)}
+                                className="min-h-[42px] px-3 py-2 rounded-full bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
+                              >
+                                Not Received
+                              </button>
+                            )}
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmNotReceivedOrderId(order.id)}
-                            className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                          >
-                            রিসিভ করেনি
-                          </button>
-                        )}
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {assignedOrders.length === 0 && (
-                <div className="text-center py-10 bg-white rounded-3xl border border-slate-100 p-6 space-y-2 shadow-2xs">
-                  <Bike className="w-10 h-10 text-slate-300 mx-auto" />
-                  <h3 className="text-sm font-bold text-slate-700">
-                    বর্তমানে আপনার কোনো চলমান অ্যাসাইনড অর্ডার নেই
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    {availablePoolOrders.length > 0
-                      ? 'উপরে নতুন কাস্টমার অর্ডার রয়েছে — যেকোনো একটি Accept করুন!'
-                      : 'কাস্টমার নতুন অর্ডার করলে এখানে দেখতে ও Accept করতে পারবেন।'}
-                  </p>
+                    );
+                  })}
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ===================================================================== */}
-        {/* TAB 2: LIVE DELIVERY MAP TAB (Screen 5 Mockup)                        */}
-        {/* ===================================================================== */}
-        {activeTab === 'map' && (
-          <div className="space-y-4">
-            {(() => {
-              const allMapMarkers: MapMarkerItem[] = [
-                {
-                  id: 'rider-self',
-                  lat: riderLat,
-                  lng: riderLng,
-                  type: 'rider',
-                  label: `${currentRider.name_bn || currentRider.name} (আপনার GPS)`,
-                  subLabel: `${riderLat.toFixed(5)}, ${riderLng.toFixed(5)}`,
-                  phone: currentRider.phone,
-                  status: currentRider.status,
-                },
-              ];
+          {/* ===================================================================== */}
+          {/* TAB 2: LIVE DELIVERY MAP TAB (Screen 5 Mockup)                        */}
+          {/* ===================================================================== */}
+          {activeTab === 'map' && (
+            <div className="-mx-4 -mt-3">
+              {(() => {
+                const allMapMarkers: MapMarkerItem[] = [
+                  {
+                    id: 'rider-self',
+                    lat: riderLat,
+                    lng: riderLng,
+                    type: 'rider',
+                    label: `${currentRider.name || currentRider.name_bn} (Rider)`,
+                    subLabel: `${riderLat.toFixed(5)}, ${riderLng.toFixed(5)}`,
+                    phone: currentRider.phone,
+                    status: currentRider.status,
+                  },
+                ];
 
-              const allMapPolylines: MapPolylineItem[] = [];
-              const mapOrders =
-                assignedOrders.length > 0 ? assignedOrders : availablePoolOrders;
-              const focusOrder = mapOrders[0] || null;
-              const focusRest = focusOrder
-                ? restaurants.find(
+                const allMapPolylines: MapPolylineItem[] = [];
+                const mapOrders =
+                  assignedOrders.length > 0 ? assignedOrders : availablePoolOrders;
+                const focusOrder = mapOrders[0] || null;
+                const focusRest = focusOrder
+                  ? restaurants.find(
+                      (r) =>
+                        r.id === (focusOrder as any).restaurant_id ||
+                        r.id === focusOrder.items?.[0]?.restaurant_id ||
+                        r.name === focusOrder.restaurant_name ||
+                        r.name_bn === focusOrder.restaurant_name
+                    )
+                  : undefined;
+                const focusGeo = focusOrder
+                  ? resolveOrderGeoSummary(focusOrder, focusRest, {
+                      latitude: riderLat,
+                      longitude: riderLng,
+                    })
+                  : null;
+
+                mapOrders.forEach((o) => {
+                  const rest = restaurants.find(
                     (r) =>
-                      r.id === (focusOrder as any).restaurant_id ||
-                      r.id === focusOrder.items?.[0]?.restaurant_id ||
-                      r.name === focusOrder.restaurant_name ||
-                      r.name_bn === focusOrder.restaurant_name
-                  )
-                : undefined;
-              const focusGeo = focusOrder
-                ? resolveOrderGeoSummary(focusOrder, focusRest, {
+                      r.id === (o as any).restaurant_id ||
+                      r.id === o.items?.[0]?.restaurant_id ||
+                      r.name === o.restaurant_name ||
+                      r.name_bn === o.restaurant_name
+                  );
+                  const geo = resolveOrderGeoSummary(o, rest, {
                     latitude: riderLat,
                     longitude: riderLng,
-                  })
-                : null;
+                  });
 
-              mapOrders.forEach((o) => {
-                const rest = restaurants.find(
-                  (r) =>
-                    r.id === (o as any).restaurant_id ||
-                    r.id === o.items?.[0]?.restaurant_id ||
-                    r.name === o.restaurant_name ||
-                    r.name_bn === o.restaurant_name
+                  allMapMarkers.push({
+                    id: `map-rest-${o.id}`,
+                    lat: geo.restaurantLat,
+                    lng: geo.restaurantLng,
+                    type: 'restaurant',
+                    label: o.restaurant_name || rest?.name || rest?.name_bn || 'Restaurant',
+                    subLabel: `Order #${o.order_code} Pickup`,
+                  });
+
+                  allMapMarkers.push({
+                    id: `map-cust-${o.id}`,
+                    lat: geo.customerLat,
+                    lng: geo.customerLng,
+                    type: 'customer',
+                    label: `${o.customer_name} (#${o.order_code})`,
+                    subLabel: o.delivery_address,
+                    phone: o.customer_phone,
+                    badgeText: `${geo.restaurantToCustomerKm} KM`,
+                  });
+
+                  allMapPolylines.push({
+                    id: `poly-rest-cust-${o.id}`,
+                    points: [
+                      [geo.restaurantLat, geo.restaurantLng],
+                      [geo.customerLat, geo.customerLng],
+                    ],
+                    color: '#2563EB',
+                    dashed: false,
+                    label: `${geo.restaurantToCustomerKm} KM`,
+                  });
+                });
+
+                const etaMinutes = focusGeo
+                  ? Math.max(
+                      4,
+                      Math.round(
+                        (focusGeo.riderToCustomerKm ?? focusGeo.restaurantToCustomerKm) * 3.5
+                      )
+                    )
+                  : 6;
+
+                const isPickedUpOrBeyond = Boolean(
+                  !focusOrder ||
+                    ['preparing', 'ready', 'out_for_delivery', 'delivered'].includes(
+                      focusOrder.status
+                    )
                 );
-                const geo = resolveOrderGeoSummary(o, rest, {
-                  latitude: riderLat,
-                  longitude: riderLng,
-                });
+                const isOnTheWay = Boolean(
+                  !focusOrder || ['out_for_delivery', 'delivered'].includes(focusOrder.status)
+                );
+                const isDelivered = Boolean(focusOrder && focusOrder.status === 'delivered');
 
-                allMapMarkers.push({
-                  id: `map-rest-${o.id}`,
-                  lat: geo.restaurantLat,
-                  lng: geo.restaurantLng,
-                  type: 'restaurant',
-                  label: o.restaurant_name || rest?.name_bn || rest?.name || 'রেস্তোরাঁ',
-                  subLabel: `অর্ডার #${o.order_code} পিকআপ`,
-                });
-
-                allMapMarkers.push({
-                  id: `map-cust-${o.id}`,
-                  lat: geo.customerLat,
-                  lng: geo.customerLng,
-                  type: 'customer',
-                  label: `${o.customer_name} (#${o.order_code})`,
-                  subLabel: o.delivery_address,
-                  phone: o.customer_phone,
-                  badgeText: `${geo.restaurantToCustomerKm} KM`,
-                });
-
-                allMapPolylines.push({
-                  id: `poly-rest-cust-${o.id}`,
-                  points: [
-                    [geo.restaurantLat, geo.restaurantLng],
-                    [geo.customerLat, geo.customerLng],
-                  ],
-                  color: '#FF6B1A',
-                  dashed: true,
-                  label: `${geo.restaurantToCustomerKm} KM`,
-                });
-
-                allMapPolylines.push({
-                  id: `poly-rider-cust-${o.id}`,
-                  points: [
-                    [riderLat, riderLng],
-                    [geo.customerLat, geo.customerLng],
-                  ],
-                  color: '#2563EB',
-                  dashed: false,
-                  label: `${geo.riderToCustomerKm ?? geo.restaurantToCustomerKm} KM`,
-                });
-              });
-
-              const etaMinutes = focusGeo
-                ? Math.max(4, Math.round((focusGeo.riderToCustomerKm ?? focusGeo.restaurantToCustomerKm) * 3.5))
-                : 6;
-
-              const isPickedUpOrBeyond = Boolean(
-                focusOrder &&
-                  ['preparing', 'ready', 'out_for_delivery', 'delivered'].includes(focusOrder.status)
-              );
-              const isOnTheWay = Boolean(
-                focusOrder && ['out_for_delivery', 'delivered'].includes(focusOrder.status)
-              );
-              const isDelivered = Boolean(focusOrder && focusOrder.status === 'delivered');
-
-              return (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* Map Container with Screen 5 Floating Top ETA Pill & Bottom-Right GPS Target */}
-                  <div className="lg:col-span-7 relative rounded-3xl overflow-hidden border border-slate-200 shadow-xs bg-white">
-                    <div className="relative">
+                return (
+                  <div className="flex flex-col">
+                    {/* Full-Bleed Map Container matching Screen 5 */}
+                    <div className="relative overflow-hidden bg-white">
                       <MapContainer
                         center={{ lat: riderLat, lng: riderLng }}
                         zoom={15}
                         markers={allMapMarkers}
                         polylines={allMapPolylines}
-                        heightClassName="h-[360px] sm:h-[430px]"
+                        heightClassName="h-[380px]"
                         autoFitBounds={mapOrders.length > 0}
                         onClientGpsLocated={(lat, lng) => {
                           const updated: Rider = {
@@ -2699,32 +2170,17 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                           };
                           Store.saveRider(updated);
                           setCurrentRider(updated);
-                          setLocationNotice(
-                            `আপনার লাইভ GPS আপডেট হয়েছে (${lat.toFixed(5)}, ${lng.toFixed(5)})`
-                          );
                         }}
                       />
 
                       {/* Floating ETA Bubble matching Screen 5 */}
-                      <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-[400]">
-                        <div className="bg-white/95 backdrop-blur-md px-4 py-2 rounded-2xl shadow-lg border border-slate-100 text-center">
-                          <p className="text-xs font-extrabold text-[#1E2026] whitespace-nowrap">
-                            {focusOrder
-                              ? focusOrder.status === 'out_for_delivery'
-                                ? lang === 'bn'
-                                  ? 'ডেলিভারির পথে...'
-                                  : 'On the way...'
-                                : lang === 'bn'
-                                ? 'রেস্তোরাঁ থেকে পিকআপ চলছে'
-                                : 'Heading to Pickup...'
-                              : lang === 'bn'
-                              ? 'আপনার লাইভ GPS সক্রিয়'
-                              : 'Live GPS Standby'}
+                      <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-[400]">
+                        <div className="bg-white/95 backdrop-blur-md px-5 py-2.5 rounded-2xl shadow-lg border border-slate-100 text-center">
+                          <p className="text-xs sm:text-sm font-extrabold text-[#1E2026] whitespace-nowrap">
+                            On the way...
                           </p>
-                          <p className="text-[11px] font-bold text-[#FF6B1A] font-mono tabular-nums">
-                            {focusOrder
-                              ? `Arriving in ~ ${etaMinutes} min (${focusGeo?.riderToCustomerKm ?? focusGeo?.restaurantToCustomerKm} km)`
-                              : `${riderLat.toFixed(4)}, ${riderLng.toFixed(4)}`}
+                          <p className="text-xs font-extrabold text-[#1E2026] font-mono tabular-nums">
+                            Arriving in ~ {etaMinutes} min
                           </p>
                         </div>
                       </div>
@@ -2735,75 +2191,73 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         onClick={handleManualLocationSync}
                         disabled={isUpdatingLocation}
                         aria-label="Sync My GPS Location"
-                        className="absolute bottom-3 right-3 z-[400] w-11 h-11 rounded-full bg-white hover:bg-orange-50 text-[#1E2026] shadow-lg border border-slate-200 flex items-center justify-center cursor-pointer"
+                        className="absolute bottom-6 right-4 z-[400] w-11 h-11 rounded-full bg-white hover:bg-orange-50 text-[#1E2026] shadow-lg border border-slate-200 flex items-center justify-center cursor-pointer"
                       >
                         <Crosshair
-                          className={`w-5 h-5 text-[#FF6B1A] ${
+                          className={`w-5 h-5 text-[#1E2026] ${
                             isUpdatingLocation ? 'animate-spin' : ''
                           }`}
                         />
                       </button>
                     </div>
-                  </div>
 
-                  {/* Screen 5 Bottom Floating Delivery Card & Progress Stepper */}
-                  <div className="lg:col-span-5 space-y-4">
-                    <div className="bg-white rounded-3xl border border-slate-100 p-5 shadow-xs space-y-4">
-                      {/* Rider / Focus Order Info Header */}
+                    {/* Screen 5 Rounded White Bottom Sheet */}
+                    <div className="bg-white rounded-t-[28px] -mt-4 relative z-[410] p-5 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] space-y-5">
+                      {/* Rider Info Header + Call Button */}
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <img
                             src={currentRider.image_url || riderScooterMascot}
-                            alt={currentRider.name_bn || currentRider.name}
+                            alt={currentRider.name || currentRider.name_bn}
                             className="w-12 h-12 rounded-full object-cover border-2 border-orange-100 bg-orange-50 shrink-0"
                           />
                           <div className="min-w-0">
-                            <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026] truncate">
-                              {focusOrder ? focusOrder.customer_name : currentRider.name_bn || currentRider.name}
+                            <h3 className="text-base font-extrabold text-[#1E2026] truncate">
+                              {currentRider.name || currentRider.name_bn}
                             </h3>
-                            <p className="text-xs text-slate-500 flex items-center gap-1 font-mono">
-                              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                            <p className="text-xs text-slate-600 flex items-center gap-1 font-mono font-bold">
+                              <Star className="w-3.5 h-3.5 text-[#FF6B1A] fill-[#FF6B1A]" />
                               <span>
                                 {(currentRider.rating || 4.8).toFixed(1)} (
-                                {Math.max(completedOrders.length, currentRider.total_deliveries || 0)} Deliveries)
+                                {Math.max(
+                                  completedOrders.length,
+                                  currentRider.total_deliveries || 245
+                                )}{' '}
+                                Deliveries)
                               </span>
                             </p>
                           </div>
                         </div>
 
-                        {focusOrder ? (
-                          <a
-                            href={`tel:${focusOrder.customer_phone}`}
-                            className="w-11 h-11 rounded-full bg-[#F6F7FB] hover:bg-emerald-50 text-[#1E2026] hover:text-emerald-700 flex items-center justify-center border border-slate-200 shrink-0"
-                            aria-label="Call customer"
-                          >
-                            <Phone className="w-4 h-4" />
-                          </a>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={handleManualLocationSync}
-                            className="w-11 h-11 rounded-full bg-[#F6F7FB] text-[#FF6B1A] flex items-center justify-center border border-slate-200 shrink-0 cursor-pointer"
-                          >
-                            <RefreshCw className={`w-4 h-4 ${isUpdatingLocation ? 'animate-spin' : ''}`} />
-                          </button>
-                        )}
+                        <a
+                          href={`tel:${focusOrder ? focusOrder.customer_phone : siteSettings.hotline_number || '01813097020'}`}
+                          className="w-11 h-11 rounded-full bg-[#F6F7FB] hover:bg-orange-50 text-[#1E2026] flex items-center justify-center border border-slate-200 shadow-2xs shrink-0"
+                          aria-label="Call Customer"
+                        >
+                          <Phone className="w-4 h-4 fill-[#1E2026]" />
+                        </a>
                       </div>
 
-                      {/* 3-Step Horizontal Stepper: Picked Up -> On the Way -> Delivered */}
-                      <div className="pt-2">
+                      {/* 3-Step Horizontal Stepper matching Screen 5: Picked Up -> On the Way -> Delivered */}
+                      <div className="pt-1 px-2">
                         <div className="relative flex items-center justify-between">
-                          <div className="absolute left-6 right-6 top-4 h-0.5 bg-slate-200 z-0" />
+                          <div className="absolute left-6 right-6 top-4 h-0.5 bg-orange-200 z-0" />
                           <div
                             className="absolute left-6 top-4 h-0.5 bg-[#FF6B1A] z-0 transition-all duration-300"
                             style={{
-                              width: isDelivered ? '82%' : isOnTheWay ? '50%' : isPickedUpOrBeyond ? '18%' : '0%',
+                              width: isDelivered
+                                ? '82%'
+                                : isOnTheWay
+                                ? '50%'
+                                : isPickedUpOrBeyond
+                                ? '18%'
+                                : '0%',
                             }}
                           />
 
                           {[
                             {
-                              label: lang === 'bn' ? 'পিকআপ' : 'Picked Up',
+                              label: 'Picked Up',
                               done: isPickedUpOrBeyond,
                               icon: Check,
                               onStepClick:
@@ -2812,7 +2266,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                                   : undefined,
                             },
                             {
-                              label: lang === 'bn' ? 'পথে আছে' : 'On the Way',
+                              label: 'On the Way',
                               done: isOnTheWay,
                               icon: Check,
                               onStepClick:
@@ -2821,7 +2275,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                                   : undefined,
                             },
                             {
-                              label: lang === 'bn' ? 'সম্পন্ন' : 'Delivered',
+                              label: 'Delivered',
                               done: isDelivered,
                               icon: Star,
                               onStepClick:
@@ -2843,12 +2297,12 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                                   className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-colors ${
                                     step.done
                                       ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
-                                      : 'bg-white border-orange-300 text-[#FF6B1A]'
+                                      : 'bg-white border-[#FF6B1A] text-[#FF6B1A]'
                                   }`}
                                 >
                                   <StepIcon className="w-4 h-4" />
                                 </span>
-                                <span className="text-[11px] font-bold text-[#1E2026]">
+                                <span className="text-xs font-extrabold text-[#1E2026]">
                                   {step.label}
                                 </span>
                               </button>
@@ -2857,300 +2311,194 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         </div>
                       </div>
 
-                      {/* Primary Contact Customer / Navigate Action Buttons */}
-                      {focusOrder ? (
-                        <div className="space-y-2 pt-1">
-                          <div className="p-3 rounded-2xl bg-[#F6F7FB] text-xs space-y-1">
-                            <div className="flex items-center justify-between font-bold text-[#1E2026]">
-                              <span>#{focusOrder.order_code} · {focusOrder.customer_name}</span>
-                              <span className="font-mono text-[#FF6B1A]">
-                                {formatPrice(focusOrder.total_amount)}
-                              </span>
-                            </div>
-                            <p className="text-slate-500">{focusOrder.delivery_address}</p>
-                          </div>
+                      {/* Primary Full-Width Contact Customer CTA matching Screen 5 */}
+                      <a
+                        href={`tel:${focusOrder ? focusOrder.customer_phone : siteSettings.hotline_number || '01813097020'}`}
+                        className="w-full min-h-[50px] py-3.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition-colors"
+                      >
+                        <span>Contact Customer</span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <a
-                              href={`tel:${focusOrder.customer_phone}`}
-                              className="min-h-[46px] rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 shadow-xs"
-                            >
-                              <Phone className="w-4 h-4" />
-                              <span>{lang === 'bn' ? 'কাস্টমারকে কল' : 'Contact Customer'}</span>
-                            </a>
-                            <a
-                              href={getOsmDirectionsUrl(
-                                riderLat,
-                                riderLng,
-                                focusGeo?.customerLat || riderLat,
-                                focusGeo?.customerLng || riderLng
-                              )}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="min-h-[46px] rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 shadow-xs"
-                            >
-                              <Navigation className="w-4 h-4" />
-                              <span>{lang === 'bn' ? 'ম্যাপ রুট' : 'Navigate'}</span>
-                            </a>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleManualLocationSync}
-                          disabled={isUpdatingLocation}
-                          className="w-full min-h-[46px] rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <RefreshCw className={`w-4 h-4 ${isUpdatingLocation ? 'animate-spin' : ''}`} />
-                          <span>
-                            {lang === 'bn'
-                              ? 'আমার জিপিএস লোকেশন আপডেট করুন'
-                              : 'Sync Live GPS Position'}
-                          </span>
-                        </button>
-                      )}
+          {/* ===================================================================== */}
+          {/* TAB 3: EARNINGS & WALLET REPORT (Screen 6)                            */}
+          {/* ===================================================================== */}
+          {activeTab === 'earnings-report' && (
+            <RiderEarningsPage rider={currentRider} orders={orders} />
+          )}
+
+          {/* ===================================================================== */}
+          {/* TAB 4: MY PROFILE (Screen 7 Mockup + Clean Sub-Screens)               */}
+          {/* ===================================================================== */}
+          {activeTab === 'profile' && (
+            <div>
+              {profileSection === 'menu' && (
+                <div className="bg-white rounded-3xl border border-slate-100 shadow-[0_6px_24px_-8px_rgba(15,23,42,0.07)] overflow-hidden">
+                  {/* Centered Avatar + Camera Upload Button matching Screen 7 */}
+                  <div className="p-6 flex flex-col items-center text-center border-b border-slate-100">
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => riderPhotoInputRef.current?.click()}
+                        disabled={profilePhotoUploading}
+                        aria-label="Change Profile Photo"
+                        className="w-24 h-24 rounded-full overflow-hidden border-4 border-orange-100 bg-orange-50 shadow-md cursor-pointer"
+                      >
+                        <img
+                          src={profileImageUrl || currentRider.image_url || riderScooterMascot}
+                          alt={currentRider.name || currentRider.name_bn}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => riderPhotoInputRef.current?.click()}
+                        className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[#1E2026] hover:text-[#FF6B1A] cursor-pointer"
+                        aria-label="Upload photo"
+                      >
+                        <Camera className="w-4 h-4" />
+                      </button>
                     </div>
 
-                    {/* Additional Route Cards */}
-                    {mapOrders.length > 1 && (
-                      <div className="space-y-2">
-                        {mapOrders.slice(1).map((o) => {
-                          const rest = restaurants.find(
-                            (r) =>
-                              r.id === (o as any).restaurant_id ||
-                              r.id === o.items?.[0]?.restaurant_id ||
-                              r.name === o.restaurant_name ||
-                              r.name_bn === o.restaurant_name
-                          );
-                          const geo = resolveOrderGeoSummary(o, rest, {
-                            latitude: riderLat,
-                            longitude: riderLng,
-                          });
-                          return (
-                            <div
-                              key={o.id}
-                              className="bg-white p-3.5 rounded-2xl border border-slate-100 flex items-center justify-between gap-3 text-xs shadow-2xs"
-                            >
-                              <div className="min-w-0">
-                                <span className="font-mono font-extrabold text-[#FF6B1A]">
-                                  #{o.order_code} · {o.customer_name}
-                                </span>
-                                <p className="text-slate-500 truncate mt-0.5">{o.delivery_address}</p>
-                              </div>
-                              <a
-                                href={getOsmDirectionsUrl(
-                                  riderLat,
-                                  riderLng,
-                                  geo.customerLat,
-                                  geo.customerLng
-                                )}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold shrink-0 flex items-center gap-1"
-                              >
-                                <Navigation className="w-3.5 h-3.5" />
-                                <span>রুট</span>
-                              </a>
-                            </div>
-                          );
-                        })}
+                    <h2 className="mt-3 text-xl font-extrabold text-[#1E2026]">
+                      {currentRider.name || currentRider.name_bn}
+                    </h2>
+                    <span className="mt-1 px-3 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-bold font-mono">
+                      {riderShortCode}
+                    </span>
+                  </div>
+
+                  {/* Clean Menu Rows matching Screen 7 */}
+                  <div className="divide-y divide-slate-100">
+                    {/* Go Online / Offline Switch Row */}
+                    <div className="px-5 py-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3.5 text-sm font-bold text-[#1E2026]">
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center ${
+                            isRiderOnline
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                        <span>Go Online / Offline</span>
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-        )}
 
-        {/* ===================================================================== */}
-        {/* TAB 3: EARNINGS & WALLET REPORT (Screen 6)                            */}
-        {/* ===================================================================== */}
-        {activeTab === 'earnings-report' && (
-          <RiderEarningsPage rider={currentRider} orders={orders} />
-        )}
+                      <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/70">
+                        <span
+                          className={`text-xs font-extrabold ${
+                            isRiderOnline ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {isRiderOnline ? 'Online' : 'Offline'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
+                          aria-label="Toggle Duty Status"
+                          className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer ${
+                            isRiderOnline ? 'bg-emerald-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform ${
+                              isRiderOnline ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
 
-        {/* ===================================================================== */}
-        {/* TAB 4: PROFILE & SETTINGS (Screen 7 Mockup + Full Editors)            */}
-        {/* ===================================================================== */}
-        {activeTab === 'profile' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Screen 7 Left/Primary Profile Summary & Clean Menu List */}
-            <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-100 shadow-xs overflow-hidden">
-              {/* Centered Avatar + Camera Upload Button */}
-              <div className="p-6 flex flex-col items-center text-center border-b border-slate-100">
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => riderPhotoInputRef.current?.click()}
-                    disabled={profilePhotoUploading}
-                    aria-label="প্রোফাইল ছবি পরিবর্তন করুন"
-                    className="w-24 h-24 rounded-full overflow-hidden border-4 border-orange-100 bg-orange-50 shadow-md cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
-                  >
-                    <img
-                      src={profileImageUrl || currentRider.image_url || riderScooterMascot}
-                      alt={currentRider.name_bn || currentRider.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => riderPhotoInputRef.current?.click()}
-                    className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-[#1E2026] hover:text-[#FF6B1A] cursor-pointer"
-                    aria-label="Upload photo"
-                  >
-                    <Camera className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="mt-3 flex items-center gap-1.5">
-                  <h2 className="text-lg font-extrabold text-[#1E2026]">
-                    {currentRider.name_bn || currentRider.name}
-                  </h2>
-                  {currentRider.is_verified && (
-                    <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                  )}
-                </div>
-                <p className="text-xs font-mono text-slate-500 mt-0.5">{riderShortCode}</p>
-              </div>
-
-              {/* Clean Menu Rows matching Screen 7 */}
-              <div className="divide-y divide-slate-100">
-                {/* Go Online / Offline Switch Row */}
-                <div className="px-5 py-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 text-sm font-bold text-[#1E2026]">
-                    <span
-                      className={`w-6 h-6 rounded-full flex items-center justify-center ${
-                        isRiderOnline ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                    </span>
-                    <span>{lang === 'bn' ? 'অনলাইন / অফলাইন' : 'Go Online / Offline'}</span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`text-[11px] font-extrabold ${
-                        isRiderOnline ? 'text-emerald-600' : 'text-slate-400'
-                      }`}
-                    >
-                      {isRiderOnline ? 'Online' : 'Offline'}
-                    </span>
+                    {/* Personal Information */}
                     <button
                       type="button"
-                      onClick={() => handleStatusChange(isRiderOnline ? 'offline' : 'online')}
-                      aria-label="Toggle Duty Status"
-                      className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
-                        isRiderOnline ? 'bg-emerald-500' : 'bg-slate-300'
-                      }`}
+                      onClick={() => setProfileSection('personal')}
+                      className="w-full min-h-[54px] px-5 py-4 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
                     >
-                      <span
-                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                          isRiderOnline ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
+                      <span className="flex items-center gap-3.5">
+                        <User className="w-5 h-5 text-slate-700" />
+                        <span>Personal Information</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </button>
+
+                    {/* Change Password */}
+                    <button
+                      type="button"
+                      onClick={() => setProfileSection('password')}
+                      className="w-full min-h-[54px] px-5 py-4 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3.5">
+                        <Lock className="w-5 h-5 text-slate-700" />
+                        <span>Change Password</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </button>
+
+                    {/* My Earnings */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('earnings-report')}
+                      className="w-full min-h-[54px] px-5 py-4 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3.5">
+                        <Wallet className="w-5 h-5 text-slate-700" />
+                        <span>My Earnings</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </button>
+
+                    {/* Support & Help */}
+                    <button
+                      type="button"
+                      onClick={() => setIsSupportModalOpen(true)}
+                      className="w-full min-h-[54px] px-5 py-4 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3.5">
+                        <HelpCircle className="w-5 h-5 text-slate-700" />
+                        <span>Support &amp; Help</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </button>
+
+                    {/* About PenguFood */}
+                    <button
+                      type="button"
+                      onClick={() => setIsAboutModalOpen(true)}
+                      className="w-full min-h-[54px] px-5 py-4 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3.5">
+                        <Info className="w-5 h-5 text-slate-700" />
+                        <span>About PenguFood</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                    </button>
+
+                    {/* Logout */}
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full min-h-[54px] px-5 py-4 flex items-center justify-between text-sm font-bold text-[#FF4D2D] hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3.5">
+                        <LogOut className="w-5 h-5 text-[#FF4D2D]" />
+                        <span>Logout</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400" />
                     </button>
                   </div>
                 </div>
+              )}
 
-                {/* Personal Information */}
-                <button
-                  type="button"
-                  onClick={() => setProfileSection('personal')}
-                  className={`w-full min-h-[52px] px-5 py-3.5 flex items-center justify-between text-sm font-bold transition-colors cursor-pointer ${
-                    profileSection === 'personal'
-                      ? 'bg-orange-50/70 text-[#FF6B1A]'
-                      : 'text-[#1E2026] hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <User className="w-4 h-4 text-slate-500" />
-                    <span>{lang === 'bn' ? 'ব্যক্তিগত ও গাড়ির তথ্য' : 'Personal Information'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </button>
-
-                {/* Change Password */}
-                <button
-                  type="button"
-                  onClick={() => setProfileSection('password')}
-                  className={`w-full min-h-[52px] px-5 py-3.5 flex items-center justify-between text-sm font-bold transition-colors cursor-pointer ${
-                    profileSection === 'password'
-                      ? 'bg-orange-50/70 text-[#FF6B1A]'
-                      : 'text-[#1E2026] hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Lock className="w-4 h-4 text-slate-500" />
-                    <span>{lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </button>
-
-                {/* My Earnings */}
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('earnings-report')}
-                  className="w-full min-h-[52px] px-5 py-3.5 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-3">
-                    <Wallet className="w-4 h-4 text-slate-500" />
-                    <span>{lang === 'bn' ? 'আমার আয় ও পেআউট' : 'My Earnings'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </button>
-
-                {/* Support & Help */}
-                <button
-                  type="button"
-                  onClick={() => setIsSupportModalOpen(true)}
-                  className="w-full min-h-[52px] px-5 py-3.5 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-3">
-                    <HelpCircle className="w-4 h-4 text-slate-500" />
-                    <span>{lang === 'bn' ? 'সাপোর্ট ও হেল্প' : 'Support & Help'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </button>
-
-                {/* About PenguFood */}
-                <button
-                  type="button"
-                  onClick={() => setIsAboutModalOpen(true)}
-                  className="w-full min-h-[52px] px-5 py-3.5 flex items-center justify-between text-sm font-bold text-[#1E2026] hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-3">
-                    <Info className="w-4 h-4 text-slate-500" />
-                    <span>{lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </button>
-
-                {/* Logout */}
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="w-full min-h-[52px] px-5 py-3.5 flex items-center justify-between text-sm font-bold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-3">
-                    <LogOut className="w-4 h-4" />
-                    <span>{lang === 'bn' ? 'লগআউট' : 'Logout'}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-rose-300" />
-                </button>
-              </div>
-            </div>
-
-            {/* Right Column (7/12): Personal Information & Security Editors (Visible on Desktop or Selected on Mobile) */}
-            <div
-              className={`lg:col-span-7 space-y-5 ${
-                profileSection === 'menu' ? 'hidden lg:block' : 'block'
-              }`}
-            >
-              {/* Personal & Vehicle Editor */}
-              {(profileSection === 'personal' || profileSection === 'menu') && (
-                <section className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-100 shadow-xs space-y-5">
+              {/* Sub-View: Personal Information Editor */}
+              {profileSection === 'personal' && (
+                <section className="bg-white p-5 rounded-3xl border border-slate-100 shadow-xs space-y-5">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
@@ -3158,10 +2506,10 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       </div>
                       <div>
                         <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
-                          ব্যক্তিগত ও যানবাহনের তথ্য
+                          Personal Information
                         </h3>
                         <p className="text-xs text-slate-500">
-                          নাম, ছবি, ডেলিভারি জোন ও গাড়ির তথ্য হালনাগাদ করুন
+                          Update your name, photo, delivery zone &amp; vehicle details
                         </p>
                       </div>
                     </div>
@@ -3192,14 +2540,14 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                           {profileImageUrl ? (
                             <img
                               src={profileImageUrl}
-                              alt="প্রিভিউ"
+                              alt="Preview"
                               className="w-full h-full object-cover"
                             />
                           ) : (
                             <User className="w-5 h-5 text-slate-400" />
                           )}
                         </div>
-                        <p className="text-xs font-extrabold text-[#1E2026]">প্রোফাইল ছবি</p>
+                        <p className="text-xs font-extrabold text-[#1E2026]">Profile Photo</p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -3210,7 +2558,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                           className="min-h-[42px] px-3.5 rounded-xl bg-white border border-slate-200 hover:border-[#FF6B1A] text-[#1E2026] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Camera className="w-4 h-4 text-[#FF6B1A]" />
-                          <span>{profilePhotoUploading ? 'আপলোড হচ্ছে...' : 'ছবি আপলোড'}</span>
+                          <span>{profilePhotoUploading ? 'Uploading...' : 'Upload Photo'}</span>
                         </button>
 
                         {profileImageUrl && (
@@ -3220,7 +2568,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             className="min-h-[42px] px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
-                            <span>মুছুন</span>
+                            <span>Remove</span>
                           </button>
                         )}
                       </div>
@@ -3231,7 +2579,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       onClick={() => setShowImageUrlInput((v) => !v)}
                       className="text-[11px] font-bold text-slate-500 hover:text-[#FF6B1A] cursor-pointer"
                     >
-                      {showImageUrlInput ? 'ছবির লিংক বক্স লুকান' : 'অথবা ছবির সরাসরি URL দিন'}
+                      {showImageUrlInput ? 'Hide direct URL input' : 'Or enter direct image URL'}
                     </button>
 
                     {showImageUrlInput && (
@@ -3249,7 +2597,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          নাম (বাংলায়) *
+                          Name (বাংলায়) *
                         </label>
                         <input
                           type="text"
@@ -3261,7 +2609,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          নাম (English) *
+                          Name (English) *
                         </label>
                         <input
                           type="text"
@@ -3276,7 +2624,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          মোবাইল নম্বর (লগইন আইডি)
+                          Phone Number (Login ID)
                         </label>
                         <input
                           type="text"
@@ -3287,7 +2635,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          ডেলিভারি জোন / এলাকা
+                          Delivery Zone / Area
                         </label>
                         <input
                           type="text"
@@ -3301,7 +2649,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          যানবাহনের ধরন
+                          Vehicle Type
                         </label>
                         <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
                           <button
@@ -3314,7 +2662,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             }`}
                           >
                             <Bike className="w-4 h-4" />
-                            <span>মোটরসাইকেল</span>
+                            <span>Motorcycle</span>
                           </button>
                           <button
                             type="button"
@@ -3326,20 +2674,20 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                             }`}
                           >
                             <Gauge className="w-4 h-4" />
-                            <span>বাইসাইকেল</span>
+                            <span>Bicycle</span>
                           </button>
                         </div>
                       </div>
 
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          গাড়ির রেজিস্ট্রেশন নম্বর
+                          Vehicle Registration No.
                         </label>
                         <input
                           type="text"
                           value={profileVehicleNumber}
                           onChange={(e) => setProfileVehicleNumber(e.target.value)}
-                          placeholder="পিরোজপুর-হ-১১-xxxx"
+                          placeholder="e.g. Dhaka-Metro-Ha-11-xxxx"
                           className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:border-[#FF6B1A]"
                         />
                       </div>
@@ -3347,7 +2695,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        জাতীয় পরিচয়পত্র (NID) নম্বর
+                        NID Number
                       </label>
                       <input
                         type="text"
@@ -3359,27 +2707,27 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
                     <button
                       type="submit"
-                      className="w-full min-h-[48px] py-3 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold transition-colors shadow-xs cursor-pointer"
+                      className="w-full min-h-[48px] py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold transition-colors shadow-sm cursor-pointer"
                     >
-                      প্রোফাইল তথ্য সেভ করুন
+                      Save Changes
                     </button>
                   </form>
                 </section>
               )}
 
-              {/* Change Password Section */}
-              {(profileSection === 'password' || profileSection === 'menu') && (
-                <section className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-100 shadow-xs space-y-4">
+              {/* Sub-View: Change Password */}
+              {profileSection === 'password' && (
+                <section className="bg-white p-5 rounded-3xl border border-slate-100 shadow-xs space-y-4">
                   <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
                     <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0">
                       <Shield className="w-5 h-5" />
                     </div>
                     <div>
                       <h3 className="text-sm sm:text-base font-extrabold text-[#1E2026]">
-                        পাসওয়ার্ড ও নিরাপত্তা
+                        Change Password
                       </h3>
                       <p className="text-xs text-slate-500">
-                        আপনার রাইডার লগইন পাসওয়ার্ড পরিবর্তন করুন
+                        Update your rider account login password
                       </p>
                     </div>
                   </div>
@@ -3409,7 +2757,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         required
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="বর্তমান পাসওয়ার্ড"
+                        placeholder="Current Password"
                         className="w-full min-h-[44px] pl-10 pr-11 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
                       />
                       <button
@@ -3429,7 +2777,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         minLength={4}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)"
+                        placeholder="New Password (min 4 chars)"
                         className="w-full min-h-[44px] pl-10 pr-11 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
                       />
                       <button
@@ -3449,7 +2797,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                         minLength={4}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন"
+                        placeholder="Confirm New Password"
                         className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:border-[#FF6B1A]"
                       />
                     </div>
@@ -3457,26 +2805,26 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                     <button
                       type="submit"
                       disabled={passwordSaving}
-                      className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#1E2026] hover:bg-slate-800 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold cursor-pointer"
+                      className="w-full min-h-[48px] py-2.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-sm font-extrabold cursor-pointer shadow-sm"
                     >
-                      {passwordSaving ? 'আপডেট হচ্ছে...' : 'পাসওয়ার্ড পরিবর্তন করুন'}
+                      {passwordSaving ? 'Updating...' : 'Update Password'}
                     </button>
                   </form>
                 </section>
               )}
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
-      {/* Alerts Quick Modal from Mobile Bell Icon */}
+      {/* Alerts Quick Modal from Bell Icon */}
       {isAlertsSheetOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-[#1E2026] flex items-center gap-2">
                 <Bell className="w-4 h-4 text-[#FF6B1A]" />
-                <span>{lang === 'bn' ? 'অর্ডার নোটিফিকেশন' : 'Order Alerts'}</span>
+                <span>Order Alerts</span>
               </h3>
               <button
                 type="button"
@@ -3509,7 +2857,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
               ))}
               {assignedOrders.length === 0 && availablePoolOrders.length === 0 && (
                 <p className="py-6 text-center text-xs text-slate-400">
-                  এই মুহূর্তে কোনো নতুন অর্ডার অ্যালার্ট নেই।
+                  No new order alerts right now.
                 </p>
               )}
             </div>
@@ -3523,7 +2871,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-lg font-extrabold text-[#1E2026]">
-                {lang === 'bn' ? 'রাইডার সাপোর্ট ও হেল্প' : 'Rider Support & Help'}
+                Rider Support &amp; Help
               </h3>
               <button
                 type="button"
@@ -3536,9 +2884,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
 
             <div className="space-y-3 text-xs sm:text-sm text-slate-600">
               <p>
-                {lang === 'bn'
-                  ? 'ডেলিভারি, অর্ডার বাতিল বা পেআউট সংক্রান্ত যেকোনো সহায়তার জন্য PenguFood সাপোর্ট টিমে সরাসরি যোগাযোগ করুন।'
-                  : 'Contact PenguFood Fleet Support directly for delivery issues, cancellations, or payout inquiries.'}
+                Contact PenguFood Fleet Support directly for delivery issues, cancellations, or payout inquiries.
               </p>
               <div className="p-3.5 rounded-2xl bg-[#F6F7FB] space-y-1.5 font-mono text-xs">
                 <div className="flex justify-between">
@@ -3559,16 +2905,16 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             <div className="grid grid-cols-2 gap-2.5 pt-2">
               <a
                 href={`tel:${siteSettings.hotline_number || siteSettings.contact_number}`}
-                className="min-h-[44px] rounded-xl bg-[#1E2026] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                className="min-h-[44px] rounded-full bg-[#1E2026] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
               >
                 <Phone className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'হটলাইনে কল' : 'Call Support'}</span>
+                <span>Call Support</span>
               </a>
               <a
                 href={`https://wa.me/88${(siteSettings.whatsapp_number || '01813097020').replace(/\D/g, '').slice(-11)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[44px] rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                className="min-h-[44px] rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>WhatsApp</span>
@@ -3589,42 +2935,42 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             />
             <div>
               <h3 className="text-xl font-black text-[#1E2026]">
-                Pengu<span className="text-[#FF6B1A]">Food</span> Rider Portal
+                Pengu<span className="text-[#FF6B1A]">Food</span> Rider Partner
               </h3>
-              <p className="text-xs font-bold text-[#FF6B1A] mt-0.5">Ride · Earn · Grow</p>
+              <p className="text-xs font-bold italic text-[#FF6B1A] mt-0.5">
+                Ride · Earn · Grow
+              </p>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {lang === 'bn'
-                ? 'পেঙ্গুফুড ডেলিভারি ফ্লিট অ্যাপ — রিয়েল-টাইম অর্ডার অ্যাক্সেপ্ট, লাইভ জিপিএস রুট ম্যাপ ও স্বচ্ছ আয় ব্যবস্থাপনার আধুনিক রাইডার প্ল্যাটফর্ম।'
-                : 'PenguFood Rider Partner App — Real-time order dispatch, live GPS routing, and transparent earnings tracking.'}
+              PenguFood Rider Partner App — Real-time order dispatch, live GPS routing, and transparent earnings tracking.
             </p>
             <button
               type="button"
               onClick={() => setIsAboutModalOpen(false)}
-              className="w-full min-h-[44px] rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
+              className="w-full min-h-[44px] rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
             >
-              {lang === 'bn' ? 'ঠিক আছে' : 'Got it'}
+              Got it
             </button>
           </div>
         </div>
       )}
 
-      {/* Mobile Fixed 4-Tab Bottom Navigation Bar matching Screens 3–7 */}
+      {/* Fixed 4-Tab Bottom Navigation Bar matching Screens 3, 4, 6, 7 */}
       <nav
-        aria-label={lang === 'bn' ? 'রাইডার নেভিগেশন' : 'Rider Navigation'}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.05)] pb-[env(safe-area-inset-bottom)]"
+        aria-label="Rider Navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.05)] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-4 h-16 max-w-md mx-auto">
+        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto">
           {[
             {
               id: 'home' as const,
-              label: lang === 'bn' ? 'হোম' : 'Home',
+              label: 'Home',
               icon: Home,
               badge: null,
             },
             {
               id: 'orders' as const,
-              label: lang === 'bn' ? 'অর্ডার' : 'Orders',
+              label: 'Orders',
               icon: Package,
               badge:
                 assignedOrders.length + availablePoolOrders.length > 0
@@ -3633,13 +2979,13 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
             },
             {
               id: 'map' as const,
-              label: lang === 'bn' ? 'লাইভ ম্যাপ' : 'Live Map',
+              label: 'Live Map',
               icon: MapPin,
               badge: null,
             },
             {
               id: 'profile' as const,
-              label: lang === 'bn' ? 'প্রোফাইল' : 'Profile',
+              label: 'Profile',
               icon: User,
               badge: null,
             },
@@ -3660,14 +3006,11 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
                   }
                 }}
                 className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative ${
-                  isActive ? 'text-[#FF6B1A] font-extrabold' : 'text-slate-500 hover:text-[#1E2026]'
+                  isActive ? 'text-[#FF6B1A] font-extrabold' : 'text-slate-600 hover:text-[#1E2026]'
                 }`}
               >
-                {isActive && (
-                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-[#FF6B1A] rounded-b-full" />
-                )}
                 <div className="relative">
-                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-2'}`} />
+                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
                   {typeof tab.badge === 'number' && (
                     <span className="absolute -top-1.5 -right-2.5 bg-[#FF6B1A] text-white text-[10px] font-bold font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
                       {tab.badge > 99 ? '99+' : tab.badge}

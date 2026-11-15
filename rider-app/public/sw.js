@@ -2,7 +2,7 @@
 
 const ICON_URL = '/icon-192.png';
 const BADGE_URL = '/badge-96.png';
-const CACHE_NAME = 'pengufood-pwa-v6';
+const CACHE_NAME = 'pengufood-pwa-v7';
 
 function resolveNotificationUrl(urlPath) {
   if (!urlPath) return undefined;
