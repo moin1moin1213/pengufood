@@ -5,6 +5,17 @@ import 'dotenv/config';
  * Strictly server-side only. Never imported by frontend / client bundles.
  */
 
+function resolveZiniPayProductionBaseUrl(rawUrl?: string): string {
+  const cleaned = (rawUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/v1$/i, '');
+  if (!cleaned || /sandbox|test/i.test(cleaned) || !/^https:\/\//i.test(cleaned)) {
+    return 'https://api.zinipay.com';
+  }
+  return cleaned;
+}
+
 export const ENV = {
   PORT: Number(process.env.PORT) || 3000,
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -34,15 +45,16 @@ export const ENV = {
   ).trim(),
   RTCOM_SENDER_ID: (process.env.RTCOM_SENDER_ID || '8809648906860').trim(),
 
-  // ZiniPay Payment Gateway Credentials (Strictly Server-Only, Sandbox v1.0 default key)
+  // ZiniPay Production Payment Gateway Credentials (Strictly Server-Only)
+  ZINIPAY_ENV: 'production' as const,
   ZINIPAY_API_KEY: (
     process.env.ZINIPAY_API_KEY ||
     process.env.ZINI_API_KEY ||
-    'sandbox_test_8f4c9a2e7b31'
+    process.env.ZINIPAY_LIVE_API_KEY ||
+    process.env.ZINIPAY_PRODUCTION_API_KEY ||
+    ''
   ).trim(),
-  ZINIPAY_BASE_URL: (
-    process.env.ZINIPAY_BASE_URL || 'https://api.zinipay.com'
-  ).trim().replace(/\/+$/, ''),
+  ZINIPAY_BASE_URL: resolveZiniPayProductionBaseUrl(process.env.ZINIPAY_BASE_URL),
   ZINIPAY_BRAND_ID: (process.env.ZINIPAY_BRAND_ID || '').trim(),
   ZINIPAY_WEBHOOK_SECRET: (process.env.ZINIPAY_WEBHOOK_SECRET || '').trim(),
 };

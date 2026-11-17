@@ -2490,17 +2490,35 @@ router.post('/seo-sync', (_req: Request, res: Response) => {
 // =========================================================================
 // ZINIPAY API v1.0 & WEBHOOK ROUTES FOR VERCEL SERVERLESS
 // =========================================================================
+function resolveVercelZiniPayProductionBaseUrl(rawUrl?: string): string {
+  const cleaned = (rawUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/v1$/i, '');
+  if (!cleaned || /sandbox|test/i.test(cleaned) || !/^https:\/\//i.test(cleaned)) {
+    return 'https://api.zinipay.com';
+  }
+  return cleaned;
+}
+
 const VERCEL_ZINIPAY_API_KEY = (
   process.env.ZINIPAY_API_KEY ||
   process.env.ZINI_API_KEY ||
-  'sandbox_test_8f4c9a2e7b31'
+  process.env.ZINIPAY_LIVE_API_KEY ||
+  process.env.ZINIPAY_PRODUCTION_API_KEY ||
+  ''
 ).trim();
-const VERCEL_ZINIPAY_BASE_URL = (
-  process.env.ZINIPAY_BASE_URL || 'https://api.zinipay.com'
-)
-  .trim()
-  .replace(/\/+$/, '');
+const VERCEL_ZINIPAY_BASE_URL = resolveVercelZiniPayProductionBaseUrl(process.env.ZINIPAY_BASE_URL);
 const VERCEL_ZINIPAY_WEBHOOK_SECRET = (process.env.ZINIPAY_WEBHOOK_SECRET || '').trim();
+
+function isVercelLiveZiniPayConfigured(): boolean {
+  return Boolean(
+    VERCEL_ZINIPAY_API_KEY &&
+      VERCEL_ZINIPAY_API_KEY.length > 10 &&
+      !VERCEL_ZINIPAY_API_KEY.startsWith('your-') &&
+      !VERCEL_ZINIPAY_API_KEY.toLowerCase().startsWith('sandbox_')
+  );
+}
 
 let vercelPaymentsMemory: { transactions: any[]; auditLogs: any[] } = {
   transactions: [],
@@ -2735,9 +2753,19 @@ router.post(['/payments/zinipay/create', '/payments/create', '/zinipay/create'],
     const cancelUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(orderCode)}?payment_callback=cancel`;
     const webhookUrl = `${isPublicHttps ? normalizedOrigin : ziniBrandOrigin}/api/zinipay/webhook`;
 
+    if (!isVercelLiveZiniPayConfigured()) {
+      res.status(503).json({
+        success: false,
+        mode: 'unconfigured',
+        message:
+          'প্রোডাকশন ZiniPay API Key (ZINIPAY_API_KEY) সার্ভারে সেট করা নেই। Vercel Environment Variables-এ লাইভ Brand API Key যুক্ত করে Redeploy করুন।',
+      });
+      return;
+    }
+
     const cleanPhoneForEmail = customerPhone.replace(/\D/g, '') || 'customer';
     let finalInvoiceId = `ZINI-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    let paymentUrl = `${originUrl}/payment/zinipay/${encodeURIComponent(finalInvoiceId)}`;
+    let paymentUrl = '';
     let rawCreate: Record<string, any> = {};
 
     const createRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/create`, {
@@ -2771,11 +2799,29 @@ router.post(['/payments/zinipay/create', '/payments/create', '/zinipay/create'],
       data = {};
     }
     rawCreate = data;
-    if (createRes.ok && data?.payment_url) {
-      paymentUrl = String(data.payment_url);
-      finalInvoiceId =
-        String(data.invoice_id || data.invoiceId || paymentUrl.split('/').pop() || finalInvoiceId);
+    if (!createRes.ok || !data?.payment_url) {
+      res.status(502).json({
+        success: false,
+        message: String(data?.message || data?.error || `ZiniPay HTTP ${createRes.status}`),
+      });
+      return;
     }
+
+    paymentUrl = String(data.payment_url);
+    if (
+      String(data?.environment || '').toLowerCase() === 'test' ||
+      /\/testing\/payment\/test\//i.test(paymentUrl)
+    ) {
+      res.status(502).json({
+        success: false,
+        mode: 'sandbox_rejected',
+        message:
+          'ZiniPay গেটওয়ে থেকে টেস্ট/স্যান্ডবক্স লিংক পাওয়া গেছে। প্রোডাকশন চালু করতে Vercel-এ লাইভ Brand API Key সেট করুন।',
+      });
+      return;
+    }
+    finalInvoiceId =
+      String(data.invoice_id || data.invoiceId || paymentUrl.split('/').pop() || finalInvoiceId);
 
     const newTx = {
       id: `tx-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -2820,7 +2866,7 @@ router.get('/payments/invoice/:invoiceId', async (req: Request, res: Response) =
     res.status(404).json({ success: false, message: 'Invoice not found' });
     return;
   }
-  res.json({ success: true, liveApiConfigured: true, transaction: tx });
+  res.json({ success: true, liveApiConfigured: isVercelLiveZiniPayConfigured(), transaction: tx });
 });
 
 async function handleVercelVerifyPayment(params: {
@@ -2837,9 +2883,10 @@ async function handleVercelVerifyPayment(params: {
       (params.orderCode && t.order_code === params.orderCode)
   );
 
+  const allowAdminOverride = params.actor === 'admin' && Boolean(params.simulatedOutcome);
   let remoteData: Record<string, any> | null = null;
   const verifyTargetInvoiceId = tx?.invoice_id || params.invoiceId;
-  if (verifyTargetInvoiceId && !params.simulatedOutcome) {
+  if (verifyTargetInvoiceId && !allowAdminOverride) {
     try {
       const vRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/verify`, {
         method: 'POST',
@@ -2899,7 +2946,7 @@ async function handleVercelVerifyPayment(params: {
 
   const rawStatus = String(remoteData?.status || '').toUpperCase();
   const resolvedOutcome =
-    params.simulatedOutcome === 'paid' ||
+    (allowAdminOverride && params.simulatedOutcome === 'paid') ||
     rawStatus === 'COMPLETED' ||
     rawStatus === 'PAID' ||
     rawStatus === 'SUCCESS'
@@ -3093,7 +3140,7 @@ router.get('/payments/transactions', async (_req: Request, res: Response) => {
   await loadVercelPaymentsStore();
   res.json({
     success: true,
-    liveApiConfigured: true,
+    liveApiConfigured: isVercelLiveZiniPayConfigured(),
     transactions: vercelPaymentsMemory.transactions,
     auditLogs: vercelPaymentsMemory.auditLogs,
   });

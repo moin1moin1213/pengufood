@@ -233,7 +233,8 @@ export function isRealZiniPayKeyConfigured(): boolean {
     key &&
       key.length > 10 &&
       key !== 'your-zinipay-brand-api-key' &&
-      !key.startsWith('your-')
+      !key.startsWith('your-') &&
+      !key.toLowerCase().startsWith('sandbox_')
   );
 }
 
@@ -553,6 +554,16 @@ async function callZiniPayCreateApi(payload: {
       (data.status === true || data.status === 'true' || Boolean(paymentUrl)) &&
       paymentUrl
     ) {
+      if (
+        String(data.environment || '').toLowerCase() === 'test' ||
+        /\/testing\/payment\/test\//i.test(paymentUrl)
+      ) {
+        return {
+          ok: false,
+          error: 'ZiniPay API returned a sandbox/test URL instead of production checkout.',
+          raw: data,
+        };
+      }
       const remoteInvoiceId =
         (data.invoice_id as string) ||
         (data.invoiceId as string) ||
@@ -902,48 +913,62 @@ export async function initiateOrderPayment(params: {
   )}?payment_callback=cancel`;
   const webhookUrl = `${isPublicHttpsOrigin ? normalizedOrigin : ziniBrandOrigin}/api/zinipay/webhook`;
 
-  // Attempt live ZiniPay API v1.0 call if ZINIPAY_API_KEY is configured in server environment
-  let paymentUrl = `${params.originUrl}/payment/zinipay/${encodeURIComponent(invoiceId)}`;
+  if (!isRealZiniPayKeyConfigured()) {
+    if (params.orderType === 'preorder') {
+      releaseSlotHoldForOrder(params.orderCode, invoiceId);
+    }
+    return {
+      success: false,
+      message:
+        'প্রোডাকশন ZiniPay API Key (ZINIPAY_API_KEY) সার্ভারে সেট করা নেই। অনুগ্রহ করে লাইভ API Key কনফিগার করুন।',
+    };
+  }
+
+  // Live Production ZiniPay API v1.0 call
+  let paymentUrl = '';
   let finalInvoiceId = invoiceId;
   let rawCreateResponse: Record<string, unknown> = {
-    mode: isRealZiniPayKeyConfigured() ? 'live_zinipay_api' : 'hosted_zinipay_gateway',
+    mode: 'live_zinipay_api',
   };
 
-  if (isRealZiniPayKeyConfigured()) {
-    const cleanPhoneForEmail =
-      String(params.customerPhone || '').replace(/\D/g, '') || 'customer';
-    const apiResult = await callZiniPayCreateApi({
-      cus_name: params.customerName || 'Customer',
-      cus_email: params.customerEmail || `${cleanPhoneForEmail}@pengufood.com`,
-      cus_telegram: params.customerTelegram,
-      amount: numericAmount,
-      metadata: {
-        order_id: params.orderId,
-        order_code: params.orderCode,
-        customer_id: cleanPhoneForEmail,
-        order_type: params.orderType,
-        invoice_id: invoiceId,
-      },
-      redirect_url: redirectUrl,
-      cancel_url: cancelUrl,
-      webhook_url: webhookUrl,
-    });
+  const cleanPhoneForEmail =
+    String(params.customerPhone || '').replace(/\D/g, '') || 'customer';
+  const apiResult = await callZiniPayCreateApi({
+    cus_name: params.customerName || 'Customer',
+    cus_email: params.customerEmail || `${cleanPhoneForEmail}@pengufood.com`,
+    cus_telegram: params.customerTelegram,
+    amount: numericAmount,
+    metadata: {
+      order_id: params.orderId,
+      order_code: params.orderCode,
+      customer_id: cleanPhoneForEmail,
+      order_type: params.orderType,
+      invoice_id: invoiceId,
+    },
+    redirect_url: redirectUrl,
+    cancel_url: cancelUrl,
+    webhook_url: webhookUrl,
+  });
 
-    if (apiResult.ok && apiResult.payment_url) {
-      paymentUrl = apiResult.payment_url;
-      if (apiResult.invoice_id) {
-        finalInvoiceId = apiResult.invoice_id;
-      }
-      if (apiResult.raw) {
-        rawCreateResponse = apiResult.raw;
-      }
-    } else if (apiResult.raw || apiResult.error) {
-      rawCreateResponse = {
-        mode: 'live_zinipay_api_error',
-        error: apiResult.error,
-        ...(apiResult.raw || {}),
-      };
+  if (!apiResult.ok || !apiResult.payment_url) {
+    if (params.orderType === 'preorder') {
+      releaseSlotHoldForOrder(params.orderCode, invoiceId);
     }
+    return {
+      success: false,
+      message:
+        apiResult.error && apiResult.error !== 'ZINIPAY_API_KEY_NOT_CONFIGURED'
+          ? `ZiniPay গেটওয়ে ত্রুটি: ${apiResult.error}`
+          : 'ZiniPay প্রোডাকশন পেমেন্ট সেশন তৈরি করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+    };
+  }
+
+  paymentUrl = apiResult.payment_url;
+  if (apiResult.invoice_id) {
+    finalInvoiceId = apiResult.invoice_id;
+  }
+  if (apiResult.raw) {
+    rawCreateResponse = apiResult.raw;
   }
 
   const newTx: ServerPaymentTransaction = {
@@ -1138,24 +1163,35 @@ export async function verifyAndFinalizePayment(params: {
     }
   }
 
-  // 2. If live ZINIPAY_API_KEY is configured and no explicit test simulation override is passed, verify with ZiniPay API
+  // 2. Enforce Production ZiniPay API verification; never allow customer-side simulatedOutcome to bypass gateway verification
+  const allowAdminOverride = params.actor === 'admin' && Boolean(params.simulatedOutcome);
   let resolvedOutcome: 'paid' | 'failed' | 'pending' | 'cancelled' =
-    params.simulatedOutcome === 'duplicate'
-      ? 'paid'
-      : params.simulatedOutcome || 'pending';
+    params.simulatedOutcome === 'cancelled' || params.simulatedOutcome === 'failed'
+      ? params.simulatedOutcome
+      : allowAdminOverride
+      ? params.simulatedOutcome === 'duplicate'
+        ? 'paid'
+        : params.simulatedOutcome || 'pending'
+      : 'pending';
   let verifiedMethod: ZiniPayMethodChannel = params.selectedChannel || tx.payment_method;
   let verifiedTrxId = params.transactionId?.trim().toUpperCase() || tx.transaction_id;
   let verifiedAmount = tx.amount;
   let verifiedCurrency = 'BDT';
 
-  if (tx.provider === 'zinipay' && isRealZiniPayKeyConfigured() && !params.simulatedOutcome) {
+  if (tx.provider === 'zinipay' && isRealZiniPayKeyConfigured() && !allowAdminOverride) {
     const remoteVerify = await callZiniPayVerifyApi({
       invoiceId: tx.invoice_id,
       transactionId: verifiedTrxId,
       expectedAmount: tx.amount,
     });
     if (remoteVerify.ok) {
-      resolvedOutcome = remoteVerify.status;
+      if (
+        remoteVerify.status === 'paid' ||
+        remoteVerify.status === 'failed' ||
+        resolvedOutcome !== 'cancelled'
+      ) {
+        resolvedOutcome = remoteVerify.status;
+      }
       if (remoteVerify.payment_method) verifiedMethod = remoteVerify.payment_method;
       if (remoteVerify.transaction_id) verifiedTrxId = remoteVerify.transaction_id;
       if (remoteVerify.amount !== undefined) verifiedAmount = remoteVerify.amount;

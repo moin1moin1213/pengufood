@@ -81,6 +81,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [redirectingPaymentUrl, setRedirectingPaymentUrl] = useState<string | null>(null);
+  const [pendingVerifySession, setPendingVerifySession] = useState<{
+    invoiceId: string;
+    orderCode: string;
+  } | null>(null);
+  const [checkingIframePayment, setCheckingIframePayment] = useState(false);
   const [prefetchedZiniSession, setPrefetchedZiniSession] = useState<{
     pendingOrderId: string;
     pendingOrderCode: string;
@@ -277,6 +282,70 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       navigate('/cart');
     }
   }, [items.length, navigate]);
+
+  const finalizeVerifiedIframePayment = (invoiceId: string, verifiedOrderCode?: string, trxId?: string) => {
+    let finalOrderCode = verifiedOrderCode || '';
+    try {
+      const rawDraft =
+        sessionStorage.getItem('pengufood_pending_online_order_v1') ||
+        localStorage.getItem('pengufood_pending_online_order_v1');
+      if (rawDraft) {
+        const parsedDraft = JSON.parse(rawDraft);
+        if (parsedDraft?.draft) {
+          const existing = finalOrderCode ? Store.getOrderById(finalOrderCode) : null;
+          if (!existing) {
+            const created = Store.createOrder({
+              ...parsedDraft.draft,
+              id: parsedDraft.pendingOrderId,
+              order_code: parsedDraft.pendingOrderCode || finalOrderCode,
+              payment_invoice_id: invoiceId,
+              payment_transaction_id: trxId,
+              payment_gateway_method: 'zinipay',
+              payment_status: 'paid',
+              status: 'confirmed',
+              preorder_awaiting_payment: false,
+            });
+            finalOrderCode = created.order_code;
+          }
+        }
+      }
+      sessionStorage.removeItem('pengufood_pending_online_order_v1');
+      localStorage.removeItem('pengufood_pending_online_order_v1');
+    } catch {
+      // ignore
+    }
+    clearCart();
+    navigate(
+      `/orders/${encodeURIComponent(finalOrderCode)}?payment_callback=success&invoice_id=${encodeURIComponent(invoiceId)}`
+    );
+  };
+
+  useEffect(() => {
+    if (!pendingVerifySession) return;
+    let active = true;
+    const poll = async () => {
+      if (!active) return;
+      const res = await PaymentClient.verifyPaymentServerSide({
+        invoiceId: pendingVerifySession.invoiceId,
+        orderCode: pendingVerifySession.orderCode,
+        actor: 'customer',
+      });
+      if (!active) return;
+      if (res.status === 'paid') {
+        finalizeVerifiedIframePayment(
+          pendingVerifySession.invoiceId,
+          res.transaction?.order_code || pendingVerifySession.orderCode,
+          res.transaction?.transaction_id
+        );
+      }
+    };
+    const interval = window.setInterval(poll, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingVerifySession?.invoiceId]);
 
   // Pre-fetch ZiniPay payment session when Online Payment is selected so Confirm Order opens ZiniPay synchronously with an intact browser user gesture
   useEffect(() => {
@@ -490,13 +559,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
 
     isRedirectingAfterSubmitRef.current = true;
     setRedirectingPaymentUrl(prefetchedZiniSession.paymentUrl);
-
-    if (typeof window !== 'undefined' && window.self !== window.top) {
-      const invId = prefetchedZiniSession.invoiceId;
-      window.setTimeout(() => {
-        navigate(`/payment/zinipay/${encodeURIComponent(invId)}`);
-      }, 300);
-    }
+    setPendingVerifySession({
+      invoiceId: prefetchedZiniSession.invoiceId,
+      orderCode: prefetchedZiniSession.pendingOrderCode,
+    });
   };
 
   const handleConfirmOrder = async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -616,25 +682,27 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         isRedirectingAfterSubmitRef.current = true;
         const targetPaymentUrl = paymentInit.paymentUrl;
 
-        if (
-          targetPaymentUrl &&
-          targetPaymentUrl.startsWith('http') &&
-          typeof window !== 'undefined' &&
-          !targetPaymentUrl.startsWith(window.location.origin)
-        ) {
+        if (targetPaymentUrl && targetPaymentUrl.startsWith('http')) {
+          setPendingVerifySession({
+            invoiceId: paymentInit.invoiceId,
+            orderCode: pendingOrderCode,
+          });
           setRedirectingPaymentUrl(targetPaymentUrl);
           setIsSubmitting(false);
 
-          if (window.self === window.top) {
+          if (typeof window !== 'undefined' && window.self === window.top) {
             window.location.assign(targetPaymentUrl);
-            return;
           }
-
-          // Inside cross-origin preview iframe, show native clickable anchor + open gateway status page
           return;
         }
 
-        navigate(`/payment/zinipay/${encodeURIComponent(paymentInit.invoiceId)}`);
+        setErrorMsg(
+          lang === 'bn'
+            ? 'ZiniPay চেকআউট লিংক পাওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।'
+            : 'Could not retrieve ZiniPay checkout URL. Please try again.'
+        );
+        isRedirectingAfterSubmitRef.current = false;
+        setIsSubmitting(false);
         return;
       }
 
@@ -1101,19 +1169,58 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               )}
 
               {redirectingPaymentUrl ? (
-                <a
-                  href={redirectingPaymentUrl}
-                  target={typeof window !== 'undefined' && window.self !== window.top ? '_blank' : '_self'}
-                  rel="noopener noreferrer"
-                  className="w-full py-3.5 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)] flex items-center justify-center gap-2 cursor-pointer text-center"
-                >
-                  <Lock className="w-4 h-4" />
-                  <span>
-                    {lang === 'bn'
-                      ? `পেমেন্ট সম্পন্ন করতে এখানে ক্লিক করুন (${formatPrice(effectiveGrandTotal)})`
-                      : `Continue to Payment (${formatPrice(effectiveGrandTotal)})`}
-                  </span>
-                </a>
+                <div className="space-y-2">
+                  <a
+                    href={redirectingPaymentUrl}
+                    target={typeof window !== 'undefined' && window.self !== window.top ? '_blank' : '_self'}
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)] flex items-center justify-center gap-2 cursor-pointer text-center"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>
+                      {lang === 'bn'
+                        ? `ZiniPay পেমেন্ট পেজ ওপেন করুন (${formatPrice(effectiveGrandTotal)})`
+                        : `Open ZiniPay Checkout (${formatPrice(effectiveGrandTotal)})`}
+                    </span>
+                  </a>
+                  {pendingVerifySession && (
+                    <button
+                      type="button"
+                      disabled={checkingIframePayment}
+                      onClick={async () => {
+                        setCheckingIframePayment(true);
+                        const res = await PaymentClient.verifyPaymentServerSide({
+                          invoiceId: pendingVerifySession.invoiceId,
+                          orderCode: pendingVerifySession.orderCode,
+                          actor: 'customer',
+                        });
+                        setCheckingIframePayment(false);
+                        if (res.status === 'paid') {
+                          finalizeVerifiedIframePayment(
+                            pendingVerifySession.invoiceId,
+                            res.transaction?.order_code || pendingVerifySession.orderCode,
+                            res.transaction?.transaction_id
+                          );
+                        } else {
+                          setErrorMsg(
+                            lang === 'bn'
+                              ? 'ZiniPay পেজে পেমেন্ট সম্পন্ন করার পর এখানে অটো কনফার্ম হবে।'
+                              : 'Complete payment on the ZiniPay page — your order will confirm automatically.'
+                          );
+                        }
+                      }}
+                      className="w-full py-2.5 px-4 rounded-full bg-white border border-emerald-200 text-emerald-700 text-xs font-bold hover:bg-emerald-50 transition-colors cursor-pointer"
+                    >
+                      {checkingIframePayment
+                        ? lang === 'bn'
+                          ? 'যাচাই করা হচ্ছে...'
+                          : 'Checking ZiniPay status...'
+                        : lang === 'bn'
+                        ? 'পেমেন্ট শেষ হলে স্ট্যাটাস যাচাই করুন'
+                        : 'Already Paid on ZiniPay? Verify Now'}
+                    </button>
+                  )}
+                </div>
               ) : paymentMethod === 'zinipay' &&
                 prefetchedZiniSession?.paymentUrl &&
                 prefetchedZiniSession.paymentUrl.startsWith('http') &&
