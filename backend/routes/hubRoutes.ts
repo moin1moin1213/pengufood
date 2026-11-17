@@ -904,6 +904,8 @@ export async function updateHubOrderPaymentState(params: {
   invoiceId?: string;
   transactionId?: string;
   paymentGatewayMethod?: string;
+  verifiedBy?: 'webhook' | 'manual';
+  failureReason?: string;
   paidAmount?: number;
   paidAt?: string;
   refundedAt?: string;
@@ -932,6 +934,12 @@ export async function updateHubOrderPaymentState(params: {
   if (params.invoiceId) updated.invoice_id = params.invoiceId;
   if (params.transactionId) updated.transaction_id = params.transactionId;
   if (params.paymentGatewayMethod) updated.payment_gateway_method = params.paymentGatewayMethod;
+  if (params.verifiedBy) updated.payment_verified_by = params.verifiedBy;
+  if (params.failureReason !== undefined) {
+    updated.payment_failure_reason = params.failureReason;
+  } else if (params.paymentStatus === 'paid') {
+    updated.payment_failure_reason = undefined;
+  }
   if (params.paidAmount !== undefined) updated.paid_amount = params.paidAmount;
   if (params.paidAt) updated.paid_at = params.paidAt;
   if (params.refundedAt) updated.refunded_at = params.refundedAt;

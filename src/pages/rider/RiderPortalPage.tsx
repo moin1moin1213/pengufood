@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react';
 import riderScooterMascot from '../../assets/images/rider_penguin_scooter_1794727520194.jpg';
+import { safeResponseJson } from '../../utils/safeFetch';
 import {
   MapContainer,
   MapMarkerItem,
@@ -393,10 +394,10 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: cleanPhone, password: pass }),
       });
-      const data = await res.json();
+      const { data } = await safeResponseJson(res);
 
       if (res.status === 401 && !localFound) {
-        setLoginError(data.message || 'ভুল পাসওয়ার্ড!');
+        setLoginError(data?.message || 'ভুল পাসওয়ার্ড!');
         setIsLoggingIn(false);
         return;
       }
@@ -555,9 +556,9 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: cleanPhone }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setResetError(data.message || 'ওটিপি পাঠানো সম্ভব হয়নি।');
+      const { data } = await safeResponseJson(res);
+      if (!res.ok || !data?.success) {
+        setResetError(data?.message || 'ওটিপি পাঠানো সম্ভব হয়নি।');
       } else {
         setResetOtpToken(data.otpToken);
         setResetStep('otp');
@@ -583,9 +584,9 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           otpToken: resetOtpToken,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setResetError(data.message || 'ভুল ওটিপি কোড!');
+      const { data } = await safeResponseJson(res);
+      if (!res.ok || !data?.success) {
+        setResetError(data?.message || 'ভুল ওটিপি কোড!');
       } else {
         setResetVerifiedToken(data.verifiedToken);
         setResetStep('new_password');
@@ -615,9 +616,9 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
           verifiedToken: resetVerifiedToken,
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setResetError(data.message || 'পাসওয়ার্ড রিসেট করা যায়নি।');
+      const { data } = await safeResponseJson(res);
+      if (!res.ok || !data?.success) {
+        setResetError(data?.message || 'পাসওয়ার্ড রিসেট করা যায়নি।');
       } else {
         Store.resetRiderPasswordByPhone(resetPhone, resetNewPassword.trim());
         setPhoneInput(resetPhone.trim());

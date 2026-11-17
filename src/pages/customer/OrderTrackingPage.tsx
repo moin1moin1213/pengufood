@@ -20,6 +20,7 @@ import {
   User,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   extractOrderCoordinates,
@@ -103,6 +104,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
   navigate,
 }) => {
   const { lang, t, formatPrice } = useLanguage();
+  const { clearCart } = useCart();
   const [order, setOrder] = useState<Order | undefined>(() => Store.getOrderById(orderIdOrCode));
   const [verifyingPayment, setVerifyingPayment] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
@@ -127,10 +129,45 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     // Server-side verification when returning from online payment gateway (?payment_callback=success|cancel&invoice_id=...)
     // Never trust frontend query parameters alone! Always verify with backend /api/payments/zinipay/verify
     if (typeof window !== 'undefined') {
-      const sp = new URLSearchParams(window.location.search);
+      const normalizedSearch = window.location.search
+        ? '?' + window.location.search.replace(/^\?+/, '').replace(/\?/g, '&')
+        : '';
+      const sp = new URLSearchParams(normalizedSearch);
       const callbackType = sp.get('payment_callback') || sp.get('status');
-      const invoiceIdParam = sp.get('invoiceId') || sp.get('invoice_id');
-      if (callbackType || invoiceIdParam) {
+      let invoiceIdParam = sp.get('invoiceId') || sp.get('invoice_id') || sp.get('val_id');
+
+      let matchingPendingDraft: any = null;
+      try {
+        const rawDraft =
+          sessionStorage.getItem('pengufood_pending_online_order_v1') ||
+          localStorage.getItem('pengufood_pending_online_order_v1');
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft);
+          if (
+            parsedDraft &&
+            (parsedDraft.pendingOrderCode === orderIdOrCode ||
+              parsedDraft.pendingOrderId === orderIdOrCode)
+          ) {
+            matchingPendingDraft = parsedDraft;
+            if (!invoiceIdParam && parsedDraft.invoiceId) {
+              invoiceIdParam = String(parsedDraft.invoiceId);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      if (callbackType === 'cancel') {
+        if (!Store.getOrderById(orderIdOrCode)) {
+          navigate('/checkout?payment_cancelled=1');
+          return () => {
+            unsubscribe();
+          };
+        }
+      }
+
+      if (callbackType || invoiceIdParam || matchingPendingDraft) {
         setVerifyingPayment(true);
         PaymentClient.verifyPaymentServerSide({
           invoiceId: invoiceIdParam || undefined,
@@ -169,6 +206,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   // ignore
                 }
               }
+              clearCart();
               try {
                 sessionStorage.removeItem('pengufood_pending_online_order_v1');
                 localStorage.removeItem('pengufood_pending_online_order_v1');
@@ -181,6 +219,10 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 text: lang === 'bn' ? res.messageBn : res.messageEn,
               });
             } else if (res.status === 'failed' || callbackType === 'cancel') {
+              if (!Store.getOrderById(orderIdOrCode) && matchingPendingDraft) {
+                navigate('/checkout?payment_cancelled=1');
+                return;
+              }
               refreshOrder();
               setPaymentBanner({
                 type: 'error',
@@ -307,6 +349,22 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     }
   };
 
+  if (!order && verifyingPayment) {
+    return (
+      <div className="min-h-[70vh] bg-[#FAFAFC] flex flex-col items-center justify-center p-4 text-center">
+        <Loader2 className="w-10 h-10 text-emerald-600 animate-spin mb-3" />
+        <h2 className="text-lg font-extrabold text-slate-900">
+          {lang === 'bn' ? 'পেমেন্ট যাচাই করা হচ্ছে...' : 'Verifying your payment...'}
+        </h2>
+        <p className="text-xs text-slate-500 mt-1 max-w-sm">
+          {lang === 'bn'
+            ? 'অনুগ্রহ করে কয়েক সেকেন্ড অপেক্ষা করুন, আমরা আপনার অর্ডার নিশ্চিত করছি।'
+            : 'Please wait a moment while we verify your transaction with our server.'}
+        </p>
+      </div>
+    );
+  }
+
   if (!order) {
     return (
       <div className="min-h-[70vh] bg-[#FAFAFC] flex flex-col items-center justify-center p-4 text-center">
@@ -321,12 +379,20 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             ? 'সঠিক অর্ডার আইডি প্রদান করুন অথবা আপনার অর্ডার হিস্ট্রি চেক করুন।'
             : 'Please check the order ID or visit your past orders history.'}
         </p>
-        <button
-          onClick={() => navigate('/orders')}
-          className="mt-5 px-6 py-2.5 bg-[#FF6B1A] text-white text-xs font-bold rounded-full cursor-pointer"
-        >
-          {t('order.history_title')}
-        </button>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            onClick={() => navigate('/checkout')}
+            className="px-5 py-2.5 bg-slate-900 text-white text-xs font-bold rounded-full cursor-pointer"
+          >
+            {lang === 'bn' ? 'চেকআউটে ফিরুন' : 'Back to Checkout'}
+          </button>
+          <button
+            onClick={() => navigate('/orders')}
+            className="px-6 py-2.5 bg-[#FF6B1A] text-white text-xs font-bold rounded-full cursor-pointer"
+          >
+            {t('order.history_title')}
+          </button>
+        </div>
       </div>
     );
   }

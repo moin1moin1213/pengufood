@@ -1,4 +1,5 @@
 import { SAMPLE_DEMO_RESTAURANTS, SAMPLE_DEMO_FOODS } from './sampleData';
+import { safeResponseJson } from '../utils/safeFetch';
 import {
   CampaignBanner,
   Category,
@@ -196,7 +197,7 @@ function notifyBackendEntityDeleted(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-    .then((r) => r.json())
+    .then(async (r) => (await safeResponseJson(r)).data)
     .then((res) => {
       if (res?.deletedIds) {
         mergeRemoteDeletedIds(res.deletedIds);
@@ -1611,7 +1612,7 @@ function pushToBackendHub(
         deletedIds: getAllDeletedIdsMap(),
       }),
     })
-      .then((r) => r.json())
+      .then(async (r) => (await safeResponseJson(r)).data)
       .then((res) => {
         if (res?.version && res.version > lastKnownHubVersion) {
           lastKnownHubVersion = res.version;
@@ -1635,7 +1636,7 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
   try {
     const res = await fetch(`/api/hub/state?since=${initialPull ? 0 : lastKnownHubVersion}`);
     if (!res.ok) return;
-    const json = await res.json();
+    const { data: json } = await safeResponseJson(res);
     if (!json || json.unchanged) return;
 
     if (json.version) {
@@ -2744,8 +2745,8 @@ export const Store = {
       });
 
       if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.restaurant) {
+        const { data: json } = await safeResponseJson(res);
+        if (json?.success && json?.restaurant) {
           const mergedRest: Restaurant = {
             ...json.restaurant,
             image_url: data.image_url?.trim() || json.restaurant.image_url,
@@ -2755,15 +2756,15 @@ export const Store = {
           const registered = this.saveRestaurant(mergedRest);
           return { success: true, restaurant: registered, message: json.message };
         }
-        if (json.message) {
+        if (json?.message) {
           return { success: false, message: json.message };
         }
       } else if (res.status === 403 || res.status === 409) {
-        const json = await res.json().catch(() => ({}));
+        const { data: json } = await safeResponseJson(res);
         return {
           success: false,
           message:
-            json.message ||
+            json?.message ||
             (res.status === 403
               ? 'ওটিপি (OTP) যাচাইকরণ ব্যর্থ হয়েছে। আবার ওটিপি দিয়ে যাচাই করুন।'
               : 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি একাউন্ট খোলা রয়েছে।'),
@@ -3790,7 +3791,7 @@ export const Store = {
         mode: 'admin_assign',
       }),
     })
-      .then((r) => r.json())
+      .then(async (r) => (await safeResponseJson(r)).data)
       .then((res) => {
         if (res?.version && res.version > lastKnownHubVersion) {
           lastKnownHubVersion = res.version;
@@ -3925,12 +3926,19 @@ export const Store = {
     }
     return { success: true, order: assigned };
   },
-  updateOrderPaymentStatus(orderId: string, paymentStatus: PaymentStatus): Order | undefined {
+  updateOrderPaymentStatus(
+    orderId: string,
+    paymentStatus: PaymentStatus,
+    verifiedBy: 'webhook' | 'manual' = 'manual'
+  ): Order | undefined {
     const data = getLocalData();
     const order = data.orders.find((o) => o.id === orderId || o.order_code === orderId);
     if (order) {
       order.payment_status = paymentStatus;
       if (paymentStatus === 'paid') {
+        order.payment_verified_by = verifiedBy;
+        order.paid_at = order.paid_at || new Date().toISOString();
+        order.payment_failure_reason = undefined;
         order.preorder_awaiting_payment = false;
         if (order.order_type === 'preorder' && order.status === 'pending') {
           order.status = 'confirmed';
@@ -3967,6 +3975,8 @@ export const Store = {
       invoice_id?: string;
       transaction_id?: string;
       payment_gateway_method?: Order['payment_gateway_method'];
+      payment_verified_by?: 'webhook' | 'manual';
+      payment_failure_reason?: string;
       paid_amount?: number;
       paid_at?: string;
       refunded_at?: string;
@@ -3984,6 +3994,14 @@ export const Store = {
     if (payload.transaction_id) order.transaction_id = payload.transaction_id;
     if (payload.payment_gateway_method) {
       order.payment_gateway_method = payload.payment_gateway_method;
+    }
+    if (payload.payment_verified_by) {
+      order.payment_verified_by = payload.payment_verified_by;
+    }
+    if (payload.payment_failure_reason !== undefined) {
+      order.payment_failure_reason = payload.payment_failure_reason;
+    } else if (payload.payment_status === 'paid') {
+      order.payment_failure_reason = undefined;
     }
     if (payload.paid_amount !== undefined) order.paid_amount = payload.paid_amount;
     if (payload.paid_at) order.paid_at = payload.paid_at;
@@ -4330,11 +4348,11 @@ export const Store = {
           newPassword: cleanNew,
         }),
       });
-      const json = await res.json();
-      if (!res.ok || json.success === false) {
+      const { data: json } = await safeResponseJson(res);
+      if (!res.ok || !json || json.success === false) {
         return {
           success: false,
-          message: json.message || 'পাসওয়ার্ড পরিবর্তন করা সম্ভব হয়নি।',
+          message: json?.message || 'পাসওয়ার্ড পরিবর্তন করা সম্ভব হয়নি।',
         };
       }
     } catch {

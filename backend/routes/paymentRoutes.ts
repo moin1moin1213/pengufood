@@ -186,6 +186,7 @@ paymentRouter.get('/invoice/:invoiceId', (req: Request, res: Response) => {
       preorder_slot_id: tx.preorder_slot_id,
       payment_url: tx.payment_url,
       verified_at: tx.verified_at,
+      verified_by: tx.verified_by,
       failure_reason: tx.failure_reason,
       created_at: tx.created_at,
     },
@@ -244,6 +245,8 @@ paymentRouter.post(['/zinipay/verify', '/verify'], async (req: Request, res: Res
         invoiceId: result.transaction.invoice_id,
         transactionId: result.transaction.transaction_id,
         paymentGatewayMethod: result.transaction.payment_method,
+        verifiedBy: result.transaction.verified_by,
+        failureReason: result.transaction.failure_reason,
         paidAmount: result.status === 'paid' ? result.transaction.amount : undefined,
         paidAt: result.transaction.verified_at,
       });
@@ -369,6 +372,8 @@ paymentRouter.all(['/zinipay/webhook', '/webhook'], async (req: Request, res: Re
         invoiceId: verifyRes.transaction.invoice_id,
         transactionId: verifyRes.transaction.transaction_id,
         paymentGatewayMethod: verifyRes.transaction.payment_method,
+        verifiedBy: verifyRes.transaction.verified_by || 'webhook',
+        failureReason: verifyRes.transaction.failure_reason,
         paidAmount: verifyRes.status === 'paid' ? verifyRes.transaction.amount : undefined,
         paidAt: verifyRes.transaction.verified_at,
       });

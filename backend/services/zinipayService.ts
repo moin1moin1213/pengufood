@@ -41,6 +41,7 @@ export interface ServerPaymentTransaction {
   preorder_slot_id?: string;
   payment_url?: string;
   verified_at?: string;
+  verified_by?: 'webhook' | 'manual';
   refunded_at?: string;
   refund_reason?: string;
   failure_reason?: string;
@@ -136,19 +137,6 @@ function loadPaymentStoreFromDisk(): void {
   }
 }
 
-function savePaymentStoreToDisk(): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(PAYMENTS_STORE_FILE, JSON.stringify(memoryStore, null, 2), 'utf-8');
-  } catch (err) {
-    console.warn('Could not write payments store to disk:', err);
-  }
-}
-
-loadPaymentStoreFromDisk();
-
 function getServerSupabase() {
   if (!ENV.SUPABASE_URL || !ENV.SUPABASE_SERVICE_KEY) return null;
   if (ENV.SUPABASE_URL.includes('your-project-id')) return null;
@@ -160,6 +148,40 @@ function getServerSupabase() {
     return null;
   }
 }
+
+function syncStoreSnapshotToSupabase(): void {
+  const sb = getServerSupabase();
+  if (!sb) return;
+  Promise.resolve(
+    sb.from('admin_security_vault').upsert(
+      {
+        id: 'zinipay_payments_store',
+        password_salt: String(Date.now()),
+        password_hash: JSON.stringify({
+          transactions: memoryStore.transactions.slice(0, 500),
+          auditLogs: memoryStore.auditLogs.slice(0, 500),
+        }),
+        algorithm: 'json-payments-v1',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    )
+  ).catch(() => {});
+}
+
+function savePaymentStoreToDisk(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(PAYMENTS_STORE_FILE, JSON.stringify(memoryStore, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('Could not write payments store to disk:', err);
+  }
+  syncStoreSnapshotToSupabase();
+}
+
+loadPaymentStoreFromDisk();
 
 export function isRealZiniPayKeyConfigured(): boolean {
   const key = ENV.ZINIPAY_API_KEY;
@@ -468,7 +490,15 @@ async function callZiniPayCreateApi(payload: {
       body: JSON.stringify(cleanBody),
       signal: AbortSignal.timeout(8000),
     });
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const rawText = await res.text().catch(() => '');
+    let data: Record<string, unknown> = {};
+    try {
+      if (rawText && !rawText.trim().startsWith('<')) {
+        data = JSON.parse(rawText) as Record<string, unknown>;
+      }
+    } catch {
+      data = {};
+    }
     const paymentUrl =
       (data.payment_url as string) ||
       (data.paymentUrl as string) ||
@@ -563,7 +593,15 @@ export async function callZiniPayVerifyApi(params: {
       signal: AbortSignal.timeout(8000),
     });
 
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const rawText = await res.text().catch(() => '');
+    let data: Record<string, unknown> = {};
+    try {
+      if (rawText && !rawText.trim().startsWith('<')) {
+        data = JSON.parse(rawText) as Record<string, unknown>;
+      }
+    } catch {
+      data = {};
+    }
     if (res.ok && data && (data.status || data.invoice_id || data.transaction_id)) {
       const rawStatus = String(
         data.status || (data.data as Record<string, unknown>)?.status || ''
@@ -799,12 +837,18 @@ export async function initiateOrderPayment(params: {
     });
   }
 
-  // ZiniPay Common Rule: redirect_url domain must match the brand website domain (https://pengufood.com)
-  const isRegisteredBrandOrigin =
-    /^https?:\/\/(www\.)?pengufood\.com$/i.test(params.originUrl);
+  // ZiniPay Common Rule: redirect_url domain must match the brand website domain.
+  // Use canonical https://www.pengufood.com to avoid HTTP 308 apex->www redirects on webhooks and callbacks.
+  const normalizedOrigin = /^https?:\/\/pengufood\.com$/i.test(params.originUrl)
+    ? 'https://www.pengufood.com'
+    : params.originUrl;
+  const isRegisteredBrandOrigin = /^https?:\/\/(www\.)?pengufood\.com$/i.test(normalizedOrigin);
   const ziniBrandOrigin = isRegisteredBrandOrigin
-    ? params.originUrl
-    : 'https://pengufood.com';
+    ? normalizedOrigin.replace(/^http:\/\//i, 'https://')
+    : 'https://www.pengufood.com';
+  const isPublicHttpsOrigin =
+    typeof normalizedOrigin === 'string' &&
+    /^https:\/\/(?!localhost|127\.0\.0\.1)/i.test(normalizedOrigin);
 
   const redirectUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(
     params.orderCode
@@ -812,7 +856,7 @@ export async function initiateOrderPayment(params: {
   const cancelUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(
     params.orderCode
   )}?payment_callback=cancel`;
-  const webhookUrl = `${ziniBrandOrigin}/api/zinipay/webhook`;
+  const webhookUrl = `${isPublicHttpsOrigin ? normalizedOrigin : ziniBrandOrigin}/api/zinipay/webhook`;
 
   // Attempt live ZiniPay API v1.0 call if ZINIPAY_API_KEY is configured in server environment
   let paymentUrl = `${params.originUrl}/payment/zinipay/${encodeURIComponent(invoiceId)}`;
@@ -928,11 +972,49 @@ export async function verifyAndFinalizePayment(params: {
   messageEn: string;
   transaction?: ServerPaymentTransaction;
 }> {
-  const tx = memoryStore.transactions.find(
+  let tx = memoryStore.transactions.find(
     (t) =>
-      (params.invoiceId && t.invoice_id === params.invoiceId) ||
+      (params.invoiceId &&
+        (t.invoice_id === params.invoiceId ||
+          String((t.raw_response as Record<string, unknown>)?.val_id || '') === params.invoiceId)) ||
       (params.orderCode && t.order_code === params.orderCode)
   );
+
+  // If transaction was initiated on another instance/session, verify directly with ZiniPay API and hydrate it
+  if (!tx && params.invoiceId && isRealZiniPayKeyConfigured()) {
+    const remoteCheck = await callZiniPayVerifyApi({
+      invoiceId: params.invoiceId,
+      transactionId: params.transactionId,
+    });
+    if (remoteCheck.ok) {
+      const nowIso = new Date().toISOString();
+      const meta = (remoteCheck.metadata || {}) as Record<string, unknown>;
+      const resolvedCode = String(
+        meta.order_code || params.orderCode || `PF-${params.invoiceId.slice(0, 6).toUpperCase()}`
+      );
+      tx = {
+        id: `tx-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        order_id: String(meta.order_id || resolvedCode),
+        order_code: resolvedCode,
+        order_type: meta.order_type === 'preorder' ? 'preorder' : 'regular',
+        invoice_id: remoteCheck.invoice_id || params.invoiceId,
+        transaction_id: remoteCheck.transaction_id,
+        provider: 'zinipay',
+        payment_method: remoteCheck.payment_method || 'zinipay',
+        amount: Number(remoteCheck.amount || 0),
+        currency: 'BDT',
+        status: 'pending',
+        customer_name: remoteCheck.cus_name || 'Customer',
+        customer_phone: String(meta.customer_id || ''),
+        customer_email: remoteCheck.cus_email,
+        raw_response: remoteCheck.raw,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      memoryStore.transactions.unshift(tx);
+      savePaymentStoreToDisk();
+    }
+  }
 
   if (!tx) {
     return {
@@ -1089,10 +1171,13 @@ export async function verifyAndFinalizePayment(params: {
       `ZP${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
     const prevStatus = tx.status;
+    const verificationSource: 'webhook' | 'manual' =
+      params.actor === 'zinipay_webhook' ? 'webhook' : 'manual';
     tx.status = 'paid';
     tx.payment_method = verifiedMethod;
     tx.transaction_id = finalTrxId;
     tx.verified_at = new Date().toISOString();
+    tx.verified_by = verificationSource;
     tx.updated_at = tx.verified_at;
     tx.failure_reason = undefined;
 
@@ -1114,7 +1199,9 @@ export async function verifyAndFinalizePayment(params: {
       previous_status: prevStatus,
       new_status: 'paid',
       amount: tx.amount,
-      details: `Verified ZiniPay payment (${verifiedMethod.toUpperCase()}) TrxID: ${finalTrxId} for Order #${tx.order_code} (৳${tx.amount} BDT)`,
+      details: `Verified ZiniPay payment (${verifiedMethod.toUpperCase()}) via ${
+        verificationSource === 'webhook' ? 'ZiniPay Webhook' : 'Manual Verification'
+      } — TrxID: ${finalTrxId} for Order #${tx.order_code} (৳${tx.amount} BDT)`,
       ip_address: params.ipAddress,
     });
 

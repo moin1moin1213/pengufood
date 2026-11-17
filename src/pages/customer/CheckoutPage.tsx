@@ -81,6 +81,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [redirectingPaymentUrl, setRedirectingPaymentUrl] = useState<string | null>(null);
+  const [prefetchedZiniSession, setPrefetchedZiniSession] = useState<{
+    pendingOrderId: string;
+    pendingOrderCode: string;
+    invoiceId: string;
+    paymentUrl: string;
+    amount: number;
+    customerPhone?: string;
+  } | null>(null);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [storeTick, setStoreTick] = useState(0);
@@ -89,11 +97,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
 
   useEffect(() => {
     mountedAtRef.current = Date.now();
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('payment_cancelled') === '1') {
+        setErrorMsg(
+          lang === 'bn'
+            ? 'পেমেন্ট বাতিল করা হয়েছে। আপনার কার্ট সুরক্ষিত আছে — অনুগ্রহ করে আবার অর্ডার নিশ্চিত করুন।'
+            : 'Online payment was cancelled. Your cart is still intact — you can try again.'
+        );
+      }
+    }
     const timer = window.setTimeout(() => {
       setIsMountReady(true);
     }, 350);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     const unsub = subscribeToStore(() => {
@@ -260,9 +278,226 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     }
   }, [items.length, navigate]);
 
+  // Pre-fetch ZiniPay payment session when Online Payment is selected so Confirm Order opens ZiniPay synchronously with an intact browser user gesture
+  useEffect(() => {
+    if (paymentMethod !== 'zinipay' || effectiveGrandTotal <= 0 || items.length === 0) {
+      return;
+    }
+    const cleanPhone = phone.trim().replace(/[-\s]/g, '') || '01700000000';
+    const hasExactSession =
+      prefetchedZiniSession &&
+      prefetchedZiniSession.amount === effectiveGrandTotal &&
+      (cleanPhone.length < 11 || prefetchedZiniSession.customerPhone === cleanPhone);
+
+    if (hasExactSession) {
+      return;
+    }
+
+    let cancelled = false;
+    const delayMs = prefetchedZiniSession ? 550 : 0;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const pendingOrderId = `ord-${Date.now()}`;
+      const pendingOrderCode = `PF-${Math.floor(1000 + Math.random() * 9000)}`;
+      const autoPreorderDate = new Date().toISOString().slice(0, 10);
+
+      PaymentClient.initiateZiniPaySession({
+        orderId: pendingOrderId,
+        orderCode: pendingOrderCode,
+        orderType,
+        paymentMethod: 'zinipay',
+        preferredChannel: 'zinipay',
+        amount: effectiveGrandTotal,
+        customerName: customerName.trim() || 'Customer',
+        customerPhone: cleanPhone,
+        preorderDate: orderType === 'preorder' ? autoPreorderDate : undefined,
+        preorderSlotId: orderType === 'preorder' ? 'slot-shop-open' : undefined,
+        preorderSlotLabel: orderType === 'preorder' ? 'দোকান খুললেই ডেলিভারি' : undefined,
+      })
+        .then((res) => {
+          if (!cancelled && res.success && res.invoiceId && res.paymentUrl) {
+            setPrefetchedZiniSession({
+              pendingOrderId,
+              pendingOrderCode,
+              invoiceId: res.invoiceId,
+              paymentUrl: res.paymentUrl,
+              amount: effectiveGrandTotal,
+              customerPhone: cleanPhone,
+            });
+          }
+        })
+        .catch(() => {});
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentMethod, effectiveGrandTotal, orderType, items.length, phone, customerName]);
+
   if (items.length === 0) {
     return null;
   }
+
+  const buildOrderDraftPayload = (cleanPhone: string, effectivePaymentMethod: PaymentMethod) => {
+    let activeCoords = customerCoords;
+    if (
+      !activeCoords ||
+      typeof activeCoords.latitude !== 'number' ||
+      typeof activeCoords.longitude !== 'number'
+    ) {
+      const cityCenter =
+        REGIONAL_CITY_COORDINATES[selectedCity?.id || 'city-mathbaria'] ||
+        REGIONAL_CITY_COORDINATES['city-mathbaria'];
+      activeCoords = {
+        latitude: cityCenter.lat,
+        longitude: cityCenter.lng,
+      };
+    }
+
+    const orderItems = items.map((item, idx) => {
+      const rest = Store.getRestaurantById(item.food.restaurant_id);
+      const restName = rest ? (lang === 'bn' ? rest.name_bn : rest.name) : undefined;
+      return {
+        id: `item-${Date.now()}-${idx}`,
+        order_id: '',
+        food_id: item.food.id,
+        food_name: item.food.name,
+        food_name_bn: item.food.name_bn,
+        restaurant_id: item.food.restaurant_id,
+        restaurant_name: restName,
+        unit_price: item.food.price,
+        quantity: item.quantity,
+        total_price: item.food.price * item.quantity,
+        image_url: item.food.image_url,
+        portion_size: item.portion_size,
+        special_note: item.special_note,
+      };
+    });
+
+    const cityNameLabel = lang === 'bn' ? selectedCity.name_bn : selectedCity.name;
+    const areaNameLabel = lang === 'bn' ? selectedArea.name_bn : selectedArea.name;
+    const exactLat = Number(activeCoords.latitude.toFixed(6));
+    const exactLng = Number(activeCoords.longitude.toFixed(6));
+    const osmUrl = getOsmViewUrl(exactLat, exactLng);
+    const computedKm =
+      distanceKm ??
+      calculateHaversineDistanceKm(
+        exactLat,
+        exactLng,
+        restaurantCoords.lat,
+        restaurantCoords.lng
+      );
+
+    const autoPreorderDate = new Date().toISOString().slice(0, 10);
+    const autoSlotId = 'slot-shop-open';
+    const autoSlotLabel = 'দোকান খুললেই ডেলিভারি';
+
+    return {
+      order_type: orderType,
+      city_id: selectedCity.id,
+      city_name: cityNameLabel,
+      customer_id: currentUser?.id,
+      customer_name: customerName.trim(),
+      customer_phone: cleanPhone,
+      delivery_address: address.trim(),
+      delivery_area: `${cityNameLabel} - ${areaNameLabel}`,
+      live_location_url: osmUrl,
+      customer_lat: exactLat,
+      customer_lng: exactLng,
+      restaurant_lat: restaurantCoords.lat,
+      restaurant_lng: restaurantCoords.lng,
+      distance_km: computedKm,
+      special_instructions: instructions.trim() || undefined,
+      subtotal,
+      delivery_charge: finalDeliveryCharge,
+      discount_amount: discountAmount > 0 ? discountAmount : undefined,
+      promo_code: appliedPromo?.code,
+      total_amount: effectiveGrandTotal,
+      status: 'pending' as const,
+      payment_method: effectivePaymentMethod,
+      payment_status: 'unpaid' as const,
+      payment_provider: (effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod') as
+        | 'zinipay'
+        | 'cod',
+      payment_gateway_method: (effectivePaymentMethod === 'zinipay'
+        ? 'zinipay'
+        : 'cod') as 'zinipay' | 'cod',
+      preorder_date: orderType === 'preorder' ? autoPreorderDate : undefined,
+      preorder_slot: orderType === 'preorder' ? autoSlotLabel : undefined,
+      preorder_slot_id: orderType === 'preorder' ? autoSlotId : undefined,
+      preorder_awaiting_payment: orderType === 'preorder',
+      vehicle_preference: vehiclePreference,
+      items: orderItems,
+    };
+  };
+
+  const handleDirectOnlineAnchorClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isMountReady || Date.now() - mountedAtRef.current < 300) {
+      e.preventDefault();
+      return;
+    }
+
+    setErrorMsg('');
+
+    if (!customerName.trim()) {
+      e.preventDefault();
+      setErrorMsg(lang === 'bn' ? 'অনুগ্রহ করে আপনার নাম লিখুন।' : 'Please enter your full name.');
+      return;
+    }
+
+    const cleanPhone = phone.trim().replace(/[-\s]/g, '');
+    if (!cleanPhone || cleanPhone.length < 11) {
+      e.preventDefault();
+      setErrorMsg(
+        lang === 'bn'
+          ? 'অনুগ্রহ করে সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 01712345678)।'
+          : 'Please enter a valid 11-digit phone number (e.g. 01712345678).'
+      );
+      return;
+    }
+
+    if (!address.trim()) {
+      e.preventDefault();
+      setErrorMsg(
+        lang === 'bn'
+          ? 'অনুগ্রহ করে পূর্ণ ডেলিভারি ঠিকানা লিখুন।'
+          : 'Please enter your specific delivery address.'
+      );
+      return;
+    }
+
+    if (!prefetchedZiniSession) {
+      e.preventDefault();
+      return;
+    }
+
+    const orderDraftPayload = buildOrderDraftPayload(cleanPhone, 'zinipay');
+    const pendingDraftStr = JSON.stringify({
+      pendingOrderId: prefetchedZiniSession.pendingOrderId,
+      pendingOrderCode: prefetchedZiniSession.pendingOrderCode,
+      invoiceId: prefetchedZiniSession.invoiceId,
+      draft: orderDraftPayload,
+    });
+
+    try {
+      sessionStorage.setItem('pengufood_pending_online_order_v1', pendingDraftStr);
+      localStorage.setItem('pengufood_pending_online_order_v1', pendingDraftStr);
+    } catch {
+      // ignore
+    }
+
+    isRedirectingAfterSubmitRef.current = true;
+    setRedirectingPaymentUrl(prefetchedZiniSession.paymentUrl);
+
+    if (typeof window !== 'undefined' && window.self !== window.top) {
+      const invId = prefetchedZiniSession.invoiceId;
+      window.setTimeout(() => {
+        navigate(`/payment/zinipay/${encodeURIComponent(invId)}`);
+      }, 300);
+    }
+  };
 
   const handleConfirmOrder = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -315,120 +550,42 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     // Respect customer's explicitly selected payment method ('cod' vs 'zinipay')
     const effectivePaymentMethod: PaymentMethod = paymentMethod;
 
-    // Resolve customer coordinates cleanly with selected city fallback if GPS permission isn't granted
-    let activeCoords = customerCoords;
-    if (
-      !activeCoords ||
-      typeof activeCoords.latitude !== 'number' ||
-      typeof activeCoords.longitude !== 'number'
-    ) {
-      const cityCenter =
-        REGIONAL_CITY_COORDINATES[selectedCity?.id || 'city-mathbaria'] ||
-        REGIONAL_CITY_COORDINATES['city-mathbaria'];
-      activeCoords = {
-        latitude: cityCenter.lat,
-        longitude: cityCenter.lng,
-      };
-    }
-
     setIsSubmitting(true);
 
     try {
-      // Create snapshot order items including restaurant_id, portion_size, and special_note
-      const orderItems = items.map((item, idx) => {
-        const rest = Store.getRestaurantById(item.food.restaurant_id);
-        const restName = rest ? (lang === 'bn' ? rest.name_bn : rest.name) : undefined;
-        return {
-          id: `item-${Date.now()}-${idx}`,
-          order_id: '',
-          food_id: item.food.id,
-          food_name: item.food.name,
-          food_name_bn: item.food.name_bn,
-          restaurant_id: item.food.restaurant_id,
-          restaurant_name: restName,
-          unit_price: item.food.price,
-          quantity: item.quantity,
-          total_price: item.food.price * item.quantity,
-          image_url: item.food.image_url,
-          portion_size: item.portion_size,
-          special_note: item.special_note,
-        };
-      });
-
-      const cityNameLabel = lang === 'bn' ? selectedCity.name_bn : selectedCity.name;
-      const areaNameLabel = lang === 'bn' ? selectedArea.name_bn : selectedArea.name;
-      const exactLat = Number(activeCoords.latitude.toFixed(6));
-      const exactLng = Number(activeCoords.longitude.toFixed(6));
-      const osmUrl = getOsmViewUrl(exactLat, exactLng);
-      const computedKm =
-        distanceKm ??
-        calculateHaversineDistanceKm(
-          exactLat,
-          exactLng,
-          restaurantCoords.lat,
-          restaurantCoords.lng
-        );
-
+      const orderDraftPayload = buildOrderDraftPayload(cleanPhone, effectivePaymentMethod);
       const autoPreorderDate = new Date().toISOString().slice(0, 10);
       const autoSlotId = 'slot-shop-open';
       const autoSlotLabel = 'দোকান খুললেই ডেলিভারি';
 
-      const orderDraftPayload = {
-        order_type: orderType,
-        city_id: selectedCity.id,
-        city_name: cityNameLabel,
-        customer_id: currentUser?.id,
-        customer_name: customerName.trim(),
-        customer_phone: cleanPhone,
-        delivery_address: address.trim(),
-        delivery_area: `${cityNameLabel} - ${areaNameLabel}`,
-        live_location_url: osmUrl,
-        customer_lat: exactLat,
-        customer_lng: exactLng,
-        restaurant_lat: restaurantCoords.lat,
-        restaurant_lng: restaurantCoords.lng,
-        distance_km: computedKm,
-        special_instructions: instructions.trim() || undefined,
-        subtotal,
-        delivery_charge: finalDeliveryCharge,
-        discount_amount: discountAmount > 0 ? discountAmount : undefined,
-        promo_code: appliedPromo?.code,
-        total_amount: effectiveGrandTotal,
-        status: 'pending' as const,
-        payment_method: effectivePaymentMethod,
-        payment_status: 'unpaid' as const,
-        payment_provider: (effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod') as
-          | 'zinipay'
-          | 'cod',
-        payment_gateway_method: (effectivePaymentMethod === 'zinipay'
-          ? 'zinipay'
-          : 'cod') as 'zinipay' | 'cod',
-        preorder_date: orderType === 'preorder' ? autoPreorderDate : undefined,
-        preorder_slot: orderType === 'preorder' ? autoSlotLabel : undefined,
-        preorder_slot_id: orderType === 'preorder' ? autoSlotId : undefined,
-        preorder_awaiting_payment: orderType === 'preorder',
-        vehicle_preference: vehiclePreference,
-        items: orderItems,
-      };
-
       // CASE A: ONLINE PAYMENT -> Redirect to live payment gateway URL! Do NOT auto-place order before payment!
       if (effectivePaymentMethod === 'zinipay') {
-        const pendingOrderId = `ord-${Date.now()}`;
-        const pendingOrderCode = `PF-${Math.floor(1000 + Math.random() * 9000)}`;
+        const pendingOrderId =
+          prefetchedZiniSession?.pendingOrderId || `ord-${Date.now()}`;
+        const pendingOrderCode =
+          prefetchedZiniSession?.pendingOrderCode ||
+          `PF-${Math.floor(1000 + Math.random() * 9000)}`;
 
-        const paymentInit = await PaymentClient.initiateZiniPaySession({
-          orderId: pendingOrderId,
-          orderCode: pendingOrderCode,
-          orderType,
-          paymentMethod: 'zinipay',
-          preferredChannel: 'zinipay',
-          amount: effectiveGrandTotal,
-          customerName: customerName.trim(),
-          customerPhone: cleanPhone,
-          preorderDate: orderType === 'preorder' ? autoPreorderDate : undefined,
-          preorderSlotId: orderType === 'preorder' ? autoSlotId : undefined,
-          preorderSlotLabel: orderType === 'preorder' ? autoSlotLabel : undefined,
-        });
+        const paymentInit = prefetchedZiniSession
+          ? {
+              success: true,
+              invoiceId: prefetchedZiniSession.invoiceId,
+              paymentUrl: prefetchedZiniSession.paymentUrl,
+              message: undefined,
+            }
+          : await PaymentClient.initiateZiniPaySession({
+              orderId: pendingOrderId,
+              orderCode: pendingOrderCode,
+              orderType,
+              paymentMethod: 'zinipay',
+              preferredChannel: 'zinipay',
+              amount: effectiveGrandTotal,
+              customerName: customerName.trim(),
+              customerPhone: cleanPhone,
+              preorderDate: orderType === 'preorder' ? autoPreorderDate : undefined,
+              preorderSlotId: orderType === 'preorder' ? autoSlotId : undefined,
+              preorderSlotLabel: orderType === 'preorder' ? autoSlotLabel : undefined,
+            });
 
         if (!paymentInit.success || !paymentInit.invoiceId) {
           setErrorMsg(
@@ -468,26 +625,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
           setRedirectingPaymentUrl(targetPaymentUrl);
           setIsSubmitting(false);
 
-          try {
-            if (window.top && window.top !== window.self) {
-              window.top.location.href = targetPaymentUrl;
-              return;
-            }
-          } catch {
-            // Cross-origin iframe blocked direct window.top assignment; fall back to anchor navigation
+          if (window.self === window.top) {
+            window.location.assign(targetPaymentUrl);
+            return;
           }
 
-          try {
-            const link = document.createElement('a');
-            link.href = targetPaymentUrl;
-            link.target = window.self !== window.top ? '_blank' : '_self';
-            link.rel = 'noopener noreferrer';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          } catch {
-            window.location.href = targetPaymentUrl;
-          }
+          // Inside cross-origin preview iframe, show native clickable anchor + open gateway status page
           return;
         }
 
@@ -951,10 +1094,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 </span>
               </div>
 
+              {errorMsg && (
+                <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-bold text-center">
+                  {errorMsg}
+                </div>
+              )}
+
               {redirectingPaymentUrl ? (
                 <a
                   href={redirectingPaymentUrl}
-                  target="_blank"
+                  target={typeof window !== 'undefined' && window.self !== window.top ? '_blank' : '_self'}
                   rel="noopener noreferrer"
                   className="w-full py-3.5 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)] flex items-center justify-center gap-2 cursor-pointer text-center"
                 >
@@ -963,6 +1112,25 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                     {lang === 'bn'
                       ? `পেমেন্ট সম্পন্ন করতে এখানে ক্লিক করুন (${formatPrice(effectiveGrandTotal)})`
                       : `Continue to Payment (${formatPrice(effectiveGrandTotal)})`}
+                  </span>
+                </a>
+              ) : paymentMethod === 'zinipay' &&
+                prefetchedZiniSession?.paymentUrl &&
+                prefetchedZiniSession.paymentUrl.startsWith('http') &&
+                typeof window !== 'undefined' &&
+                !prefetchedZiniSession.paymentUrl.startsWith(window.location.origin) ? (
+                <a
+                  href={prefetchedZiniSession.paymentUrl}
+                  target={window.self !== window.top ? '_blank' : '_self'}
+                  rel="noopener noreferrer"
+                  onClick={handleDirectOnlineAnchorClick}
+                  className="w-full py-3.5 px-5 rounded-full active:scale-[0.98] bg-emerald-600 hover:bg-emerald-700 shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)] text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>
+                    {lang === 'bn'
+                      ? `অর্ডার নিশ্চিত করুন (${formatPrice(effectiveGrandTotal)})`
+                      : `Confirm Order (${formatPrice(effectiveGrandTotal)})`}
                   </span>
                 </a>
               ) : (

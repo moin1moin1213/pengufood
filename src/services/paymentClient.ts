@@ -6,6 +6,7 @@ import {
   PaymentTransaction,
   ZiniPayChannel,
 } from '../types';
+import { safeResponseJson } from '../utils/safeFetch';
 import { Store } from './store';
 
 export interface PreorderSlotAvailability {
@@ -24,7 +25,7 @@ export const PaymentClient = {
   async fetchPreorderSlots(dateStr: string): Promise<PreorderSlotAvailability[]> {
     try {
       const res = await fetch(`/api/payments/slots?date=${encodeURIComponent(dateStr)}`);
-      const data = await res.json();
+      const { data } = await safeResponseJson<{ success?: boolean; slots?: PreorderSlotAvailability[] }>(res);
       if (data?.success && Array.isArray(data.slots)) {
         return data.slots;
       }
@@ -102,14 +103,32 @@ export const PaymentClient = {
     try {
       const res = await fetch('/api/payments/zinipay/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify(params),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
+      const { data, isHtml } = await safeResponseJson<{
+        success?: boolean;
+        message?: string;
+        invoiceId?: string;
+        paymentUrl?: string;
+        transaction?: PaymentTransaction;
+      }>(res);
+
+      if (!data || isHtml) {
         return {
           success: false,
-          message: data?.message || 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।',
+          message:
+            'অনলাইন পেমেন্ট গেটওয়ে এই মুহূর্তে পাওয়া যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন অথবা ক্যাশ অন ডেলিভারি (COD) নির্বাচন করুন।',
+        };
+      }
+
+      if (!res.ok || !data.success) {
+        return {
+          success: false,
+          message: data.message || 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।',
         };
       }
 
@@ -127,10 +146,10 @@ export const PaymentClient = {
         paymentUrl: data.paymentUrl,
         transaction: data.transaction,
       };
-    } catch (err: any) {
+    } catch {
       return {
         success: false,
-        message: err?.message || 'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।',
+        message: 'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
       };
     }
   },
@@ -149,7 +168,10 @@ export const PaymentClient = {
     try {
       const res = await fetch('/api/payments/zinipay/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({
           orderId: params.orderId,
           orderCode: params.orderCode,
@@ -161,7 +183,12 @@ export const PaymentClient = {
           customerPhone: params.customerPhone,
         }),
       });
-      const data = await res.json();
+      const { data } = await safeResponseJson<{
+        success?: boolean;
+        invoiceId?: string;
+        transaction?: PaymentTransaction;
+      }>(res);
+
       Store.applyVerifiedPaymentToOrder(params.orderCode, {
         payment_status: 'unpaid',
         invoice_id: data?.invoiceId || `COD-${params.orderCode}`,
@@ -192,14 +219,27 @@ export const PaymentClient = {
     message?: string;
   }> {
     try {
-      const res = await fetch(`/api/payments/invoice/${encodeURIComponent(invoiceId)}`);
-      const data = await res.json();
-      if (!res.ok || !data?.success) {
+      const res = await fetch(`/api/payments/invoice/${encodeURIComponent(invoiceId)}`, {
+        headers: { Accept: 'application/json' },
+      });
+      const { data, isHtml } = await safeResponseJson<{
+        success?: boolean;
+        liveApiConfigured?: boolean;
+        transaction?: PaymentTransaction;
+        message?: string;
+      }>(res);
+
+      if (!data || isHtml || !res.ok || !data.success) {
         return { success: false, message: data?.message || 'ইনভয়েস পাওয়া যায়নি।' };
       }
-      return data;
-    } catch (err: any) {
-      return { success: false, message: err?.message || 'Network error' };
+      return {
+        success: true,
+        liveApiConfigured: data.liveApiConfigured,
+        transaction: data.transaction,
+        message: data.message,
+      };
+    } catch {
+      return { success: false, message: 'ইনভয়েস তথ্য লোড করতে সমস্যা হয়েছে।' };
     }
   },
 
@@ -223,39 +263,55 @@ export const PaymentClient = {
     try {
       const res = await fetch('/api/payments/zinipay/verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify(params),
       });
-      const data = await res.json();
+      const { data, isHtml } = await safeResponseJson<Record<string, any>>(res);
 
-      if (data?.transaction) {
+      if (!data || isHtml) {
+        return {
+          success: false,
+          status: 'pending',
+          messageBn: 'পেমেন্ট সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+          messageEn: 'Payment verification server is temporarily unreachable.',
+        };
+      }
+
+      if (data.transaction) {
         Store.applyVerifiedPaymentToOrder(data.transaction.order_code, {
           payment_status: data.status as PaymentStatus,
           order_status: data.orderStatusShouldBe === 'confirmed' ? 'confirmed' : undefined,
           invoice_id: data.transaction.invoice_id,
           transaction_id: data.transaction.transaction_id,
           payment_gateway_method: data.transaction.payment_method,
+          payment_verified_by:
+            data.transaction.verified_by ||
+            (data.status === 'paid' ? 'manual' : undefined),
+          payment_failure_reason: data.transaction.failure_reason,
           paid_amount: data.status === 'paid' ? data.transaction.amount : undefined,
           paid_at: data.transaction.verified_at,
         });
       }
 
       return {
-        success: Boolean(data?.success),
-        alreadyPaid: data?.alreadyPaid,
-        duplicatePrevented: data?.duplicatePrevented,
-        status: (data?.status as PaymentStatus) || 'unpaid',
-        orderStatusShouldBe: data?.orderStatusShouldBe,
-        messageBn: data?.messageBn || 'পেমেন্ট যাচাই সম্পন্ন।',
-        messageEn: data?.messageEn || 'Payment verification completed.',
-        transaction: data?.transaction,
+        success: Boolean(data.success),
+        alreadyPaid: data.alreadyPaid,
+        duplicatePrevented: data.duplicatePrevented,
+        status: (data.status as PaymentStatus) || 'unpaid',
+        orderStatusShouldBe: data.orderStatusShouldBe,
+        messageBn: data.messageBn || 'পেমেন্ট যাচাই সম্পন্ন।',
+        messageEn: data.messageEn || 'Payment verification completed.',
+        transaction: data.transaction,
       };
-    } catch (err: any) {
+    } catch {
       return {
         success: false,
         status: 'unpaid',
         messageBn: 'পেমেন্ট যাচাই করতে সার্ভার ত্রুটি হয়েছে।',
-        messageEn: err?.message || 'Server verification error',
+        messageEn: 'Server verification error',
       };
     }
   },
@@ -273,11 +329,22 @@ export const PaymentClient = {
     try {
       const res = await fetch('/api/payments/zinipay/refund', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify(params),
       });
-      const data = await res.json();
-      if (data?.success && data?.transaction) {
+      const { data, isHtml } = await safeResponseJson<Record<string, any>>(res);
+      if (!data || isHtml) {
+        return {
+          success: false,
+          messageBn: 'রিফান্ড সার্ভার এই মুহূর্তে সাড়া দিচ্ছে না।',
+          messageEn: 'Refund endpoint unavailable.',
+        };
+      }
+
+      if (data.success && data.transaction) {
         Store.applyVerifiedPaymentToOrder(data.transaction.order_code, {
           payment_status: 'refunded',
           invoice_id: data.transaction.invoice_id,
@@ -287,16 +354,16 @@ export const PaymentClient = {
         });
       }
       return {
-        success: Boolean(data?.success),
-        messageBn: data?.messageBn || 'রিফান্ড স্ট্যাটাস আপডেট হয়েছে।',
-        messageEn: data?.messageEn || 'Refund status updated.',
-        transaction: data?.transaction,
+        success: Boolean(data.success),
+        messageBn: data.messageBn || 'রিফান্ড স্ট্যাটাস আপডেট হয়েছে।',
+        messageEn: data.messageEn || 'Refund status updated.',
+        transaction: data.transaction,
       };
-    } catch (err: any) {
+    } catch {
       return {
         success: false,
         messageBn: 'রিফান্ড সম্পন্ন করা যায়নি।',
-        messageEn: err?.message || 'Refund failed',
+        messageEn: 'Refund failed',
       };
     }
   },
@@ -307,8 +374,15 @@ export const PaymentClient = {
     auditLogs: PaymentAuditLog[];
   }> {
     try {
-      const res = await fetch('/api/payments/transactions');
-      const data = await res.json();
+      const res = await fetch('/api/payments/transactions', {
+        headers: { Accept: 'application/json' },
+      });
+      const { data } = await safeResponseJson<{
+        success?: boolean;
+        liveApiConfigured?: boolean;
+        transactions?: PaymentTransaction[];
+        auditLogs?: PaymentAuditLog[];
+      }>(res);
       if (data?.success) {
         return {
           liveApiConfigured: Boolean(data.liveApiConfigured),

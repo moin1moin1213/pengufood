@@ -2,6 +2,7 @@ import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, User } from 'lucide-react';
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { safeResponseJson } from '../../utils/safeFetch';
 
 interface AdminLoginPageProps {
   navigate: (route: string) => void;
@@ -52,7 +53,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       });
-      const data = await response.json();
+      const { data } = await safeResponseJson(response);
       if (response.ok && data?.success) {
         setOtpToken(data.otpToken);
         setForgotStep('verify');
@@ -84,7 +85,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ otp: otpCode.trim(), otpToken }),
       });
-      const data = await response.json();
+      const { data } = await safeResponseJson(response);
       if (response.ok && data?.success) {
         setVerifiedToken(data.verifiedToken);
         setForgotStep('new_pass');
@@ -120,7 +121,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ navigate }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword: newPassword.trim(), verifiedToken }),
       });
-      const data = await response.json();
+      const { data } = await safeResponseJson(response);
       if (response.ok && data?.success) {
         setIsForgotMode(false);
         setForgotStep('send');

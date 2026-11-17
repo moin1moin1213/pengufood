@@ -7,6 +7,8 @@
  * to the frontend / admin dashboard code.
  */
 
+import { safeResponseJson } from '../utils/safeFetch';
+
 export interface SupabaseSecurityAuditResult {
   isSecure: boolean;
   backendEnvConnected: boolean;
@@ -110,7 +112,7 @@ export async function refreshSupabaseBackendStatus(): Promise<boolean> {
   })
     .then(async (res) => {
       if (!res.ok) return false;
-      const data = await res.json();
+      const { data } = await safeResponseJson(res);
       backendConnectedState = Boolean(data?.connected);
       return backendConnectedState;
     })
@@ -266,7 +268,13 @@ class BackendProxiedQueryBuilder implements PromiseLike<{ data: any; error: any 
         };
       }
 
-      const result = await response.json();
+      const { data: result, isHtml } = await safeResponseJson(response);
+      if (!result || isHtml) {
+        return {
+          data: null,
+          error: { message: 'Invalid backend database response' },
+        };
+      }
       return {
         data: result?.data ?? null,
         error: result?.error ?? null,
@@ -376,7 +384,11 @@ export async function uploadImageToSupabase(
       return { success: false, error: `Upload proxy HTTP ${response.status}` };
     }
 
-    return await response.json();
+    const { data, isHtml } = await safeResponseJson<{ success: boolean; url?: string; error?: string }>(response);
+    if (!data || isHtml) {
+      return { success: false, error: 'Upload proxy returned non-JSON response' };
+    }
+    return data;
   } catch (err: unknown) {
     return {
       success: false,

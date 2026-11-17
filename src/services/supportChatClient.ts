@@ -1,4 +1,5 @@
 import { CENTRAL_BACKEND_URL } from './apiBase';
+import { safeResponseJson } from '../utils/safeFetch';
 
 export type SupportSenderRole = 'customer' | 'admin';
 
@@ -72,7 +73,7 @@ export async function fetchSupportConversation(roomId: string): Promise<SupportC
   try {
     const res = await fetch(`/api/support/conversations?roomId=${encodeURIComponent(roomId)}`);
     if (!res.ok) return null;
-    const json = await res.json();
+    const { data: json } = await safeResponseJson(res);
     return json?.conversation || null;
   } catch {
     return null;
@@ -83,7 +84,7 @@ export async function fetchAllSupportConversations(): Promise<SupportConversatio
   try {
     const res = await fetch('/api/support/conversations');
     if (!res.ok) return [];
-    const json = await res.json();
+    const { data: json } = await safeResponseJson(res);
     return Array.isArray(json?.conversations) ? json.conversations : [];
   } catch {
     return [];
@@ -105,7 +106,7 @@ export async function sendSupportMessageHttp(params: {
       body: JSON.stringify(params),
     });
     if (!res.ok) return null;
-    return await res.json();
+    return (await safeResponseJson<{ conversation?: SupportConversation; message?: SupportMessage }>(res)).data;
   } catch {
     return null;
   }
@@ -122,7 +123,7 @@ export async function markSupportReadHttp(
       body: JSON.stringify({ roomId, readerRole }),
     });
     if (!res.ok) return null;
-    const json = await res.json();
+    const { data: json } = await safeResponseJson(res);
     return json?.conversation || null;
   } catch {
     return null;
@@ -140,7 +141,7 @@ export async function setSupportStatusHttp(
       body: JSON.stringify({ roomId, status }),
     });
     if (!res.ok) return null;
-    const json = await res.json();
+    const { data: json } = await safeResponseJson(res);
     return json?.conversation || null;
   } catch {
     return null;
@@ -171,7 +172,7 @@ export async function deleteSupportMessageHttp(
       body: JSON.stringify({ roomId, messageId }),
     });
     if (!res.ok) return null;
-    const json = await res.json();
+    const { data: json } = await safeResponseJson(res);
     return json?.conversation || null;
   } catch {
     return null;

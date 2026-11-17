@@ -230,6 +230,7 @@ function getClientIp(req: Request): string {
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
 const STATIC_ALLOWED_HOSTS = new Set([
   'pengufood.com',
@@ -2457,6 +2458,600 @@ router.post('/customer/reset-password', async (req: Request, res: Response) => {
 
 router.post('/seo-sync', (_req: Request, res: Response) => {
   res.json({ success: true });
+});
+
+// =========================================================================
+// ZINIPAY API v1.0 & WEBHOOK ROUTES FOR VERCEL SERVERLESS
+// =========================================================================
+const VERCEL_ZINIPAY_API_KEY = (
+  process.env.ZINIPAY_API_KEY ||
+  process.env.ZINI_API_KEY ||
+  'sandbox_test_8f4c9a2e7b31'
+).trim();
+const VERCEL_ZINIPAY_BASE_URL = (
+  process.env.ZINIPAY_BASE_URL || 'https://api.zinipay.com'
+)
+  .trim()
+  .replace(/\/+$/, '');
+const VERCEL_ZINIPAY_WEBHOOK_SECRET = (process.env.ZINIPAY_WEBHOOK_SECRET || '').trim();
+
+let vercelPaymentsMemory: { transactions: any[]; auditLogs: any[] } = {
+  transactions: [],
+  auditLogs: [],
+};
+
+async function loadVercelPaymentsStore() {
+  if (!serverSupabase) return vercelPaymentsMemory;
+  try {
+    const { data } = await serverSupabase
+      .from('admin_security_vault')
+      .select('password_hash')
+      .eq('id', 'zinipay_payments_store')
+      .maybeSingle();
+    if (data?.password_hash) {
+      const parsed = JSON.parse(data.password_hash);
+      if (parsed && Array.isArray(parsed.transactions)) {
+        vercelPaymentsMemory = {
+          transactions: parsed.transactions,
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return vercelPaymentsMemory;
+}
+
+async function saveVercelPaymentsStore() {
+  if (!serverSupabase) return;
+  try {
+    await serverSupabase.from('admin_security_vault').upsert(
+      {
+        id: 'zinipay_payments_store',
+        password_salt: String(Date.now()),
+        password_hash: JSON.stringify(vercelPaymentsMemory),
+        algorithm: 'json-payments-v1',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function getVercelRequestOrigin(req: Request): string {
+  const originHeader = req.headers.origin;
+  if (typeof originHeader === 'string' && originHeader.startsWith('http')) {
+    return originHeader.replace(/\/$/, '');
+  }
+  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+  const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'pengufood.com';
+  return `${proto}://${host}`.replace(/\/$/, '');
+}
+
+async function updateVercelHubOrderPayment(params: {
+  orderId?: string;
+  orderCode: string;
+  paymentStatus: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
+  orderStatusIfPaid?: 'confirmed';
+  invoiceId?: string;
+  transactionId?: string;
+  paymentGatewayMethod?: string;
+  verifiedBy?: 'webhook' | 'manual';
+  failureReason?: string;
+  paidAmount?: number;
+  paidAt?: string;
+}) {
+  if (!Array.isArray(vercelHubMemory.state?.orders) && serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+      if (vaultRow?.password_hash) {
+        const parsedState = JSON.parse(vaultRow.password_hash);
+        if (parsedState && typeof parsedState === 'object') {
+          vercelHubMemory = {
+            version: Number(vaultRow.password_salt) || 1,
+            updatedAt: vaultRow.updated_at || new Date().toISOString(),
+            lastActor: 'supabase_hub',
+            state: parsedState,
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (!Array.isArray(vercelHubMemory.state?.orders)) return null;
+  const idx = vercelHubMemory.state.orders.findIndex(
+    (o: any) =>
+      o && (o.order_code === params.orderCode || (params.orderId && o.id === params.orderId))
+  );
+  if (idx < 0) return null;
+  const existing = vercelHubMemory.state.orders[idx];
+  const updated: any = {
+    ...existing,
+    payment_status: params.paymentStatus,
+    updated_at: new Date().toISOString(),
+  };
+  if (params.invoiceId) updated.invoice_id = params.invoiceId;
+  if (params.transactionId) updated.transaction_id = params.transactionId;
+  if (params.paymentGatewayMethod) updated.payment_gateway_method = params.paymentGatewayMethod;
+  if (params.verifiedBy) updated.payment_verified_by = params.verifiedBy;
+  if (params.failureReason !== undefined) updated.payment_failure_reason = params.failureReason;
+  else if (params.paymentStatus === 'paid') updated.payment_failure_reason = undefined;
+  if (params.paidAmount !== undefined) updated.paid_amount = params.paidAmount;
+  if (params.paidAt) updated.paid_at = params.paidAt;
+  if (params.paymentStatus === 'paid') {
+    updated.preorder_awaiting_payment = false;
+    if (updated.status === 'pending' && params.orderStatusIfPaid === 'confirmed') {
+      updated.status = 'confirmed';
+    }
+  }
+  vercelHubMemory.state.orders[idx] = updated;
+  vercelHubMemory.version += 1;
+  vercelHubMemory.updatedAt = updated.updated_at;
+
+  if (serverSupabase) {
+    try {
+      await serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'hub_live_state',
+          password_salt: String(vercelHubMemory.version),
+          password_hash: JSON.stringify(vercelHubMemory.state),
+          algorithm: 'json-hub-v1',
+          updated_at: vercelHubMemory.updatedAt,
+        },
+        { onConflict: 'id' }
+      );
+      await serverSupabase
+        .from('orders')
+        .update({
+          payment_status: updated.payment_status,
+          status: updated.status,
+          invoice_id: updated.invoice_id || null,
+          transaction_id: updated.transaction_id || null,
+          payment_gateway_method: updated.payment_gateway_method || null,
+          paid_amount: updated.paid_amount || null,
+          paid_at: updated.paid_at || null,
+          updated_at: updated.updated_at,
+        })
+        .eq('order_code', params.orderCode);
+    } catch {
+      // ignore
+    }
+  }
+  return updated;
+}
+
+router.get('/payments/slots', (req: Request, res: Response) => {
+  const dateParam =
+    typeof req.query.date === 'string' && req.query.date.trim()
+      ? req.query.date.trim()
+      : new Date().toISOString().slice(0, 10);
+  res.json({
+    success: true,
+    date: dateParam,
+    slots: [
+      { id: 'slot-shop-open', labelEn: 'When Shop Opens', labelBn: 'দোকান খুললেই ডেলিভারি', capacity: 100, slot_key: `${dateParam}__slot-shop-open`, preorder_date: dateParam, reserved_count: 0, remaining_capacity: 100, is_full: false },
+      { id: 'slot-12-13', labelEn: '12:00 PM - 01:00 PM', labelBn: 'দুপুর ১২:০০ - ০১:০০', capacity: 8, slot_key: `${dateParam}__slot-12-13`, preorder_date: dateParam, reserved_count: 0, remaining_capacity: 8, is_full: false },
+      { id: 'slot-13-14', labelEn: '01:00 PM - 02:00 PM', labelBn: 'দুপুর ০১:০০ - ০২:০০', capacity: 8, slot_key: `${dateParam}__slot-13-14`, preorder_date: dateParam, reserved_count: 0, remaining_capacity: 8, is_full: false },
+      { id: 'slot-18-19', labelEn: '06:00 PM - 07:00 PM', labelBn: 'সন্ধ্যা ০৬:০০ - ০৭:০০', capacity: 8, slot_key: `${dateParam}__slot-18-19`, preorder_date: dateParam, reserved_count: 0, remaining_capacity: 8, is_full: false },
+      { id: 'slot-20-21', labelEn: '08:00 PM - 09:00 PM', labelBn: 'রাত ০৮:০০ - ০৯:০০', capacity: 8, slot_key: `${dateParam}__slot-20-21`, preorder_date: dateParam, reserved_count: 0, remaining_capacity: 8, is_full: false },
+    ],
+  });
+});
+
+router.post(['/payments/zinipay/create', '/payments/create', '/zinipay/create'], async (req: Request, res: Response) => {
+  try {
+    await loadVercelPaymentsStore();
+    const body = req.body || {};
+    const orderId = String(body.orderId || body.order_id || '').trim();
+    const orderCode = String(body.orderCode || body.order_code || '').trim();
+    const orderType = body.orderType === 'preorder' || body.order_type === 'preorder' ? 'preorder' : 'regular';
+    const paymentMethod = body.paymentMethod === 'cod' || body.payment_method === 'cod' ? 'cod' : 'zinipay';
+    const preferredChannel = String(body.preferredChannel || body.payment_gateway_method || 'zinipay');
+    const amount = Number(body.amount || body.total_amount || 0);
+    const customerName = String(body.customerName || body.customer_name || 'Customer').trim();
+    const customerPhone = String(body.customerPhone || body.customer_phone || '').trim();
+    const originUrl = getVercelRequestOrigin(req);
+
+    if (!orderCode || !amount || amount <= 0) {
+      res.status(400).json({ success: false, message: 'Missing orderCode or valid amount.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    if (paymentMethod === 'cod') {
+      const codTx = {
+        id: `tx-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        order_id: orderId || orderCode,
+        order_code: orderCode,
+        order_type: 'regular',
+        invoice_id: `COD-${orderCode}`,
+        provider: 'cod',
+        payment_method: 'cod',
+        amount,
+        currency: 'BDT',
+        status: 'unpaid',
+        customer_name: customerName,
+        customer_phone: customerPhone,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      vercelPaymentsMemory.transactions.unshift(codTx);
+      await saveVercelPaymentsStore();
+      res.json({ success: true, invoiceId: codTx.invoice_id, transaction: codTx });
+      return;
+    }
+
+    const normalizedOrigin = /^https?:\/\/pengufood\.com$/i.test(originUrl)
+      ? 'https://www.pengufood.com'
+      : originUrl;
+    const isRegisteredBrandOrigin = /^https?:\/\/(www\.)?pengufood\.com$/i.test(normalizedOrigin);
+    const ziniBrandOrigin = isRegisteredBrandOrigin
+      ? normalizedOrigin.replace(/^http:\/\//i, 'https://')
+      : 'https://www.pengufood.com';
+    const isPublicHttps = /^https:\/\/(?!localhost|127\.0\.0\.1)/i.test(normalizedOrigin);
+
+    const redirectUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(orderCode)}?payment_callback=success`;
+    const cancelUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(orderCode)}?payment_callback=cancel`;
+    const webhookUrl = `${isPublicHttps ? normalizedOrigin : ziniBrandOrigin}/api/zinipay/webhook`;
+
+    const cleanPhoneForEmail = customerPhone.replace(/\D/g, '') || 'customer';
+    let finalInvoiceId = `ZINI-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    let paymentUrl = `${originUrl}/payment/zinipay/${encodeURIComponent(finalInvoiceId)}`;
+    let rawCreate: Record<string, any> = {};
+
+    const createRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'zini-api-key': VERCEL_ZINIPAY_API_KEY,
+      },
+      body: JSON.stringify({
+        cus_name: customerName || 'Customer',
+        cus_email: body.customerEmail || `${cleanPhoneForEmail}@pengufood.com`,
+        amount,
+        metadata: {
+          order_id: orderId || orderCode,
+          order_code: orderCode,
+          customer_id: cleanPhoneForEmail,
+          order_type: orderType,
+          invoice_id: finalInvoiceId,
+        },
+        redirect_url: redirectUrl,
+        cancel_url: cancelUrl,
+        webhook_url: webhookUrl,
+      }),
+    });
+    const data = (await createRes.json().catch(() => ({}))) as Record<string, any>;
+    rawCreate = data;
+    if (createRes.ok && data?.payment_url) {
+      paymentUrl = String(data.payment_url);
+      finalInvoiceId =
+        String(data.invoice_id || data.invoiceId || paymentUrl.split('/').pop() || finalInvoiceId);
+    }
+
+    const newTx = {
+      id: `tx-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      order_id: orderId || orderCode,
+      order_code: orderCode,
+      order_type: orderType,
+      invoice_id: finalInvoiceId,
+      provider: 'zinipay',
+      payment_method: preferredChannel,
+      amount,
+      currency: 'BDT',
+      status: 'pending',
+      customer_name: customerName,
+      customer_phone: customerPhone,
+      payment_url: paymentUrl,
+      raw_response: rawCreate,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    vercelPaymentsMemory.transactions.unshift(newTx);
+    await saveVercelPaymentsStore();
+
+    res.json({
+      success: true,
+      mode: 'live_api',
+      invoiceId: finalInvoiceId,
+      paymentUrl,
+      transaction: newTx,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err?.message || 'ZiniPay create failed' });
+  }
+});
+
+router.get('/payments/invoice/:invoiceId', async (req: Request, res: Response) => {
+  await loadVercelPaymentsStore();
+  const id = String(req.params.invoiceId || '').trim();
+  const tx = vercelPaymentsMemory.transactions.find(
+    (t) => t.invoice_id === id || t.order_code === id || t.order_id === id || t.raw_response?.val_id === id
+  );
+  if (!tx) {
+    res.status(404).json({ success: false, message: 'Invoice not found' });
+    return;
+  }
+  res.json({ success: true, liveApiConfigured: true, transaction: tx });
+});
+
+async function handleVercelVerifyPayment(params: {
+  invoiceId?: string;
+  orderCode?: string;
+  transactionId?: string;
+  simulatedOutcome?: string;
+  actor?: 'customer' | 'system' | 'zinipay_webhook' | 'admin';
+}) {
+  await loadVercelPaymentsStore();
+  let tx = vercelPaymentsMemory.transactions.find(
+    (t) =>
+      (params.invoiceId && (t.invoice_id === params.invoiceId || t.raw_response?.val_id === params.invoiceId)) ||
+      (params.orderCode && t.order_code === params.orderCode)
+  );
+
+  let remoteData: Record<string, any> | null = null;
+  const verifyTargetInvoiceId = tx?.invoice_id || params.invoiceId;
+  if (verifyTargetInvoiceId && !params.simulatedOutcome) {
+    try {
+      const vRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'zini-api-key': VERCEL_ZINIPAY_API_KEY,
+        },
+        body: JSON.stringify({ invoice_id: verifyTargetInvoiceId }),
+      });
+      if (vRes.ok) {
+        remoteData = (await vRes.json().catch(() => null)) as Record<string, any> | null;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!tx && remoteData && params.invoiceId) {
+    const meta = remoteData.metadata || {};
+    const nowIso = new Date().toISOString();
+    tx = {
+      id: `tx-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      order_id: String(meta.order_id || params.orderCode || params.invoiceId),
+      order_code: String(meta.order_code || params.orderCode || `PF-${params.invoiceId.slice(0, 6).toUpperCase()}`),
+      order_type: meta.order_type === 'preorder' ? 'preorder' : 'regular',
+      invoice_id: String(remoteData.invoice_id || params.invoiceId),
+      provider: 'zinipay',
+      payment_method: String(remoteData.payment_method || 'zinipay').toLowerCase(),
+      amount: Number(remoteData.amount || 0),
+      currency: 'BDT',
+      status: 'pending',
+      customer_name: String(remoteData.cus_name || 'Customer'),
+      customer_phone: String(meta.customer_id || ''),
+      raw_response: remoteData,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    vercelPaymentsMemory.transactions.unshift(tx);
+  }
+
+  if (!tx) {
+    return {
+      success: false,
+      status: 'unpaid',
+      orderStatusShouldBe: 'pending',
+      messageBn: 'পেমেন্ট ইনভয়েস খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Payment invoice not found.',
+    };
+  }
+
+  const rawStatus = String(remoteData?.status || '').toUpperCase();
+  const resolvedOutcome =
+    params.simulatedOutcome === 'paid' ||
+    rawStatus === 'COMPLETED' ||
+    rawStatus === 'PAID' ||
+    rawStatus === 'SUCCESS'
+      ? 'paid'
+      : params.simulatedOutcome === 'failed' ||
+        params.simulatedOutcome === 'cancelled' ||
+        rawStatus === 'FAILED' ||
+        rawStatus === 'CANCELLED' ||
+        rawStatus === 'EXPIRED'
+      ? 'failed'
+      : tx.status === 'paid'
+      ? 'paid'
+      : 'pending';
+
+  if (resolvedOutcome === 'paid') {
+    tx.status = 'paid';
+    tx.verified_by = params.actor === 'zinipay_webhook' ? 'webhook' : 'manual';
+    tx.verified_at = tx.verified_at || new Date().toISOString();
+    tx.updated_at = tx.verified_at;
+    if (remoteData?.transaction_id && remoteData.transaction_id !== 'N/A') {
+      tx.transaction_id = String(remoteData.transaction_id);
+    } else if (params.transactionId) {
+      tx.transaction_id = params.transactionId;
+    } else if (!tx.transaction_id) {
+      tx.transaction_id = `ZP${Date.now().toString(36).toUpperCase()}`;
+    }
+    if (remoteData?.payment_method && remoteData.payment_method !== 'test') {
+      tx.payment_method = String(remoteData.payment_method).toLowerCase();
+    }
+    tx.failure_reason = undefined;
+    await saveVercelPaymentsStore();
+    const updatedOrder = await updateVercelHubOrderPayment({
+      orderId: tx.order_id,
+      orderCode: tx.order_code,
+      paymentStatus: 'paid',
+      orderStatusIfPaid: 'confirmed',
+      invoiceId: tx.invoice_id,
+      transactionId: tx.transaction_id,
+      paymentGatewayMethod: tx.payment_method,
+      verifiedBy: tx.verified_by,
+      paidAmount: tx.amount,
+      paidAt: tx.verified_at,
+    });
+    return {
+      success: true,
+      status: 'paid',
+      orderStatusShouldBe: 'confirmed',
+      messageBn: `পেমেন্ট সফলভাবে ভেরিফাই হয়েছে! (TrxID: ${tx.transaction_id})`,
+      messageEn: `Payment verified successfully! (TrxID: ${tx.transaction_id})`,
+      transaction: tx,
+      updatedOrder,
+    };
+  }
+
+  if (resolvedOutcome === 'failed') {
+    tx.status = 'failed';
+    tx.failure_reason = 'Payment declined, cancelled, or expired on ZiniPay gateway';
+    tx.updated_at = new Date().toISOString();
+    await saveVercelPaymentsStore();
+    const updatedOrder = await updateVercelHubOrderPayment({
+      orderId: tx.order_id,
+      orderCode: tx.order_code,
+      paymentStatus: 'failed',
+      invoiceId: tx.invoice_id,
+      failureReason: tx.failure_reason,
+    });
+    return {
+      success: false,
+      status: 'failed',
+      orderStatusShouldBe: 'pending',
+      messageBn: 'পেমেন্ট ব্যর্থ হয়েছে। আপনি পুনরায় চেষ্টা করতে পারবেন।',
+      messageEn: 'Payment failed. Order remains unpaid.',
+      transaction: tx,
+      updatedOrder,
+    };
+  }
+
+  return {
+    success: true,
+    status: 'pending',
+    orderStatusShouldBe: 'pending',
+    messageBn: 'পেমেন্ট এখনো পেন্ডিং অবস্থায় আছে।',
+    messageEn: 'Payment is currently pending verification.',
+    transaction: tx,
+  };
+}
+
+router.post(['/payments/zinipay/verify', '/payments/verify', '/zinipay/verify'], async (req: Request, res: Response) => {
+  const body = req.body || {};
+  const result = await handleVercelVerifyPayment({
+    invoiceId: body.invoiceId || body.invoice_id,
+    orderCode: body.orderCode || body.order_code,
+    transactionId: body.transactionId || body.transaction_id,
+    simulatedOutcome: body.simulatedOutcome,
+    actor: body.actor || 'customer',
+  });
+  res.json(result);
+});
+
+router.all(['/zinipay/webhook', '/payments/zinipay/webhook', '/payments/webhook'], async (req: Request, res: Response) => {
+  const payload: Record<string, any> = {
+    ...(req.query && typeof req.query === 'object' ? req.query : {}),
+    ...(req.body && typeof req.body === 'object' ? req.body : {}),
+  };
+  const sig = String(
+    req.headers['x-zinipay-signature'] ||
+      req.headers['zini-api-key'] ||
+      req.headers['x-webhook-signature'] ||
+      ''
+  ).trim();
+  if (
+    sig &&
+    VERCEL_ZINIPAY_WEBHOOK_SECRET &&
+    sig !== VERCEL_ZINIPAY_WEBHOOK_SECRET &&
+    sig !== VERCEL_ZINIPAY_API_KEY
+  ) {
+    res.status(401).json({ success: false, message: 'Invalid webhook signature' });
+    return;
+  }
+
+  const invoiceId = String(payload.invoice_id || payload.invoiceId || payload.metadata?.invoice_id || '').trim();
+  const orderCode = String(payload.metadata?.order_code || payload.order_code || payload.order_id || '').trim();
+  const trxId = String(payload.transaction_id || payload.transactionId || payload.trx_id || '').trim();
+
+  await loadVercelPaymentsStore();
+  vercelPaymentsMemory.auditLogs.unshift({
+    id: `audit-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    invoice_id: invoiceId || undefined,
+    transaction_id: trxId || undefined,
+    order_code: orderCode || 'UNKNOWN',
+    event_type: 'WEBHOOK_RECEIVED',
+    actor: 'zinipay_webhook',
+    new_status: String(payload.status ?? 'received').toLowerCase(),
+    amount: Number(payload.amount || 0),
+    details: `ZiniPay webhook (${req.method}) received for invoice ${invoiceId || 'N/A'}`,
+    created_at: new Date().toISOString(),
+  });
+  if (vercelPaymentsMemory.auditLogs.length > 500) {
+    vercelPaymentsMemory.auditLogs = vercelPaymentsMemory.auditLogs.slice(0, 500);
+  }
+  await saveVercelPaymentsStore();
+
+  const verifyRes = await handleVercelVerifyPayment({
+    invoiceId: invoiceId || undefined,
+    orderCode: orderCode || undefined,
+    transactionId: trxId || undefined,
+    actor: 'zinipay_webhook',
+  });
+  res.json({ success: true, status: verifyRes.status, transaction: verifyRes.transaction });
+});
+
+router.post(['/payments/zinipay/refund', '/payments/refund'], async (req: Request, res: Response) => {
+  await loadVercelPaymentsStore();
+  const body = req.body || {};
+  const invoiceId = body.invoiceId || body.invoice_id;
+  const orderCode = body.orderCode || body.order_code;
+  const reason = String(body.reason || 'Admin initiated refund').trim();
+  const tx = vercelPaymentsMemory.transactions.find(
+    (t) => (invoiceId && t.invoice_id === invoiceId) || (orderCode && t.order_code === orderCode)
+  );
+  if (!tx) {
+    res.status(400).json({
+      success: false,
+      messageBn: 'রিফান্ডের জন্য ট্রানজেকশন পাওয়া যায়নি।',
+      messageEn: 'Transaction not found for refund.',
+    });
+    return;
+  }
+  tx.status = 'refunded';
+  tx.refunded_at = new Date().toISOString();
+  tx.refund_reason = reason;
+  tx.updated_at = tx.refunded_at;
+  await saveVercelPaymentsStore();
+  const updatedOrder = await updateVercelHubOrderPayment({
+    orderId: tx.order_id,
+    orderCode: tx.order_code,
+    paymentStatus: 'refunded',
+    invoiceId: tx.invoice_id,
+    transactionId: tx.transaction_id,
+  });
+  res.json({
+    success: true,
+    messageBn: 'রিফান্ড সফলভাবে সম্পন্ন হয়েছে।',
+    messageEn: 'Payment marked as refunded.',
+    transaction: tx,
+    updatedOrder,
+  });
+});
+
+router.get('/payments/transactions', async (_req: Request, res: Response) => {
+  await loadVercelPaymentsStore();
+  res.json({
+    success: true,
+    liveApiConfigured: true,
+    transactions: vercelPaymentsMemory.transactions,
+    auditLogs: vercelPaymentsMemory.auditLogs,
+  });
 });
 
 app.use('/api', router);

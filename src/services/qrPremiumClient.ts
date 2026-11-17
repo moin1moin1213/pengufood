@@ -9,6 +9,7 @@ import {
   RestaurantStaffRole,
   RestaurantTable,
 } from '../types';
+import { safeResponseJson } from '../utils/safeFetch';
 
 export interface RestaurantQrBundleResponse {
   success: boolean;
@@ -84,7 +85,7 @@ export const QrPremiumClient = {
         `/api/qr/restaurant/${encodeURIComponent(restaurantId)}${qs}`
       );
       if (!res.ok) return null;
-      return await res.json();
+      return (await safeResponseJson<RestaurantQrBundleResponse>(res)).data;
     } catch {
       return null;
     }
@@ -93,16 +94,18 @@ export const QrPremiumClient = {
   async resolveToken(token: string): Promise<ResolveQrScanResponse> {
     try {
       const res = await fetch(`/api/qr/resolve/${encodeURIComponent(token)}`);
-      return await res.json();
+      const { data } = await safeResponseJson<ResolveQrScanResponse>(res);
+      if (data) return data;
     } catch {
-      return {
-        valid: false,
-        reason: 'invalid_token',
-        messageBn: 'সার্ভারের সাথে সংযোগ করা যায়নি।',
-        messageEn: 'Failed to connect to server.',
-        recentOrders: [],
-      };
+      // fall through
     }
+    return {
+      valid: false,
+      reason: 'invalid_token',
+      messageBn: 'সার্ভারের সাথে সংযোগ করা যায়নি।',
+      messageEn: 'Failed to connect to server.',
+      recentOrders: [],
+    };
   },
 
   async submitSubscriptionPayment(params: {
@@ -123,14 +126,23 @@ export const QrPremiumClient = {
     payment?: QrSubscriptionPayment;
     subscription?: QrSubscription;
   }> {
-    const res = await fetch('/api/qr/subscription/pay', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/subscription/pay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'সার্ভারের সাথে সংযোগ করা যায়নি।',
+      messageEn: 'Failed to connect to server.',
+    };
   },
 
   async manageTable(params: {
@@ -145,14 +157,24 @@ export const QrPremiumClient = {
     messageEn: string;
     tables: RestaurantTable[];
   }> {
-    const res = await fetch('/api/qr/tables/manage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/tables/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'টেবিল আপডেট করা যায়নি।',
+      messageEn: 'Failed to update table.',
+      tables: [],
+    };
   },
 
   async createCustomerOrder(params: {
@@ -183,14 +205,23 @@ export const QrPremiumClient = {
     messageEn: string;
     order?: QrOrder;
   }> {
-    const res = await fetch('/api/qr/orders/create', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/orders/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'অর্ডার জমা দেওয়া যায়নি।',
+      messageEn: 'Failed to submit order.',
+    };
   },
 
   async confirmCashAtCounter(params: {
@@ -204,14 +235,23 @@ export const QrPremiumClient = {
     messageEn: string;
     order?: QrOrder;
   }> {
-    const res = await fetch('/api/qr/orders/confirm-cash', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/orders/confirm-cash', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'ক্যাশ নিশ্চিত করা যায়নি।',
+      messageEn: 'Failed to confirm cash payment.',
+    };
   },
 
   async updatePreparationStatus(params: {
@@ -226,14 +266,23 @@ export const QrPremiumClient = {
     messageEn: string;
     order?: QrOrder;
   }> {
-    const res = await fetch('/api/qr/orders/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/orders/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'স্ট্যাটাস আপডেট করা যায়নি।',
+      messageEn: 'Failed to update status.',
+    };
   },
 
   async manageStaff(params: {
@@ -252,21 +301,31 @@ export const QrPremiumClient = {
     messageEn: string;
     staff: RestaurantStaffMember[];
   }> {
-    const res = await fetch('/api/qr/staff/manage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/staff/manage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'স্টাফ তথ্য আপডেট করা যায়নি।',
+      messageEn: 'Failed to update staff.',
+      staff: [],
+    };
   },
 
   async fetchAdminOverview(): Promise<AdminQrPremiumOverviewResponse | null> {
     try {
       const res = await fetch('/api/qr/admin/overview');
       if (!res.ok) return null;
-      return await res.json();
+      return (await safeResponseJson<AdminQrPremiumOverviewResponse>(res)).data;
     } catch {
       return null;
     }
@@ -278,14 +337,18 @@ export const QrPremiumClient = {
     adminActor?: string;
     rejectionReason?: string;
   }) {
-    const res = await fetch('/api/qr/admin/review-payment', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/admin/review-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      return data || { success: false, messageBn: 'সার্ভার ত্রুটি', messageEn: 'Server error' };
+    } catch {
+      return { success: false, messageBn: 'সার্ভার ত্রুটি', messageEn: 'Server error' };
+    }
   },
 
   async adminManageSubscription(params: {
@@ -294,35 +357,47 @@ export const QrPremiumClient = {
     action: 'activate' | 'deactivate' | 'expire_now' | 'extend_30_days';
     adminActor?: string;
   }) {
-    const res = await fetch('/api/qr/admin/manage-subscription', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/admin/manage-subscription', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      return data || { success: false, messageBn: 'সার্ভার ত্রুটি', messageEn: 'Server error' };
+    } catch {
+      return { success: false, messageBn: 'সার্ভার ত্রুটি', messageEn: 'Server error' };
+    }
   },
 
   async adminToggleNationwide(enabled: boolean, adminActor = 'PenguFood Admin') {
-    const res = await fetch('/api/qr/admin/nationwide-toggle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled, adminActor }),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/admin/nationwide-toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled, adminActor }),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      return data || { success: false };
+    } catch {
+      return { success: false };
+    }
   },
 
   async adminSendExpiryReminder(restaurantId: string, adminActor = 'PenguFood Admin') {
-    const res = await fetch('/api/qr/admin/send-reminder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ restaurantId, adminActor }),
-    });
-    const data = await res.json();
-    dispatchQrSyncEvent();
-    return data;
+    try {
+      const res = await fetch('/api/qr/admin/send-reminder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurantId, adminActor }),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      return data || { success: false };
+    } catch {
+      return { success: false };
+    }
   },
 };

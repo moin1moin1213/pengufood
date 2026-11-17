@@ -6,6 +6,7 @@ import {
   sanitizeCustomerProfile,
   verifyPasswordOneWay,
 } from '../utils/passwordHash';
+import { safeResponseJson } from '../utils/safeFetch';
 
 interface AuthContextType {
   currentUser: Profile | null;
@@ -136,7 +137,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({ password }),
       });
 
-      const data = await response.json();
+      const { data } = await safeResponseJson(response);
       if (response.ok && data?.success && data?.token) {
         if (typeof window !== 'undefined') {
           sessionStorage.setItem(ADMIN_TOKEN_SESSION_KEY, data.token);
@@ -184,7 +185,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }),
       });
 
-      const data = await response.json();
+      const { data } = await safeResponseJson(response);
       if (response.ok && data?.success) {
         if (typeof window !== 'undefined' && data?.token) {
           sessionStorage.setItem(ADMIN_TOKEN_SESSION_KEY, data.token);

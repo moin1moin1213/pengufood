@@ -239,6 +239,8 @@ export interface Order {
   payment_gateway_method?: ZiniPayChannel;
   invoice_id?: string;
   transaction_id?: string;
+  payment_verified_by?: 'webhook' | 'manual';
+  payment_failure_reason?: string;
   paid_amount?: number;
   paid_at?: string;
   refunded_at?: string;
@@ -283,6 +285,7 @@ export interface PaymentTransaction {
   preorder_slot_id?: string;
   payment_url?: string;
   verified_at?: string;
+  verified_by?: 'webhook' | 'manual';
   refunded_at?: string;
   refund_reason?: string;
   failure_reason?: string;
