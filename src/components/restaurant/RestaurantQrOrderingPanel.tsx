@@ -74,7 +74,11 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   );
   const [submittingPay, setSubmittingPay] = useState(false);
 
-  const tables = bundle?.tables || [];
+  const tables = useMemo(() => bundle?.tables || [], [bundle?.tables]);
+  const tablesSignature = useMemo(
+    () => tables.map((t) => `${t.id}:${t.qr_token}`).join('|'),
+    [tables]
+  );
   const subscription = bundle?.subscription;
   const qrOrders = bundle?.qrOrders || [];
   const subPayments = bundle?.subscriptionPayments || [];
@@ -89,6 +93,10 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   // Generate crisp QR Code Data URLs for each table
   useEffect(() => {
     let active = true;
+    if (tables.length === 0) {
+      setQrDataUrls((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      return;
+    }
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const generateAll = async () => {
       const map: Record<string, string> = {};
@@ -110,7 +118,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     return () => {
       active = false;
     };
-  }, [tables]);
+  }, [tablesSignature, tables]);
 
   const filteredQrOrders = useMemo(() => {
     if (qrOrderFilter === 'all') return qrOrders;

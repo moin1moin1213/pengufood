@@ -148,12 +148,16 @@ function buildTrafficAlertPinHtml(title: string, delayMinutes: number, severity:
   `;
 }
 
+const EMPTY_MARKERS: MapMarkerItem[] = [];
+const EMPTY_POLYLINES: MapPolylineItem[] = [];
+const EMPTY_GEOJSON_ROUTES: RouteGeoJsonFeature[] = [];
+
 export const MapContainer: React.FC<MapContainerProps> = ({
   center,
   zoom = 14,
-  markers = [],
-  polylines = [],
-  geoJsonRoutes = [],
+  markers = EMPTY_MARKERS,
+  polylines = EMPTY_POLYLINES,
+  geoJsonRoutes = EMPTY_GEOJSON_ROUTES,
   heightClassName = 'h-72',
   interactivePin = false,
   onSelectLocation,
@@ -468,7 +472,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
       totalDelayMins = 3;
     }
 
-    setTrafficDelayMinutes(totalDelayMins);
+    setTrafficDelayMinutes((prev) => (prev === totalDelayMins ? prev : totalDelayMins));
   };
 
   // Re-render traffic layer whenever showTraffic toggles
@@ -541,6 +545,30 @@ export const MapContainer: React.FC<MapContainerProps> = ({
       }).addTo(routeLayer);
     }
   };
+
+  const mapDataSignature = JSON.stringify({
+    m: markers.map((m) => [
+      m.id,
+      Number(m.lat || 0).toFixed(5),
+      Number(m.lng || 0).toFixed(5),
+      m.type,
+      m.label,
+      m.subLabel,
+      m.badgeText,
+      m.status,
+    ]),
+    p: polylines.map((p) => [
+      p.id,
+      p.color,
+      p.dashed,
+      p.distanceKm,
+      (p.points || []).map((pt) => [
+        Number(pt?.[0] || 0).toFixed(5),
+        Number(pt?.[1] || 0).toFixed(5),
+      ]),
+    ]),
+    g: geoJsonRoutes.length,
+  });
 
   // Update markers, GeoJSON route polylines, and map bounds/view
   useEffect(() => {
@@ -686,7 +714,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
         });
       } else {
         latestRoutesRef.current = [];
-        setPrimaryRouteSummary(null);
+        setPrimaryRouteSummary((prev) => (prev === null ? null : null));
         renderTrafficOverlay();
       }
     }
@@ -716,10 +744,13 @@ export const MapContainer: React.FC<MapContainerProps> = ({
       renderTrafficOverlay();
 
       if (initialFallbackResults[0]) {
-        setPrimaryRouteSummary({
-          distanceKm: initialFallbackResults[0].distanceKm,
-          durationMinutes: initialFallbackResults[0].durationMinutes,
-        });
+        const nextDist = initialFallbackResults[0].distanceKm;
+        const nextDur = initialFallbackResults[0].durationMinutes;
+        setPrimaryRouteSummary((prev) =>
+          prev && prev.distanceKm === nextDist && prev.durationMinutes === nextDur
+            ? prev
+            : { distanceKm: nextDist, durationMinutes: nextDur }
+        );
       }
 
       // Upgrade to real-time OSRM road-network GeoJSON polylines
@@ -751,10 +782,13 @@ export const MapContainer: React.FC<MapContainerProps> = ({
             });
             renderTrafficOverlay();
             if (osrmResults[0]) {
-              setPrimaryRouteSummary({
-                distanceKm: osrmResults[0].distanceKm,
-                durationMinutes: osrmResults[0].durationMinutes,
-              });
+              const nextDist = osrmResults[0].distanceKm;
+              const nextDur = osrmResults[0].durationMinutes;
+              setPrimaryRouteSummary((prev) =>
+                prev && prev.distanceKm === nextDist && prev.durationMinutes === nextDur
+                  ? prev
+                  : { distanceKm: nextDist, durationMinutes: nextDur }
+              );
             }
           })
           .catch(() => {
@@ -798,9 +832,7 @@ export const MapContainer: React.FC<MapContainerProps> = ({
     center.lat,
     center.lng,
     zoom,
-    markers,
-    polylines,
-    geoJsonRoutes,
+    mapDataSignature,
     interactivePin,
     autoFitBounds,
     showTraffic,

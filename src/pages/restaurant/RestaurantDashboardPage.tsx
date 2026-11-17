@@ -264,10 +264,15 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     if (restaurant?.id) {
       const fresh = Store.getRestaurantById(restaurant.id);
       if (fresh) {
-        setRestaurant(fresh);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(RESTAURANT_SESSION_KEY, JSON.stringify(fresh));
-        }
+        setRestaurant((prev) => {
+          if (prev && JSON.stringify(prev) === JSON.stringify(fresh)) {
+            return prev;
+          }
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(RESTAURANT_SESSION_KEY, JSON.stringify(fresh));
+          }
+          return fresh;
+        });
       }
     }
   }, [tick, restaurant?.id]);
@@ -312,7 +317,8 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
         setPayoutAccountName(restaurant.owner_name || '');
       }
     }
-  }, [restaurant]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurant?.id]);
 
   // Categories list
   const categories = useMemo(() => Store.getCategories(), [tick]);

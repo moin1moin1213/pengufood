@@ -264,8 +264,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (items.length === 0 && !isRedirectingAfterSubmitRef.current) {
-    navigate('/cart');
+  useEffect(() => {
+    if (items.length === 0 && !isRedirectingAfterSubmitRef.current) {
+      navigate('/cart');
+    }
+  }, [items.length, navigate]);
+
+  if (items.length === 0) {
     return null;
   }
 

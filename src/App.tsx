@@ -1,5 +1,5 @@
 import { Heart } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PhonePushNotificationBar } from './components/common/PhonePushNotificationBar';
 import { FoodModal } from './components/customer/FoodModal';
 import { LiveSupportWidget } from './components/customer/LiveSupportWidget';
@@ -69,13 +69,16 @@ function AppContent() {
   const { toast } = useFavorites();
   const { isAdmin } = useAuth();
 
-  const navigate = (to: string) => {
+  const navigate = useCallback((to: string) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (to !== currentRoute) {
-      window.history.pushState({}, '', to);
-      setCurrentRoute(to);
-    }
-  };
+    setCurrentRoute((prev) => {
+      if (to !== prev) {
+        window.history.pushState({}, '', to);
+        return to;
+      }
+      return prev;
+    });
+  }, []);
 
   // Register Service Worker, initialize Push Notification subscription, and listen for notification clicks
   useEffect(() => {
