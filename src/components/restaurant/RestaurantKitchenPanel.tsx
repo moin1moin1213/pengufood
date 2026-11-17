@@ -1,7 +1,7 @@
 import {
-  AlertTriangle,
   Bell,
   BellOff,
+  Check,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -9,7 +9,6 @@ import {
   Maximize2,
   Minimize2,
   PackageCheck,
-  QrCode,
   ShoppingBag,
   Truck,
   Utensils,
@@ -33,6 +32,7 @@ interface RestaurantKitchenPanelProps {
   activeStaffRole: RestaurantStaffRole;
   activeStaffName: string;
   onRefresh: () => void;
+  onSelectOrder?: (target: { id: string; isDeliveryOrder: boolean }) => void;
 }
 
 interface UnifiedKitchenCard {
@@ -46,12 +46,15 @@ interface UnifiedKitchenCard {
   stage: KitchenPreparationStatus;
   createdAt: string;
   prepStartedAt?: string;
+  primaryImage?: string;
   items: Array<{
     id: string;
+    foodId?: string;
     name: string;
     nameBn: string;
     quantity: number;
     note?: string;
+    image?: string;
   }>;
   isDeliveryOrder: boolean;
 }
@@ -70,8 +73,8 @@ function playKitchenChime(): void {
     const gain = ctx.createGain();
     osc1.type = 'sine';
     osc2.type = 'triangle';
-    osc1.frequency.setValueAtTime(587.33, now); // D5
-    osc1.frequency.setValueAtTime(880, now + 0.16); // A5
+    osc1.frequency.setValueAtTime(587.33, now);
+    osc1.frequency.setValueAtTime(880, now + 0.16);
     osc2.frequency.setValueAtTime(293.66, now);
     osc2.frequency.setValueAtTime(440, now + 0.16);
     gain.gain.setValueAtTime(0.18, now);
@@ -95,6 +98,7 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
   activeStaffRole,
   activeStaffName,
   onRefresh,
+  onSelectOrder,
 }) => {
   const { lang } = useLanguage();
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -107,25 +111,55 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
   const [sourceFilter, setSourceFilter] = useState<'ALL' | 'DELIVERY' | 'DINE-IN' | 'TAKEAWAY'>(
     'ALL'
   );
-  const [stageTab, setStageTab] = useState<KitchenPreparationStatus | 'active_board'>(
+  const [stageTab, setStageTab] = useState<'active_board' | 'new' | 'preparing' | 'ready' | 'completed'>(
     'active_board'
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const alertedOrderIdsRef = useRef<Set<string>>(new Set());
   const initialLoadedRef = useRef(false);
 
-  // Live 1-second preparation timer tick
+  // Live 1-second timer tick
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
+  // Build dish thumbnail lookup map from Store
+  const foodImageMap = useMemo(() => {
+    const map = new Map<string, string>();
+    try {
+      for (const f of Store.getFoods()) {
+        if (f.id && f.image_url) map.set(f.id, f.image_url);
+        if (f.name && f.image_url) map.set(f.name.toLowerCase(), f.image_url);
+      }
+    } catch {
+      // ignore
+    }
+    return map;
+  }, [qrOrders.length, deliveryOrders.length]);
+
   // Merge all 3 order sources (PenguFood Delivery + QR Dine-in + QR Takeaway)
   const unifiedOrders = useMemo<UnifiedKitchenCard[]>(() => {
     const cards: UnifiedKitchenCard[] = [];
 
-    // 1. QR Dine-in & Takeaway orders
     for (const q of qrOrders) {
+      const safeItems = Array.isArray(q.items) ? q.items : [];
+      const mappedItems = safeItems.map((it) => {
+        const img =
+          foodImageMap.get(it.food_id) ||
+          foodImageMap.get((it.food_name || '').toLowerCase()) ||
+          '';
+        return {
+          id: it.id,
+          foodId: it.food_id,
+          name: it.food_name,
+          nameBn: it.food_name_bn || it.food_name,
+          quantity: it.quantity || 1,
+          note: it.special_note,
+          image: img,
+        };
+      });
+
       cards.push({
         id: q.id,
         orderCode: q.order_code,
@@ -137,18 +171,12 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
         stage: q.preparation_status,
         createdAt: q.created_at,
         prepStartedAt: q.preparing_started_at || q.accepted_at || q.created_at,
-        items: q.items.map((it) => ({
-          id: it.id,
-          name: it.food_name,
-          nameBn: it.food_name_bn || it.food_name,
-          quantity: it.quantity,
-          note: it.special_note,
-        })),
+        primaryImage: mappedItems.find((m) => m.image)?.image,
+        items: mappedItems,
         isDeliveryOrder: false,
       });
     }
 
-    // 2. PenguFood Home Delivery orders for this restaurant
     for (const d of deliveryOrders) {
       let mappedStage: KitchenPreparationStatus = 'new';
       if (d.status === 'pending') mappedStage = 'new';
@@ -161,13 +189,32 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
         mappedStage = 'cancelled';
       }
 
-      const restItems = d.items.filter(
+      const safeItems = Array.isArray(d.items) ? d.items : [];
+      const restItems = safeItems.filter(
         (it) => !it.restaurant_id || it.restaurant_id === restaurant.id
       );
+      const sourceItems = restItems.length > 0 ? restItems : safeItems;
+
+      const mappedItems = sourceItems.map((it) => {
+        const img =
+          it.image_url ||
+          foodImageMap.get(it.food_id) ||
+          foodImageMap.get((it.food_name || '').toLowerCase()) ||
+          '';
+        return {
+          id: it.id,
+          foodId: it.food_id,
+          name: it.food_name,
+          nameBn: it.food_name_bn || it.food_name,
+          quantity: it.quantity || 1,
+          note: it.special_note || it.portion_size,
+          image: img,
+        };
+      });
 
       cards.push({
         id: d.id,
-        orderCode: d.order_code,
+        orderCode: d.order_code || d.id.slice(-6).toUpperCase(),
         source: 'DELIVERY',
         customerName: d.customer_name,
         customerPhone: d.customer_phone,
@@ -175,13 +222,8 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
         stage: mappedStage,
         createdAt: d.created_at,
         prepStartedAt: d.created_at,
-        items: (restItems.length > 0 ? restItems : d.items).map((it) => ({
-          id: it.id,
-          name: it.food_name,
-          nameBn: it.food_name_bn || it.food_name,
-          quantity: it.quantity,
-          note: it.special_note || it.portion_size,
-        })),
+        primaryImage: mappedItems.find((m) => m.image)?.image,
+        items: mappedItems,
         isDeliveryOrder: true,
       });
     }
@@ -189,7 +231,7 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
     return cards.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [qrOrders, deliveryOrders, restaurant.id]);
+  }, [qrOrders, deliveryOrders, restaurant.id, foodImageMap]);
 
   // Deduplicated sound alert for new orders
   useEffect(() => {
@@ -229,14 +271,32 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
   const counts = useMemo(
     () => ({
       new: filteredBySource.filter((o) => o.stage === 'new').length,
-      accepted: filteredBySource.filter((o) => o.stage === 'accepted').length,
-      preparing: filteredBySource.filter((o) => o.stage === 'preparing').length,
+      preparing: filteredBySource.filter(
+        (o) => o.stage === 'accepted' || o.stage === 'preparing'
+      ).length,
       ready: filteredBySource.filter((o) => o.stage === 'ready').length,
       completed: filteredBySource.filter((o) => o.stage === 'completed').length,
-      cancelled: filteredBySource.filter((o) => o.stage === 'cancelled').length,
     }),
     [filteredBySource]
   );
+
+  const displayedOrders = useMemo(() => {
+    if (stageTab === 'active_board') {
+      return filteredBySource.filter(
+        (o) =>
+          o.stage === 'new' ||
+          o.stage === 'accepted' ||
+          o.stage === 'preparing' ||
+          o.stage === 'ready'
+      );
+    }
+    if (stageTab === 'preparing') {
+      return filteredBySource.filter(
+        (o) => o.stage === 'accepted' || o.stage === 'preparing'
+      );
+    }
+    return filteredBySource.filter((o) => o.stage === stageTab);
+  }, [filteredBySource, stageTab]);
 
   const handleStageTransition = async (
     card: UnifiedKitchenCard,
@@ -265,174 +325,196 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
     }
   };
 
-  const formatElapsed = (iso: string) => {
+  const formatElapsedHms = (iso: string) => {
     const elapsedSec = Math.max(
       0,
       Math.floor((nowMs - new Date(iso).getTime()) / 1000)
     );
-    const mins = Math.floor(elapsedSec / 60);
+    const hrs = Math.floor(elapsedSec / 3600);
+    const mins = Math.floor((elapsedSec % 3600) / 60);
     const secs = elapsedSec % 60;
+    const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
     return {
-      mins,
-      label: `${mins}m ${secs < 10 ? `0${secs}` : secs}s`,
-      isDelayed: mins >= 20,
+      mins: Math.floor(elapsedSec / 60),
+      label: `${pad(hrs)}:${pad(mins)}:${pad(secs)}`,
+      isDelayed: elapsedSec >= 1200,
     };
   };
 
   const renderOrderCard = (card: UnifiedKitchenCard) => {
-    const timer = formatElapsed(card.prepStartedAt || card.createdAt);
-    const isActivePrep =
-      card.stage === 'new' || card.stage === 'accepted' || card.stage === 'preparing';
-    const isDelayed = isActivePrep && timer.isDelayed;
+    const timer = formatElapsedHms(card.prepStartedAt || card.createdAt);
+    const totalQty = card.items.reduce((acc, it) => acc + it.quantity, 0);
+    const itemSummary = card.items
+      .map((it) => `${lang === 'bn' ? it.nameBn : it.name} x${it.quantity}`)
+      .join(', ');
+
+    const isNew = card.stage === 'new';
+    const isAcceptedOrPrep = card.stage === 'accepted' || card.stage === 'preparing';
+    const isReady = card.stage === 'ready';
+    const isCompleted = card.stage === 'completed';
 
     return (
       <div
         key={card.id}
-        className={`rounded-3xl border-2 p-4 flex flex-col justify-between space-y-3.5 transition-all ${
-          isDelayed
-            ? 'bg-rose-50/90 border-rose-500 shadow-md'
-            : card.stage === 'new'
-            ? 'bg-amber-50/70 border-[#FF6B1A] shadow-sm'
-            : 'bg-white border-slate-200/90 shadow-xs'
-        }`}
+        className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3"
       >
-        <div className="space-y-2.5">
-          {/* Top Source & Timer Row */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-mono text-sm font-black text-[#202124]">
-                #{card.orderCode}
-              </span>
-              <span
-                className={`px-2.5 py-0.5 rounded-lg text-[11px] font-black uppercase tracking-wide flex items-center gap-1 ${
-                  card.source === 'DINE-IN'
-                    ? 'bg-indigo-600 text-white'
-                    : card.source === 'TAKEAWAY'
-                    ? 'bg-purple-600 text-white'
-                    : 'bg-[#FF6B1A] text-white'
-                }`}
-              >
-                {card.source === 'DINE-IN' ? (
-                  <Utensils className="w-3 h-3" />
-                ) : card.source === 'TAKEAWAY' ? (
-                  <ShoppingBag className="w-3 h-3" />
-                ) : (
-                  <Truck className="w-3 h-3" />
-                )}
-                <span>
-                  {card.source === 'DINE-IN' && card.tableNumber
-                    ? `DINE-IN • ${card.tableNumber}`
-                    : card.source}
-                </span>
-              </span>
-            </div>
-
-            {/* Elapsed Preparation Timer */}
-            <span
-              className={`px-2.5 py-1 rounded-xl font-mono text-xs font-black flex items-center gap-1 shrink-0 ${
-                isDelayed
-                  ? 'bg-rose-600 text-white animate-pulse'
-                  : 'bg-slate-900 text-white'
-              }`}
-            >
-              {isDelayed ? (
-                <AlertTriangle className="w-3.5 h-3.5" />
+        <div
+          onClick={() =>
+            onSelectOrder &&
+            onSelectOrder({ id: card.id, isDeliveryOrder: card.isDeliveryOrder })
+          }
+          className={`flex items-start gap-3 ${onSelectOrder ? 'cursor-pointer' : ''}`}
+        >
+          {/* Dish Thumbnail */}
+          {card.primaryImage ? (
+            <img
+              src={card.primaryImage}
+              alt={card.items[0]?.name || 'Order Dish'}
+              referrerPolicy="no-referrer"
+              className="w-16 h-16 rounded-xl object-cover border border-slate-100 shrink-0"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-xl bg-orange-50 border border-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
+              {card.source === 'DINE-IN' ? (
+                <Utensils className="w-6 h-6" />
+              ) : card.source === 'TAKEAWAY' ? (
+                <ShoppingBag className="w-6 h-6" />
               ) : (
-                <Clock className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                <Truck className="w-6 h-6" />
               )}
-              <span>{timer.label}</span>
-            </span>
-          </div>
+            </div>
+          )}
 
-          {/* Customer & Order Time */}
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span className="truncate">{card.customerName}</span>
-            <span>
-              {new Date(card.createdAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </span>
-          </div>
-
-          {/* Dish List */}
-          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-            {card.items.map((item) => (
-              <div key={item.id} className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="text-sm font-black text-[#202124] block leading-snug">
-                    {lang === 'bn' ? item.nameBn : item.name}
-                  </span>
-                  {item.note && (
-                    <span className="text-[11px] font-bold text-[#FF6B1A] block">
-                      Note: {item.note}
-                    </span>
+          {/* Middle Info */}
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                <span className="font-mono text-sm font-black text-[#202124]">
+                  #{card.orderCode}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                    card.source === 'DINE-IN'
+                      ? 'bg-[#FFF0E6] text-[#D95B12]'
+                      : card.source === 'TAKEAWAY'
+                      ? 'bg-[#F3E8FF] text-[#7E22CE]'
+                      : 'bg-[#DCFCE7] text-[#15803D]'
+                  }`}
+                >
+                  {card.source === 'DINE-IN' ? (
+                    <Utensils className="w-3 h-3" />
+                  ) : card.source === 'TAKEAWAY' ? (
+                    <ShoppingBag className="w-3 h-3" />
+                  ) : (
+                    <Truck className="w-3 h-3" />
                   )}
-                </div>
-                <span className="px-2.5 py-0.5 rounded-lg bg-[#202124] text-white font-mono text-xs font-black shrink-0">
-                  ×{item.quantity}
+                  <span>
+                    {card.source === 'DINE-IN'
+                      ? 'Dine-in'
+                      : card.source === 'TAKEAWAY'
+                      ? 'Takeaway'
+                      : 'Delivery'}
+                  </span>
                 </span>
               </div>
-            ))}
-          </div>
 
-          {/* Special Instructions */}
-          {card.specialInstructions && (
-            <div className="p-2.5 rounded-xl bg-amber-100/80 border border-amber-300 text-xs font-extrabold text-amber-950">
-              ⚠️ {lang === 'bn' ? 'নির্দেশনা:' : 'Instruction:'} {card.specialInstructions}
+              {/* Elapsed Timer */}
+              <span
+                className={`px-2 py-0.5 rounded-md font-mono tabular-nums text-[11px] font-black shrink-0 ${
+                  timer.isDelayed && !isCompleted
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-[#FEE2E2] text-[#DC2626]'
+                }`}
+              >
+                {timer.label}
+              </span>
             </div>
-          )}
+
+            {card.source === 'DINE-IN' && card.tableNumber ? (
+              <p className="text-xs font-bold text-[#202124]">
+                {card.tableNumber} • {totalQty} {totalQty === 1 ? 'item' : 'items'}
+              </p>
+            ) : (
+              <p className="text-xs font-bold text-[#202124] truncate">
+                {card.customerName} • {totalQty} {totalQty === 1 ? 'item' : 'items'}
+              </p>
+            )}
+
+            <p className="text-xs font-medium text-slate-600 leading-snug line-clamp-2">
+              {itemSummary}
+            </p>
+
+            {card.specialInstructions && (
+              <p className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-lg inline-block">
+                {lang === 'bn' ? 'নোট:' : 'Note:'} {card.specialInstructions}
+              </p>
+            )}
+          </div>
         </div>
 
-        {/* Large Touch-Friendly Kitchen Action Buttons */}
-        <div className="pt-2 border-t border-slate-100 grid grid-cols-1 gap-2">
-          {card.stage === 'new' && (
-            <button
-              type="button"
-              onClick={() => handleStageTransition(card, 'accepted')}
-              className="w-full py-3 rounded-2xl bg-[#FF6B1A] hover:bg-[#e55a0e] text-white text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-sm"
-            >
-              {lang === 'bn' ? 'অর্ডার গ্রহণ করুন (Accept Order)' : 'Accept Order'}
-            </button>
-          )}
+        {/* Bottom 3-Button Action Row (Accept / Preparing / Ready) or Complete */}
+        {!isCompleted && (
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => handleStageTransition(card, 'accepted')}
+                disabled={!isNew}
+                className={`min-h-[40px] py-2 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  isNew
+                    ? 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white shadow-2xs'
+                    : 'bg-orange-50 text-[#D95B12] border border-orange-200/80 cursor-default'
+                }`}
+              >
+                {!isNew && <Check className="w-3.5 h-3.5" />}
+                <span>{lang === 'bn' ? 'গ্রহণ' : 'Accept'}</span>
+              </button>
 
-          {card.stage === 'accepted' && (
-            <button
-              type="button"
-              onClick={() => handleStageTransition(card, 'preparing')}
-              className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-black uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-            >
-              <Flame className="w-4 h-4" />
-              <span>
-                {lang === 'bn' ? 'রান্না শুরু করুন (Start Preparing)' : 'Start Preparing'}
-              </span>
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={() => handleStageTransition(card, 'preparing')}
+                disabled={card.stage === 'preparing' || isReady}
+                className={`min-h-[40px] py-2 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  card.stage === 'accepted' || isNew
+                    ? 'bg-[#3B82F6] hover:bg-[#2563EB] text-white shadow-2xs'
+                    : isAcceptedOrPrep || isReady
+                    ? 'bg-blue-50 text-blue-700 border border-blue-200 cursor-default'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {card.stage === 'preparing' && <Flame className="w-3.5 h-3.5" />}
+                <span>{lang === 'bn' ? 'রান্না' : 'Preparing'}</span>
+              </button>
 
-          {card.stage === 'preparing' && (
-            <button
-              type="button"
-              onClick={() => handleStageTransition(card, 'ready')}
-              className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{lang === 'bn' ? 'খাবার প্রস্তুত (Mark Ready)' : 'Mark Food Ready'}</span>
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={() => handleStageTransition(card, 'ready')}
+                disabled={isReady}
+                className={`min-h-[40px] py-2 px-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  !isReady
+                    ? 'bg-[#22C55E] hover:bg-[#16A34A] text-white shadow-2xs'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                }`}
+              >
+                {isReady && <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>{lang === 'bn' ? 'প্রস্তুত' : 'Ready'}</span>
+              </button>
+            </div>
 
-          {card.stage === 'ready' && (
-            <button
-              type="button"
-              onClick={() => handleStageTransition(card, 'completed')}
-              className="w-full py-3 rounded-2xl bg-[#202124] hover:bg-slate-800 text-white text-xs sm:text-sm font-black uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <PackageCheck className="w-4 h-4" />
-              <span>
-                {lang === 'bn' ? 'সার্ভ / কমপ্লিট (Complete)' : 'Complete Order'}
-              </span>
-            </button>
-          )}
-        </div>
+            {isReady && (
+              <button
+                type="button"
+                onClick={() => handleStageTransition(card, 'completed')}
+                className="w-full min-h-[40px] py-2 rounded-xl bg-[#202124] hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <PackageCheck className="w-4 h-4" />
+                <span>
+                  {lang === 'bn' ? 'সার্ভ / কমপ্লিট করুন' : 'Complete / Hand Over Order'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -441,194 +523,160 @@ export const RestaurantKitchenPanel: React.FC<RestaurantKitchenPanelProps> = ({
     <div
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 bg-[#F3F4F6] overflow-y-auto p-4 sm:p-6 space-y-5'
-          : 'space-y-5'
+          ? 'fixed inset-0 z-50 bg-[#FAFAFA] overflow-y-auto pb-8'
+          : 'bg-[#FAFAFA] min-h-[82vh]'
       }
     >
-      {/* Top KDS Control Bar */}
-      <div className="bg-[#202124] text-white p-4 sm:p-5 rounded-3xl shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
-            <ChefHat className="w-6 h-6" />
+      {/* Dark Charcoal Top KDS Bar matching Mockup Screen 5 */}
+      <div className="sticky top-0 z-30 bg-[#202124] text-white px-4 h-14 flex items-center justify-between gap-2 shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+            <ChefHat className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-black">
-                {lang === 'bn'
-                  ? 'কিচেন ডিসপ্লে সিস্টেম (Kitchen Display System - KDS)'
-                  : 'Kitchen Display System (KDS)'}
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase">
-                Live Sync
-              </span>
-            </div>
-            <p className="text-xs text-slate-300">
-              {lang === 'bn'
-                ? 'ডেলিভারি, ডাইন-ইন (QR) এবং টেকঅ্যাওয়ে (QR)—তিনটি সোর্সের অর্ডার এক প্যানেলে'
-                : 'Receives PenguFood Delivery, QR Dine-in & QR Takeaway orders in real time'}
-            </p>
-          </div>
+          <h2 className="text-base sm:text-lg font-extrabold tracking-tight truncate">
+            {lang === 'bn' ? 'কিচেন প্যানেল' : 'Kitchen Panel'}
+          </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Source Filter Pills */}
-          {(['ALL', 'DELIVERY', 'DINE-IN', 'TAKEAWAY'] as const).map((src) => (
-            <button
-              key={src}
-              type="button"
-              onClick={() => setSourceFilter(src)}
-              className={`px-3 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                sourceFilter === src
-                  ? 'bg-[#FF6B1A] text-white'
-                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
-              }`}
-            >
-              {src}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+            <span>Live</span>
+          </span>
 
-          {/* Sound Alert Mute/Unmute */}
           <button
             type="button"
             onClick={toggleSoundMute}
-            className={`px-3 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer ${
-              soundMuted
-                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-            }`}
+            aria-label={soundMuted ? 'Unmute kitchen chime' : 'Mute kitchen chime'}
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
           >
             {soundMuted ? (
-              <>
-                <BellOff className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'সাউন্ড মিউট' : 'Muted'}</span>
-              </>
+              <BellOff className="w-4 h-4 text-rose-300" />
             ) : (
-              <>
-                <Bell className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'সাউন্ড চালু' : 'Sound On'}</span>
-              </>
+              <Bell className="w-4 h-4 text-white" />
             )}
           </button>
 
-          {/* Fullscreen Kitchen Mode Toggle */}
           <button
             type="button"
             onClick={() => setIsFullscreen(!isFullscreen)}
-            className="px-3.5 py-2 rounded-xl bg-white text-[#202124] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
           >
             {isFullscreen ? (
-              <>
-                <Minimize2 className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'সাধারণ মোড' : 'Exit Fullscreen'}</span>
-              </>
+              <Minimize2 className="w-4 h-4" />
             ) : (
-              <>
-                <Maximize2 className="w-4 h-4" />
-                <span>{lang === 'bn' ? 'ফুল-স্ক্রিন কিচেন মোড' : 'Full-Screen Mode'}</span>
-              </>
+              <Maximize2 className="w-4 h-4" />
             )}
           </button>
         </div>
       </div>
 
-      {/* Stage Filter Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-        {[
-          {
-            id: 'active_board',
-            labelBn: `অ্যাক্টিভ বোর্ড (${counts.new + counts.accepted + counts.preparing + counts.ready})`,
-            labelEn: `Active Board (${counts.new + counts.accepted + counts.preparing + counts.ready})`,
-          },
-          { id: 'new', labelBn: `নতুন (${counts.new})`, labelEn: `New (${counts.new})` },
-          {
-            id: 'accepted',
-            labelBn: `গৃহীত (${counts.accepted})`,
-            labelEn: `Accepted (${counts.accepted})`,
-          },
-          {
-            id: 'preparing',
-            labelBn: `রান্না হচ্ছে (${counts.preparing})`,
-            labelEn: `Preparing (${counts.preparing})`,
-          },
-          {
-            id: 'ready',
-            labelBn: `প্রস্তুত (${counts.ready})`,
-            labelEn: `Ready (${counts.ready})`,
-          },
-          {
-            id: 'completed',
-            labelBn: `সম্পন্ন (${counts.completed})`,
-            labelEn: `Completed (${counts.completed})`,
-          },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() =>
-              setStageTab(tab.id as KitchenPreparationStatus | 'active_board')
-            }
-            className={`px-4 py-2.5 rounded-2xl text-xs font-black whitespace-nowrap cursor-pointer ${
-              stageTab === tab.id
-                ? 'bg-[#FF6B1A] text-white shadow-xs'
-                : 'bg-white text-slate-700 border border-slate-200'
-            }`}
-          >
-            {lang === 'bn' ? tab.labelBn : tab.labelEn}
-          </button>
-        ))}
-      </div>
-
-      {/* 4-Column KDS Active Board or Filtered Stage Grid */}
-      {stageTab === 'active_board' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+      <div className="p-4 max-w-5xl mx-auto space-y-3.5">
+        {/* 4 Colored Stage Tiles matching Mockup */}
+        <div className="grid grid-cols-4 gap-2">
           {(
             [
-              { stage: 'new', titleBn: '১. নতুন অর্ডার (New)', titleEn: '1. New Orders' },
               {
-                stage: 'accepted',
-                titleBn: '২. গৃহীত (Accepted)',
-                titleEn: '2. Accepted Orders',
+                id: 'new' as const,
+                label: lang === 'bn' ? 'নতুন' : 'New',
+                count: counts.new,
+                bg: 'bg-[#FF6B1A]',
               },
               {
-                stage: 'preparing',
-                titleBn: '৩. রান্না চলছে (Preparing)',
-                titleEn: '3. Preparing Orders',
+                id: 'preparing' as const,
+                label: lang === 'bn' ? 'রান্না' : 'Preparing',
+                count: counts.preparing,
+                bg: 'bg-[#2563EB]',
               },
-              { stage: 'ready', titleBn: '৪. প্রস্তুত (Ready)', titleEn: '4. Ready to Serve' },
-            ] as const
-          ).map((col) => {
-            const colOrders = filteredBySource.filter((o) => o.stage === col.stage);
+              {
+                id: 'ready' as const,
+                label: lang === 'bn' ? 'প্রস্তুত' : 'Ready',
+                count: counts.ready,
+                bg: 'bg-[#16A34A]',
+              },
+              {
+                id: 'completed' as const,
+                label: lang === 'bn' ? 'সম্পন্ন' : 'Completed',
+                count: counts.completed,
+                bg: 'bg-[#64748B]',
+              },
+            ]
+          ).map((tile) => {
+            const isSelected = stageTab === tile.id;
             return (
-              <div
-                key={col.stage}
-                className="bg-slate-100/90 p-3.5 rounded-3xl border border-slate-200/80 space-y-3 min-h-[340px]"
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() =>
+                  setStageTab((prev) => (prev === tile.id ? 'active_board' : tile.id))
+                }
+                className={`${tile.bg} text-white rounded-xl py-2 px-1.5 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                  isSelected
+                    ? 'ring-2 ring-offset-2 ring-[#202124] scale-[1.02]'
+                    : stageTab !== 'active_board'
+                    ? 'opacity-70 hover:opacity-100'
+                    : 'shadow-xs'
+                }`}
               >
-                <div className="flex items-center justify-between px-1">
-                  <h3 className="text-xs sm:text-sm font-black text-[#202124]">
-                    {lang === 'bn' ? col.titleBn : col.titleEn}
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#202124] text-white font-mono text-xs font-black">
-                    {colOrders.length}
-                  </span>
-                </div>
-                {colOrders.length === 0 ? (
-                  <div className="py-12 text-center text-xs font-semibold text-slate-400">
-                    {lang === 'bn' ? 'কোনো অর্ডার নেই' : 'No orders in this stage'}
-                  </div>
-                ) : (
-                  <div className="space-y-3">{colOrders.map(renderOrderCard)}</div>
-                )}
-              </div>
+                <span className="text-xs font-extrabold whitespace-nowrap">{tile.label}</span>
+                <span className="text-xs font-mono tabular-nums font-bold opacity-95">
+                  ({tile.count})
+                </span>
+              </button>
             );
           })}
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredBySource
-            .filter((o) => o.stage === stageTab)
-            .map(renderOrderCard)}
+
+        {/* Channel Filter Bar + Active Queue Toggle */}
+        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5">
+            {(['ALL', 'DINE-IN', 'TAKEAWAY', 'DELIVERY'] as const).map((src) => (
+              <button
+                key={src}
+                type="button"
+                onClick={() => setSourceFilter(src)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  sourceFilter === src
+                    ? 'bg-[#202124] text-white'
+                    : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {src}
+              </button>
+            ))}
+          </div>
+
+          {stageTab !== 'active_board' && (
+            <button
+              type="button"
+              onClick={() => setStageTab('active_board')}
+              className="px-2.5 py-1.5 rounded-lg bg-orange-50 text-[#FF6B1A] text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {lang === 'bn' ? 'সব চলমান দেখুন' : 'All Active'}
+            </button>
+          )}
         </div>
-      )}
+
+        {/* Order Cards Feed */}
+        {displayedOrders.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center space-y-2">
+            <Clock className="w-9 h-9 text-slate-300 mx-auto" />
+            <p className="text-sm font-extrabold text-slate-700">
+              {lang === 'bn' ? 'এই ধাপে কোনো অর্ডার নেই' : 'No kitchen orders in this view'}
+            </p>
+            <p className="text-xs text-slate-400">
+              {lang === 'bn'
+                ? 'ডেলিভারি বা টেবিল QR থেকে অর্ডার আসলেই এখানে দেখাবে।'
+                : 'Incoming Delivery, Dine-in & Takeaway orders sync here automatically.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {displayedOrders.map(renderOrderCard)}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

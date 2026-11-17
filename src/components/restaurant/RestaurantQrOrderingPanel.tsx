@@ -1,25 +1,34 @@
 import {
   AlertCircle,
+  Armchair,
+  ArrowLeft,
+  ArrowRight,
   Banknote,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   Crown,
   Download,
   Edit2,
   ExternalLink,
+  Info,
   Loader2,
+  MoreVertical,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Utensils,
   X,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import penguQrPhone from '../../assets/images/pengu_qr_phone_1794937178052.jpg';
+import penguQrScan from '../../assets/images/pengu_qr_scan_1794937178676.jpg';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   buildTableQrUrl,
@@ -55,25 +64,24 @@ interface RestaurantQrOrderingPanelProps {
   activeStaffName: string;
   onRefresh: () => void;
   navigate: (route: string) => void;
+  onBackToHome?: () => void;
   initialSubTab?: 'tables' | 'orders' | 'subscription';
   paymentReturnBanner?: { type: 'success' | 'error'; text: string } | null;
   onClearPaymentReturnBanner?: () => void;
 }
 
-const PREMIUM_FACILITIES_BN = [
-  '০% অর্ডার কমিশন (১০০% আয় রেস্তোরাঁর)',
-  'আনলিমিটেড টেবিল ও ডাইনামিক QR কোড জেনারেটর',
-  'রেস্তোরাঁর নিজস্ব নামে ও লোগোতে ডিজিটাল মেন্যু পেজ',
-  'লাইভ ডাইন-ইন ও টেকঅ্যাওয়ে কিচেন অর্ডারিং',
-  'সারা বাংলাদেশে ডেলিভারি জোন ছাড়াই ব্যবহারযোগ্য',
+const SCREEN_7_FEATURES_EN = [
+  'Table-wise QR Code',
+  'Dine-in & Takeaway',
+  'No Commission',
+  'Nationwide Access',
 ];
 
-const PREMIUM_FACILITIES_EN = [
-  '0% order commission (100% revenue to your restaurant)',
-  'Unlimited table & dynamic QR code generation',
-  'Digital menu branded in your restaurant name & logo',
-  'Live Dine-in & Takeaway kitchen order sync',
-  'Works nationwide across Bangladesh without delivery zones',
+const SCREEN_7_FEATURES_BN = [
+  'টেবিল-ভিত্তিক QR কোড',
+  'ডাইন-ইন ও টেকঅ্যাওয়ে অর্ডার',
+  '০% কমিশন (১০০% আয় আপনার)',
+  'সারা বাংলাদেশে ব্যবহারযোগ্য',
 ];
 
 export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps> = ({
@@ -83,6 +91,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   activeStaffName,
   onRefresh,
   navigate,
+  onBackToHome,
   initialSubTab,
   paymentReturnBanner,
   onClearPaymentReturnBanner,
@@ -91,6 +100,13 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   const [subTab, setSubTab] = useState<'tables' | 'orders' | 'subscription'>(
     initialSubTab || 'tables'
   );
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [showAllTables, setShowAllTables] = useState(false);
+  const [showAllPayments, setShowAllPayments] = useState(false);
+  const [openTableMenuId, setOpenTableMenuId] = useState<string | null>(null);
+  const [showTableModal, setShowTableModal] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<QrPremiumPlanId>('1_month');
+
   const [qrOrderFilter, setQrOrderFilter] = useState<'all' | 'dine_in' | 'takeaway'>('all');
   const [qrDataUrls, setQrDataUrls] = useState<Record<string, string>>({});
   const [qrSvgUrls, setQrSvgUrls] = useState<Record<string, string>>({});
@@ -126,25 +142,44 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   useEffect(() => {
     if (initialSubTab) {
       setSubTab(initialSubTab);
+      if (initialSubTab !== 'tables') {
+        setSelectedTableId(null);
+      }
     }
   }, [initialSubTab]);
 
   const tables = useMemo(() => bundle?.tables || [], [bundle?.tables]);
+  const selectedTableForDetail = useMemo(
+    () => (selectedTableId ? tables.find((t) => t.id === selectedTableId) || null : null),
+    [tables, selectedTableId]
+  );
+
   const tablesSignature = useMemo(
-    () => tables.map((t) => `${t.id}:${t.qr_token}`).join('|'),
+    () => tables.map((t) => `${t.id}:${t.qr_token || ''}`).join('|'),
     [tables]
   );
   const subscription = bundle?.subscription;
   const qrOrders = bundle?.qrOrders || [];
   const subPayments = bundle?.subscriptionPayments || [];
 
-  const isSubscriptionActive =
+  const isSubscriptionActive = Boolean(
     subscription?.status === 'active' &&
-    subscription?.qr_ordering_enabled &&
-    (!subscription?.expires_at ||
-      new Date(subscription.expires_at).getTime() > Date.now());
+      subscription?.qr_ordering_enabled &&
+      (!subscription?.expires_at ||
+        new Date(subscription.expires_at).getTime() > Date.now())
+  );
 
-  // Clear pending checkout once subscription becomes active from an approved matching payment
+  const activePlanSpec = useMemo(() => {
+    return (
+      QR_PREMIUM_PLANS.find((p) => p.id === subscription?.plan_id) || QR_PREMIUM_PLANS[0]
+    );
+  }, [subscription?.plan_id]);
+
+  const selectedPlanSpec = useMemo(() => {
+    return QR_PREMIUM_PLANS.find((p) => p.id === selectedPlanId) || QR_PREMIUM_PLANS[0];
+  }, [selectedPlanId]);
+
+  // Clear pending checkout once subscription payment is approved
   useEffect(() => {
     if (!pendingCheckout) return;
     const matchedApproved = subPayments.find(
@@ -160,7 +195,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     }
   }, [pendingCheckout, subPayments]);
 
-  // Generate QR codes reliably (PNG data URL + SVG data URI fallback so QR never renders blank)
+  // Generate QR codes reliably (PNG + SVG fallback) with fallback to restaurant ID if token absent
   useEffect(() => {
     let active = true;
     if (tables.length === 0) {
@@ -173,7 +208,8 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
       const pngMap: Record<string, string> = {};
       const svgMap: Record<string, string> = {};
       for (const tbl of tables) {
-        const targetUrl = buildTableQrUrl(tbl.qr_token);
+        const tokenOrRest = tbl.qr_token || tbl.restaurant_id || restaurant.id;
+        const targetUrl = buildTableQrUrl(tokenOrRest);
         try {
           const svgStr = await QRCode.toString(targetUrl, {
             type: 'svg',
@@ -207,7 +243,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     return () => {
       active = false;
     };
-  }, [tablesSignature, tables]);
+  }, [tablesSignature, tables, restaurant.id]);
 
   const verifyPendingZiniPay = useCallback(
     async (invoiceId: string, paymentId?: string, silent = false) => {
@@ -241,7 +277,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     [verifyingInvoice, restaurant.id, lang, onRefresh]
   );
 
-  // Automatic background verification poll when a ZiniPay checkout session is open
+  // Automatic background verification poll when ZiniPay checkout session is pending
   useEffect(() => {
     if (!pendingCheckout?.invoiceId) return;
     const timer = setInterval(() => {
@@ -257,6 +293,21 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
 
   const canManageTables = activeStaffRole === 'owner' || activeStaffRole === 'manager';
   const canManageSubscription = activeStaffRole === 'owner';
+
+  const handleOpenAddModal = () => {
+    setEditingTable(null);
+    setNewTableName(`Table 0${tables.length + 1}`.slice(-8));
+    setNewTableCapacity('4');
+    setShowTableModal(true);
+  };
+
+  const handleOpenEditModal = (tbl: RestaurantTable) => {
+    setEditingTable(tbl);
+    setNewTableName(tbl.table_number);
+    setNewTableCapacity(String(tbl.capacity || 4));
+    setOpenTableMenuId(null);
+    setShowTableModal(true);
+  };
 
   const handleAddOrUpdateTable = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -292,6 +343,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
         setActionBanner(lang === 'bn' ? res.messageBn : res.messageEn);
         setEditingTable(null);
         setNewTableName('');
+        setShowTableModal(false);
         onRefresh();
       } else {
         setErrorBanner(lang === 'bn' ? res.messageBn : res.messageEn);
@@ -307,6 +359,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   ) => {
     setErrorBanner('');
     setActionBanner('');
+    setOpenTableMenuId(null);
     const res = await QrPremiumClient.manageTable({
       restaurantId: restaurant.id,
       action,
@@ -314,6 +367,9 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     });
     if (res.success) {
       setActionBanner(lang === 'bn' ? res.messageBn : res.messageEn);
+      if (action === 'delete' && selectedTableId === tableId) {
+        setSelectedTableId(null);
+      }
       onRefresh();
     } else {
       setErrorBanner(lang === 'bn' ? res.messageBn : res.messageEn);
@@ -331,12 +387,11 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
       return;
     }
     const isSvg = dataUrl.startsWith('data:image/svg+xml');
+    const safeRestName = (restaurant.name || restaurant.id || 'Restaurant').replace(/\s+/g, '_');
+    const safeTableName = (tbl.table_number || 'Table').replace(/\s+/g, '_');
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `${restaurant.name.replace(/\s+/g, '_')}_${tbl.table_number.replace(
-      /\s+/g,
-      '_'
-    )}_QR.${isSvg ? 'svg' : 'png'}`;
+    link.download = `${safeRestName}_${safeTableName}_QR.${isSvg ? 'svg' : 'png'}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -462,7 +517,6 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
       }
       onRefresh();
 
-      // Redirect directly to ZiniPay hosted checkout if running top-level
       if (typeof window !== 'undefined' && window.self === window.top) {
         window.location.assign(res.paymentUrl);
       } else {
@@ -486,410 +540,665 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     };
   };
 
+  const previewTable = tables[0];
+  const heroQrImg = previewTable
+    ? qrDataUrls[previewTable.id] || qrSvgUrls[previewTable.id]
+    : null;
+
+  const displayedTables = showAllTables ? tables : tables.slice(0, 4);
+  const displayedPayments = showAllPayments ? subPayments : subPayments.slice(0, 4);
+
   return (
-    <div className="space-y-5">
-      {/* Subscription Expiry Reminder */}
-      {bundle?.expiryReminderBanner && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-amber-900">
-            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
-            <span>{bundle.expiryReminderBanner}</span>
+    <div className="bg-[#FAFAFA] min-h-[82vh]">
+      {/* ================= SCREEN 3: TABLE QR DETAIL VIEW ================= */}
+      {subTab === 'tables' && selectedTableForDetail && (
+        <div>
+          {/* Top White App Bar */}
+          <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSelectedTableId(null)}
+                className="w-10 h-10 -ml-2 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                aria-label="Back to QR Ordering"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-lg font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'টেবিল QR' : 'Table QR'}
+              </h2>
+            </div>
+
+            {canManageTables && (
+              <button
+                type="button"
+                onClick={() => handleOpenEditModal(selectedTableForDetail)}
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-[#202124] cursor-pointer"
+              >
+                {lang === 'bn' ? 'এডিট' : 'Edit'}
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setSubTab('subscription')}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shrink-0 cursor-pointer"
-          >
-            {lang === 'bn' ? 'প্ল্যান রিনিউ করুন' : 'Renew Plan'}
-          </button>
-        </div>
-      )}
 
-      {/* Payment Return Banner from RestaurantDashboardPage */}
-      {paymentReturnBanner && (
-        <div
-          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
-            paymentReturnBanner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-700'
-          }`}
-        >
-          <span>{paymentReturnBanner.text}</span>
-          {onClearPaymentReturnBanner && (
-            <button
-              type="button"
-              onClick={onClearPaymentReturnBanner}
-              className="cursor-pointer opacity-75 hover:opacity-100"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Compact QR Premium Control Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-base sm:text-lg font-black text-[#202124] tracking-tight">
-              {lang === 'bn'
-                ? 'ডিজিটাল টেবিল QR অর্ডারিং ও প্রিমিয়াম'
-                : 'Digital Table QR Ordering & Premium'}
-            </h2>
-            <span
-              className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wide ${
-                isSubscriptionActive
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-slate-100 text-slate-700 border border-slate-200'
-              }`}
-            >
-              {isSubscriptionActive
-                ? lang === 'bn'
-                  ? 'সক্রিয়'
-                  : 'Active'
-                : lang === 'bn'
-                ? 'নিষ্ক্রিয়'
-                : 'Inactive'}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500">
-            {isSubscriptionActive && subscription?.expires_at
-              ? lang === 'bn'
-                ? `মেয়াদ শেষ: ${new Date(subscription.expires_at).toLocaleDateString('bn-BD')} (${
-                    bundle?.daysRemaining ?? 0
-                  } দিন বাকি)`
-                : `Active until ${new Date(subscription.expires_at).toLocaleDateString()} (${
-                    bundle?.daysRemaining ?? 0
-                  } days left)`
-              : lang === 'bn'
-              ? '১ মাস ৳২৫০, ৬ মাস ৳১২০০ অথবা ১ বছর ৳২১০০ প্ল্যান নিয়ে সরাসরি QR অর্ডারিং চালু করুন।'
-              : 'Activate QR Ordering nationwide with 1 Month (৳250), 6 Months (৳1200) or 1 Year (৳2100).'}
-          </p>
-        </div>
-
-        {/* Clean 3-Segment Navigation */}
-        <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-          {[
-            {
-              id: 'tables' as const,
-              labelBn: `টেবিল ও QR (${tables.length})`,
-              labelEn: `Tables & QR (${tables.length})`,
-            },
-            {
-              id: 'orders' as const,
-              labelBn: `QR অর্ডার (${qrOrders.length})`,
-              labelEn: `QR Orders (${qrOrders.length})`,
-            },
-            {
-              id: 'subscription' as const,
-              labelBn: 'প্রিমিয়াম প্ল্যান',
-              labelEn: 'QR Premium Plans',
-            },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                subTab === t.id
-                  ? 'bg-white text-[#202124] shadow-2xs'
-                  : 'text-slate-600 hover:text-[#202124]'
-              }`}
-            >
-              {lang === 'bn' ? t.labelBn : t.labelEn}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {actionBanner && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between">
-          <span>{actionBanner}</span>
-          <button
-            type="button"
-            onClick={() => setActionBanner('')}
-            className="text-emerald-700 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {errorBanner && (
-        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center justify-between">
-          <span>{errorBanner}</span>
-          <button
-            type="button"
-            onClick={() => setErrorBanner('')}
-            className="text-rose-700 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* TAB 1: TABLE MANAGEMENT & QR CODE GENERATION */}
-      {subTab === 'tables' && (
-        <div className="space-y-5">
-          {canManageTables && (
-            <form
-              onSubmit={handleAddOrUpdateTable}
-              className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
-            >
-              <div className="flex-1">
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {editingTable
-                    ? lang === 'bn'
-                      ? 'টেবিলের নাম সম্পাদনা করুন'
-                      : 'Edit Table Label'
-                    : lang === 'bn'
-                    ? 'নতুন টেবিল যোগ করুন (যেমন: Table 05)'
-                    : 'New Table Label (e.g. Table 05)'}
-                </label>
-                <input
-                  type="text"
-                  value={newTableName}
-                  onChange={(e) => setNewTableName(e.target.value)}
-                  placeholder={editingTable ? editingTable.table_number : 'Table 05'}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
-                />
-              </div>
-              <div className="w-full sm:w-36">
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {lang === 'bn' ? 'আসন সংখ্যা' : 'Seats'}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={newTableCapacity}
-                  onChange={(e) => setNewTableCapacity(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono tabular-nums font-bold"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  disabled={savingTable}
-                  className="px-5 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#e55a0e] disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {savingTable ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Plus className="w-4 h-4" />
-                  )}
-                  <span>
-                    {editingTable
-                      ? lang === 'bn'
-                        ? 'আপডেট করুন'
-                        : 'Save Table'
-                      : lang === 'bn'
-                      ? 'টেবিল ও QR তৈরি করুন'
-                      : 'Generate Table QR'}
-                  </span>
+          <div className="p-4 max-w-lg mx-auto space-y-4">
+            {actionBanner && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between">
+                <span>{actionBanner}</span>
+                <button type="button" onClick={() => setActionBanner('')} className="cursor-pointer">
+                  <X className="w-4 h-4" />
                 </button>
-                {editingTable && (
+              </div>
+            )}
+
+            {/* Warm Peach QR Card matching Mockup Screen 3 */}
+            <div className="bg-[#FDF1E8] rounded-3xl p-5 border border-orange-100 flex flex-col items-center text-center space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shadow-xs">
+                  <Armchair className="w-5 h-5" />
+                </div>
+                <div className="text-left">
+                  <h3 className="text-lg font-black text-[#202124] leading-tight">
+                    {selectedTableForDetail.table_number}
+                  </h3>
+                  <p className="text-xs font-semibold text-slate-600">
+                    {lang === 'bn' ? 'অর্ডার করতে এই QR স্ক্যান করুন' : 'Scan this QR to order'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white p-4 rounded-2xl shadow-sm inline-flex items-center justify-center">
+                {qrDataUrls[selectedTableForDetail.id] || qrSvgUrls[selectedTableForDetail.id] ? (
+                  <img
+                    src={
+                      qrDataUrls[selectedTableForDetail.id] ||
+                      qrSvgUrls[selectedTableForDetail.id]
+                    }
+                    alt={`${selectedTableForDetail.table_number} QR Code`}
+                    className="w-52 h-52 object-contain"
+                  />
+                ) : (
+                  <div className="w-52 h-52 flex flex-col items-center justify-center gap-2 text-slate-400">
+                    <Loader2 className="w-7 h-7 animate-spin text-[#FF6B1A]" />
+                    <span className="text-xs font-semibold">Generating QR...</span>
+                  </div>
+                )}
+              </div>
+
+              <span className="px-6 py-1.5 rounded-xl bg-[#F4DFC8] text-[#202124] text-xs font-extrabold">
+                {selectedTableForDetail.table_number}
+              </span>
+            </div>
+
+            {/* Download & Print Primary 2-Column Row */}
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleDownloadQr(selectedTableForDetail)}
+                className="min-h-[46px] py-3 px-4 rounded-2xl bg-[#272B35] hover:bg-[#1b1e25] text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'ডাউনলোড' : 'Download'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePrintTableQr(selectedTableForDetail)}
+                className="min-h-[46px] py-3 px-4 rounded-2xl bg-white border border-slate-300 hover:bg-slate-50 text-[#202124] text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'প্রিন্ট' : 'Print'}</span>
+              </button>
+            </div>
+
+            {/* Quick Menu Preview & Management Strip */}
+            {(() => {
+              const linkInfo = openPublicMenuHref(selectedTableForDetail.qr_token);
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  {linkInfo.isSameOrigin ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/qr/${selectedTableForDetail.qr_token}`)}
+                      className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'মেন্যু পেজ দেখুন' : 'Preview Menu'}</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={linkInfo.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'মেন্যু পেজ দেখুন' : 'Open Menu'}</span>
+                    </a>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
-                      setEditingTable(null);
-                      setNewTableName('');
+                      navigator.clipboard?.writeText(linkInfo.href);
+                      setCopiedToken(selectedTableForDetail.qr_token);
+                      setTimeout(() => setCopiedToken(null), 1500);
                     }}
-                    className="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold cursor-pointer"
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
-                    {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                    {copiedToken === selectedTableForDetail.qr_token ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedToken === selectedTableForDetail.qr_token ? 'Copied' : 'Copy Link'}</span>
                   </button>
-                )}
-              </div>
-            </form>
-          )}
 
-          {tables.length === 0 ? (
-            <div className="bg-white p-10 rounded-2xl border border-slate-200/90 text-center space-y-2">
-              <QrCode className="w-9 h-9 text-slate-300 mx-auto" />
-              <p className="text-sm font-extrabold text-slate-700">
-                {bundle === null
-                  ? lang === 'bn'
-                    ? 'টেবিল ও QR ডেটা লোড হচ্ছে...'
-                    : 'Loading table QR data...'
-                  : lang === 'bn'
-                  ? 'এখনও কোনো টেবিল QR তৈরি করা হয়নি'
-                  : 'No table QR codes generated yet'}
-              </p>
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'উপরের ফর্মে টেবিলের নাম দিয়ে "টেবিল ও QR তৈরি করুন" বাটনে ক্লিক করুন।'
-                  : 'Enter a table name above and click "Generate Table QR" to create a scannable menu code.'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {tables.map((tbl) => {
-                const qrImg = qrDataUrls[tbl.id] || qrSvgUrls[tbl.id];
-                const qrLink = openPublicMenuHref(tbl.qr_token);
-                return (
-                  <div
-                    key={tbl.id}
-                    className={`bg-white p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 ${
-                      tbl.table_status === 'active'
-                        ? 'border-slate-200/90'
-                        : 'border-slate-200/50 opacity-65'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-sm font-black text-[#202124] block">
-                          {tbl.table_number}
-                        </span>
-                        <span className="text-[11px] text-slate-500 font-semibold tabular-nums">
-                          {tbl.capacity} Seats • {tbl.scan_count || 0} Scans
-                        </span>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                          tbl.table_status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
+                  {canManageTables && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleTableAction(selectedTableForDetail.id, 'regenerate_qr')}
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
-                        {tbl.table_status}
-                      </span>
-                    </div>
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Regenerate</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTableAction(selectedTableForDetail.id, 'delete')}
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
-                    {/* QR Preview Box */}
-                    <div className="bg-slate-50 rounded-xl p-3 flex flex-col items-center justify-center border border-slate-200/70">
-                      {qrImg ? (
-                        <img
-                          src={qrImg}
-                          alt={`${tbl.table_number} QR Code`}
-                          className="w-36 h-36 object-contain rounded-lg bg-white p-1"
-                        />
-                      ) : (
-                        <div className="w-36 h-36 flex flex-col items-center justify-center text-slate-400 gap-1">
-                          <Loader2 className="w-6 h-6 animate-spin text-[#FF6B1A]" />
-                          <span className="text-[10px] font-semibold">Generating QR...</span>
-                        </div>
-                      )}
-                      <span className="mt-1.5 font-mono text-[10px] text-slate-400 truncate max-w-full">
-                        {tbl.qr_token}
-                      </span>
-                    </div>
-
-                    {/* Table Actions */}
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadQr(tbl)}
-                          className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePrintTableQr(tbl)}
-                          className="py-2 px-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>Print QR</span>
-                        </button>
-                      </div>
-
-                      {qrLink.isSameOrigin ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/qr/${tbl.qr_token}`)}
-                          className="w-full py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>
-                            {lang === 'bn' ? 'QR মেন্যু পেজ দেখুন' : 'Preview QR Menu Page'}
-                          </span>
-                        </button>
-                      ) : (
-                        <a
-                          href={qrLink.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="w-full py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-extrabold flex items-center justify-center gap-1.5"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>
-                            {lang === 'bn' ? 'QR মেন্যু পেজ দেখুন' : 'Open QR Menu Page'}
-                          </span>
-                        </a>
-                      )}
-
-                      {canManageTables && (
-                        <div className="pt-1 border-t border-slate-100 flex items-center justify-between gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleTableAction(tbl.id, 'regenerate_qr')}
-                            title="Regenerate QR Token"
-                            className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                            <span>Regenerate</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleTableAction(tbl.id, 'toggle_status')}
-                            className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
-                          >
-                            {tbl.table_status === 'active' ? 'Deactivate' : 'Activate'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingTable(tbl);
-                              setNewTableName(tbl.table_number);
-                              setNewTableCapacity(String(tbl.capacity));
-                            }}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (copiedToken === tbl.qr_token) return;
-                              navigator.clipboard?.writeText(qrLink.href);
-                              setCopiedToken(tbl.qr_token);
-                              setTimeout(() => setCopiedToken(null), 1500);
-                            }}
-                            title="Copy QR Link"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-                          >
-                            {copiedToken === tbl.qr_token ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleTableAction(tbl.id, 'delete')}
-                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            {/* Table Status & QR Status Card */}
+            <div className="bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.02)]">
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <span className="text-sm font-bold text-[#202124]">
+                  {lang === 'bn' ? 'টেবিল স্ট্যাটাস' : 'Table Status'}
+                </span>
+                <button
+                  type="button"
+                  disabled={!canManageTables}
+                  onClick={() => handleTableAction(selectedTableForDetail.id, 'toggle_status')}
+                  className={`px-3 py-1 rounded-full text-xs font-extrabold cursor-pointer transition-colors ${
+                    selectedTableForDetail.table_status === 'active'
+                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {selectedTableForDetail.table_status === 'active'
+                    ? lang === 'bn'
+                      ? 'সক্রিয় (Active)'
+                      : 'Active'
+                    : lang === 'bn'
+                    ? 'নিষ্ক্রিয় (Inactive)'
+                    : 'Inactive'}
+                </button>
+              </div>
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <span className="text-sm font-bold text-[#202124]">
+                  {lang === 'bn' ? 'QR স্ট্যাটাস' : 'QR Status'}
+                </span>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-extrabold ${
+                    selectedTableForDetail.table_status === 'active'
+                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {selectedTableForDetail.table_status === 'active'
+                    ? lang === 'bn'
+                      ? 'সক্রিয় (Active)'
+                      : 'Active'
+                    : lang === 'bn'
+                    ? 'নিষ্ক্রিয়'
+                    : 'Inactive'}
+                </span>
+              </div>
             </div>
-          )}
+
+            {/* Blue Validity Callout Banner */}
+            <div className="bg-[#EFF6FF] border border-blue-100 rounded-2xl p-3.5 flex items-center gap-3">
+              <div className="w-7 h-7 rounded-full bg-[#2563EB] text-white flex items-center justify-center shrink-0">
+                <Info className="w-4 h-4" />
+              </div>
+              <p className="text-xs font-bold text-[#1E3A8A]">
+                {lang === 'bn'
+                  ? 'আপনি টেবিলটি নিষ্ক্রিয় না করা পর্যন্ত এই QR কোড কার্যকর থাকবে।'
+                  : 'This QR is valid until you deactivate the table.'}
+              </p>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* TAB 2: DINE-IN & TAKEAWAY QR ORDERS */}
+      {/* ================= SCREEN 2: QR ORDERING MAIN HUB ================= */}
+      {subTab === 'tables' && !selectedTableForDetail && (
+        <div>
+          {/* Top White App Bar matching Mockup Screen 2 */}
+          <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => (onBackToHome ? onBackToHome() : setSubTab('subscription'))}
+                className="w-10 h-10 -ml-2 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                aria-label="Back to Dashboard"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-lg font-extrabold text-[#202124] truncate">
+                {lang === 'bn' ? 'QR অর্ডারিং' : 'QR Ordering'}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSubTab('orders')}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'bn' ? `অর্ডার (${qrOrders.length})` : `Orders (${qrOrders.length})`}
+              </button>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-extrabold whitespace-nowrap ${
+                  isSubscriptionActive
+                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {isSubscriptionActive ? 'Premium' : 'Inactive'}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-4 max-w-2xl mx-auto space-y-4">
+            {/* Expiry Reminder / Return / Action Banners */}
+            {bundle?.expiryReminderBanner && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{bundle.expiryReminderBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('subscription')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                >
+                  Renew
+                </button>
+              </div>
+            )}
+
+            {paymentReturnBanner && (
+              <div
+                className={`p-3 rounded-2xl border text-xs font-bold flex items-center justify-between ${
+                  paymentReturnBanner.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}
+              >
+                <span>{paymentReturnBanner.text}</span>
+                {onClearPaymentReturnBanner && (
+                  <button type="button" onClick={onClearPaymentReturnBanner} className="cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {actionBanner && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between">
+                <span>{actionBanner}</span>
+                <button type="button" onClick={() => setActionBanner('')} className="cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {errorBanner && (
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center justify-between">
+                <span>{errorBanner}</span>
+                <button type="button" onClick={() => setErrorBanner('')} className="cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Dark Espresso QR Premium Hero Card */}
+            <div className="bg-gradient-to-br from-[#3D2214] to-[#23120A] text-white rounded-3xl p-4 shadow-md space-y-3.5">
+              <div className="flex items-center gap-3.5">
+                <div className="w-24 h-24 rounded-2xl bg-white p-1.5 flex items-center justify-center shrink-0">
+                  {heroQrImg ? (
+                    <img
+                      src={heroQrImg}
+                      alt="Sample Table QR"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <QrCode className="w-14 h-14 text-[#202124]" />
+                  )}
+                </div>
+
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-base font-extrabold text-white">QR Premium</p>
+                  <p className="text-lg font-black font-mono tabular-nums text-[#FFB169]">
+                    ৳{activePlanSpec.priceBdt} / {activePlanSpec.durationDays}{' '}
+                    {lang === 'bn' ? 'দিন' : 'Days'}
+                  </p>
+                  <div className="flex flex-col gap-1">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold w-fit ${
+                        isSubscriptionActive
+                          ? 'bg-[#22C55E] text-white'
+                          : 'bg-amber-500 text-white'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>{isSubscriptionActive ? 'Active' : 'Inactive'}</span>
+                    </span>
+                    <span className="text-[11px] text-white/80 font-medium">
+                      {isSubscriptionActive && subscription?.expires_at
+                        ? `Expires: ${new Date(subscription.expires_at).toLocaleDateString(
+                            'en-GB',
+                            { day: 'numeric', month: 'short', year: 'numeric' }
+                          )}`
+                        : lang === 'bn'
+                        ? '১ মাস ৳২৫০ • ৬ মাস ৳১২০০ • ১ বছর ৳২১০০'
+                        : 'Plans: 1m ৳250 • 6m ৳1200 • 1y ৳2100'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSubTab('subscription')}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Crown className="w-4 h-4" />
+                <span>
+                  {lang === 'bn' ? 'সাবস্ক্রিপশন ম্যানেজ করুন' : 'Manage Subscription'}
+                </span>
+              </button>
+            </div>
+
+            {/* Your Tables Header + View All */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'আপনার টেবিলসমূহ' : 'Your Tables'}
+                </h3>
+                {tables.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllTables((v) => !v)}
+                    className="text-xs font-extrabold text-[#FF6B1A] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>{showAllTables ? 'Show Less' : 'View All'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {tables.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center space-y-2">
+                  <QrCode className="w-9 h-9 text-slate-300 mx-auto" />
+                  <p className="text-sm font-extrabold text-slate-700">
+                    {bundle === null
+                      ? lang === 'bn'
+                        ? 'টেবিল ও QR ডেটা লোড হচ্ছে...'
+                        : 'Loading table QR data...'
+                      : lang === 'bn'
+                      ? 'এখনও কোনো টেবিল যোগ করা হয়নি'
+                      : 'No tables created yet'}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {lang === 'bn'
+                      ? 'নিচের "+ Add New Table" বাটনে ক্লিক করে টেবিল তৈরি করুন।'
+                      : 'Tap "+ Add New Table" below to generate your first table QR.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {displayedTables.map((tbl) => {
+                    const linkInfo = openPublicMenuHref(tbl.qr_token);
+                    const isMenuOpen = openTableMenuId === tbl.id;
+                    return (
+                      <div
+                        key={tbl.id}
+                        className="relative bg-white rounded-2xl border border-slate-100 p-3 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenTableMenuId(null);
+                            setSelectedTableId(tbl.id);
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="w-13 h-13 rounded-xl bg-[#FDF1E8] border border-orange-100 text-[#D95B12] flex items-center justify-center shrink-0">
+                            <Armchair className="w-6 h-6" />
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-sm font-extrabold text-[#202124] truncate">
+                              {tbl.table_number}
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                  tbl.table_status === 'active'
+                                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {tbl.table_status === 'active' ? 'Active' : 'Inactive'}
+                              </span>
+                              <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                                {tbl.capacity} seats • {tbl.scan_count || 0} scans
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadQr(tbl)}
+                            title="Download QR"
+                            className="w-10 h-10 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+                          >
+                            <Download className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenTableMenuId((prev) => (prev === tbl.id ? null : tbl.id))
+                            }
+                            title="More Options"
+                            className="w-10 h-10 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* Table Overflow Popover Menu */}
+                        {isMenuOpen && (
+                          <div className="absolute right-3 top-14 z-30 w-48 bg-white rounded-2xl border border-slate-200 shadow-xl py-1.5 text-xs font-bold text-[#202124]">
+                            {linkInfo.isSameOrigin ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenTableMenuId(null);
+                                  navigate(`/qr/${tbl.qr_token}`);
+                                }}
+                                className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>Preview Menu Page</span>
+                              </button>
+                            ) : (
+                              <a
+                                href={linkInfo.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => setOpenTableMenuId(null)}
+                                className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>Open Menu Page</span>
+                              </a>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handlePrintTableQr(tbl);
+                                setOpenTableMenuId(null);
+                              }}
+                              className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-slate-600" />
+                              <span>Print QR Card</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(linkInfo.href);
+                                setCopiedToken(tbl.qr_token);
+                                setActionBanner('QR link copied to clipboard!');
+                                setOpenTableMenuId(null);
+                                setTimeout(() => setCopiedToken(null), 1500);
+                              }}
+                              className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5 text-slate-600" />
+                              <span>Copy QR Link</span>
+                            </button>
+
+                            {canManageTables && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(tbl)}
+                                  className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5 text-slate-600" />
+                                  <span>Edit Table</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTableAction(tbl.id, 'regenerate_qr')}
+                                  className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5 text-slate-600" />
+                                  <span>Regenerate QR</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTableAction(tbl.id, 'toggle_status')}
+                                  className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>
+                                    {tbl.table_status === 'active' ? 'Deactivate' : 'Activate'}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleTableAction(tbl.id, 'delete')}
+                                  className="w-full px-3.5 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete Table</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Full-width Orange + Add New Table CTA */}
+              {canManageTables && (
+                <button
+                  type="button"
+                  onClick={handleOpenAddModal}
+                  className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
+                >
+                  <Plus className="w-5 h-5" />
+                  <span>{lang === 'bn' ? 'নতুন টেবিল যোগ করুন' : 'Add New Table'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* QR Ordering Features Card with PenguFood Illustration */}
+            <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3">
+              <div className="space-y-2.5 min-w-0">
+                <h4 className="text-sm font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'QR অর্ডারিং সুবিধাসমূহ' : 'QR Ordering Features'}
+                </h4>
+                <ul className="space-y-2">
+                  {[
+                    lang === 'bn' ? 'ডাইন-ইন অর্ডারিং' : 'Dine-in Ordering',
+                    lang === 'bn' ? 'টেকঅ্যাওয়ে অর্ডারিং' : 'Takeaway Ordering',
+                    lang === 'bn' ? '০% অর্ডার কমিশন' : 'Zero Commission',
+                  ].map((feat) => (
+                    <li
+                      key={feat}
+                      className="flex items-center gap-2 text-xs font-semibold text-slate-700"
+                    >
+                      <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <img
+                src={penguQrScan}
+                alt="PenguFood QR Ordering Illustration"
+                referrerPolicy="no-referrer"
+                className="w-28 h-24 object-contain shrink-0 rounded-xl"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= SUBTAB 2: QR ORDERS LIST (Dine-in / Takeaway) ================= */}
       {subTab === 'orders' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-4 rounded-2xl border border-slate-200/90">
-            <div className="flex items-center gap-2">
+        <div>
+          <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSubTab('tables')}
+                className="w-10 h-10 -ml-2 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-lg font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'QR অর্ডারসমূহ' : 'QR Orders'}
+              </h2>
+            </div>
+            <span className="text-xs font-extrabold text-[#15803D]">
+              {lang === 'bn' ? '০% কমিশন' : '0% Commission'}
+            </span>
+          </div>
+
+          <div className="p-4 max-w-3xl mx-auto space-y-4">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               {[
                 { id: 'all', labelBn: 'সব QR অর্ডার', labelEn: 'All QR Orders' },
                 { id: 'dine_in', labelBn: 'ডাইন-ইন', labelEn: 'Dine-in' },
@@ -899,393 +1208,545 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
                   key={f.id}
                   type="button"
                   onClick={() => setQrOrderFilter(f.id as 'all' | 'dine_in' | 'takeaway')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 ${
                     qrOrderFilter === f.id
                       ? 'bg-[#FF6B1A] text-white'
-                      : 'bg-slate-100 text-slate-700'
+                      : 'bg-white border border-slate-200 text-slate-700'
                   }`}
                 >
                   {lang === 'bn' ? f.labelBn : f.labelEn}
                 </button>
               ))}
             </div>
-            <span className="text-xs font-bold text-emerald-700">
-              {lang === 'bn' ? '০% কমিশন • ডেলিভারি চার্জ ৳০' : '0% Commission • ৳0 Delivery'}
-            </span>
-          </div>
 
-          {filteredQrOrders.length === 0 ? (
-            <div className="bg-white p-10 rounded-2xl border border-slate-200/90 text-center space-y-2">
-              <QrCode className="w-10 h-10 text-slate-300 mx-auto" />
-              <p className="text-sm font-extrabold text-slate-700">
-                {lang === 'bn' ? 'এখনও কোনো QR অর্ডার আসেনি' : 'No QR orders yet'}
-              </p>
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'কাস্টমার টেবিলের QR কোড স্ক্যান করে অর্ডার করলেই এখানে দেখতে পাবেন।'
-                  : 'Orders placed after scanning a table QR code appear here in real time.'}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredQrOrders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-black text-[#202124]">
-                        #{ord.order_code}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                          ord.order_type === 'dine_in'
-                            ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
-                            : 'bg-purple-50 text-purple-800 border border-purple-200'
-                        }`}
-                      >
-                        {ord.order_type === 'dine_in'
-                          ? `DINE-IN • ${ord.table_number || 'Table'}`
-                          : 'TAKEAWAY'}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                          ord.payment_status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
-                        }`}
-                      >
-                        {ord.payment_method === 'cash_at_counter'
-                          ? `Cash at Counter • ${ord.payment_status.toUpperCase()}`
-                          : `Online bKash (${ord.bkash_trx_id || 'Verified'}) • ${ord.payment_status.toUpperCase()}`}
-                      </span>
-                    </div>
-
-                    <div className="text-xs font-bold text-slate-700">
-                      {ord.customer_name}{' '}
-                      {ord.customer_phone ? `• ${ord.customer_phone}` : ''}
-                    </div>
-
-                    <div className="text-xs text-slate-600">
-                      {ord.items
-                        .map(
-                          (it) =>
-                            `${lang === 'bn' ? it.food_name_bn : it.food_name} × ${it.quantity} (${formatPrice(
-                              it.total_price
-                            )})`
-                        )
-                        .join(' • ')}
-                    </div>
-
-                    {ord.special_instructions && (
-                      <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg inline-block">
-                        Note: {ord.special_instructions}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <span className="font-mono tabular-nums text-base font-black text-[#FF6B1A] mr-2">
-                      {formatPrice(ord.total_amount)}
-                    </span>
-
-                    {ord.payment_method === 'cash_at_counter' &&
-                      ord.payment_status !== 'paid' &&
-                      activeStaffRole !== 'kitchen_staff' && (
-                        <button
-                          type="button"
-                          onClick={() => handleConfirmCashPayment(ord.id)}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Banknote className="w-3.5 h-3.5" />
-                          <span>
-                            {lang === 'bn' ? 'ক্যাশ কনফার্ম (PAID)' : 'Confirm Cash'}
-                          </span>
-                        </button>
-                      )}
-
-                    <select
-                      value={ord.preparation_status}
-                      onChange={(e) =>
-                        handleUpdatePrepStatus(
-                          ord.id,
-                          e.target.value as KitchenPreparationStatus
-                        )
-                      }
-                      className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-black text-[#202124] cursor-pointer"
+            {filteredQrOrders.length === 0 ? (
+              <div className="bg-white p-10 rounded-2xl border border-slate-100 text-center space-y-2">
+                <QrCode className="w-10 h-10 text-slate-300 mx-auto" />
+                <p className="text-sm font-extrabold text-slate-700">
+                  {lang === 'bn' ? 'এখনও কোনো QR অর্ডার আসেনি' : 'No QR orders yet'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {lang === 'bn'
+                    ? 'কাস্টমার টেবিলের QR কোড স্ক্যান করে অর্ডার করলেই এখানে দেখতে পাবেন।'
+                    : 'Orders placed after scanning a table QR code appear here in real time.'}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredQrOrders.map((ord) => {
+                  const safeItems = Array.isArray(ord.items) ? ord.items : [];
+                  return (
+                    <div
+                      key={ord.id}
+                      className="bg-white p-4 rounded-2xl border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
-                      <option value="new">New Order</option>
-                      <option value="accepted">Accepted</option>
-                      <option value="preparing">Preparing</option>
-                      <option value="ready">Ready</option>
-                      <option value="completed">Completed</option>
-                      <option value="cancelled">Cancelled</option>
-                    </select>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-black text-[#202124]">
+                            #{ord.order_code}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                              ord.order_type === 'dine_in'
+                                ? 'bg-[#FFF0E6] text-[#D95B12]'
+                                : 'bg-[#F3E8FF] text-[#7E22CE]'
+                            }`}
+                          >
+                            {ord.order_type === 'dine_in'
+                              ? `DINE-IN • ${ord.table_number || 'Table'}`
+                              : 'TAKEAWAY'}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                              ord.payment_status === 'paid'
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {ord.payment_method === 'cash_at_counter'
+                              ? `Cash • ${(ord.payment_status || 'unpaid').toUpperCase()}`
+                              : `Online • ${(ord.payment_status || 'paid').toUpperCase()}`}
+                          </span>
+                        </div>
+
+                        <div className="text-xs font-bold text-slate-700">
+                          {ord.customer_name}{' '}
+                          {ord.customer_phone ? `• ${ord.customer_phone}` : ''}
+                        </div>
+
+                        <div className="text-xs text-slate-600">
+                          {safeItems
+                            .map(
+                              (it) =>
+                                `${lang === 'bn' ? it.food_name_bn : it.food_name} × ${
+                                  it.quantity
+                                } (${formatPrice(it.total_price)})`
+                            )
+                            .join(' • ')}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span className="font-mono tabular-nums text-base font-black text-[#FF6B1A] mr-1">
+                          {formatPrice(ord.total_amount)}
+                        </span>
+
+                        {ord.payment_method === 'cash_at_counter' &&
+                          ord.payment_status !== 'paid' &&
+                          activeStaffRole !== 'kitchen_staff' && (
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmCashPayment(ord.id)}
+                              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Banknote className="w-3.5 h-3.5" />
+                              <span>Confirm Cash</span>
+                            </button>
+                          )}
+
+                        <select
+                          value={ord.preparation_status}
+                          onChange={(e) =>
+                            handleUpdatePrepStatus(
+                              ord.id,
+                              e.target.value as KitchenPreparationStatus
+                            )
+                          }
+                          className="px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-black text-[#202124] cursor-pointer"
+                        >
+                          <option value="new">New Order</option>
+                          <option value="accepted">Accepted</option>
+                          <option value="preparing">Preparing</option>
+                          <option value="ready">Ready</option>
+                          <option value="completed">Completed</option>
+                          <option value="cancelled">Cancelled</option>
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* TAB 3: CLEAN 3-CARD QR PREMIUM PLANS + ZINIPAY AUTO-ACTIVATION */}
+      {/* ================= SCREEN 7: QR PREMIUM SUBSCRIPTION ================= */}
       {subTab === 'subscription' && (
-        <div className="space-y-6">
-          {/* Pending ZiniPay Checkout Card (Auto-activates when payment succeeds) */}
-          {pendingCheckout && (
-            <div className="bg-white p-5 rounded-2xl border-2 border-[#FF6B1A] flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <CreditCard className="w-4 h-4 text-[#FF6B1A]" />
-                  <h3 className="text-sm font-black text-[#202124]">
-                    {lang === 'bn'
-                      ? `ZiniPay পেমেন্ট অপেক্ষমান — ৳${pendingCheckout.amount}`
-                      : `ZiniPay Checkout Ready — ৳${pendingCheckout.amount}`}
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-600">
+        <div>
+          {/* Clean White Header matching Mockup Screen 7 */}
+          <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSubTab('tables')}
+                className="w-10 h-10 -ml-2 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                aria-label="Back to QR Ordering"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h2 className="text-lg font-extrabold text-[#202124]">
+                {lang === 'bn' ? 'QR প্রিমিয়াম সাবস্ক্রিপশন' : 'QR Premium Subscription'}
+              </h2>
+            </div>
+          </div>
+
+          <div className="p-4 max-w-xl mx-auto space-y-5">
+            {actionBanner && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between">
+                <span>{actionBanner}</span>
+                <button type="button" onClick={() => setActionBanner('')} className="cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {errorBanner && (
+              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center justify-between">
+                <span>{errorBanner}</span>
+                <button type="button" onClick={() => setErrorBanner('')} className="cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Warm Peach Hero Subscription Card matching Mockup Screen 7 */}
+            <div className="bg-gradient-to-br from-[#FDE7D0] via-[#FCE1C3] to-[#F7CA99] rounded-3xl p-5 border border-orange-200/80 shadow-sm space-y-4">
+              <div className="text-center space-y-1">
+                <Crown className="w-8 h-8 text-[#F59E0B] fill-[#FBBF24] mx-auto" />
+                <h3 className="text-xl font-black text-[#202124]">QR Premium</h3>
+                <p className="text-xs font-bold text-[#4B3626]">
                   {lang === 'bn'
-                    ? 'ZiniPay পেমেন্ট পেজে পেমেন্ট সম্পন্ন করলে আপনার QR Premium স্বয়ংক্রিয়ভাবে সক্রিয় হয়ে যাবে।'
-                    : 'Complete payment on the ZiniPay page and your QR Premium will activate automatically.'}
-                </p>
-                <p className="font-mono text-[11px] text-slate-500">
-                  Invoice ID: {pendingCheckout.invoiceId}
+                    ? 'ডাইন-ইন ও টেকঅ্যাওয়ে QR অর্ডারিং'
+                    : 'Dine-in & Takeaway QR Ordering'}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <a
-                  href={pendingCheckout.paymentUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#e55a0e] text-white text-xs font-black inline-flex items-center gap-1.5"
-                >
+
+              {/* 3 Plan Selector Pills (1 Month ৳250 | 6 Months ৳1200 | 1 Year ৳2100) */}
+              <div className="bg-white/80 p-1 rounded-2xl grid grid-cols-3 gap-1 border border-orange-200/60">
+                {QR_PREMIUM_PLANS.map((plan) => {
+                  const active = selectedPlanId === plan.id;
+                  return (
+                    <button
+                      key={plan.id}
+                      type="button"
+                      onClick={() => setSelectedPlanId(plan.id)}
+                      className={`py-2 px-1.5 rounded-xl text-center transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#202124] text-white shadow-xs'
+                          : 'text-[#4B3626] hover:bg-white/60'
+                      }`}
+                    >
+                      <span className="block text-[11px] font-extrabold whitespace-nowrap">
+                        {lang === 'bn' ? plan.nameBn : plan.nameEn}
+                      </span>
+                      <span
+                        className={`block font-mono tabular-nums text-xs font-black ${
+                          active ? 'text-[#FFB169]' : 'text-[#D95B12]'
+                        }`}
+                      >
+                        ৳{plan.priceBdt}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Price + 4 Features + Pengu Mascot Split */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="space-y-3 flex-1 min-w-0">
+                  <div>
+                    <div className="flex items-baseline gap-1.5 flex-wrap">
+                      <span className="font-mono tabular-nums text-3xl font-black text-[#D95B12]">
+                        ৳{selectedPlanSpec.priceBdt}
+                      </span>
+                      <span className="text-xs font-extrabold text-[#202124]">
+                        / {selectedPlanSpec.durationDays} {lang === 'bn' ? 'দিন' : 'Days'}
+                      </span>
+                    </div>
+                    {(selectedPlanSpec.savingsTextBn || selectedPlanSpec.savingsTextEn) && (
+                      <span className="text-[11px] font-extrabold text-[#15803D]">
+                        {lang === 'bn'
+                          ? selectedPlanSpec.savingsTextBn
+                          : selectedPlanSpec.savingsTextEn}
+                      </span>
+                    )}
+                  </div>
+
+                  <ul className="space-y-2">
+                    {(lang === 'bn' ? SCREEN_7_FEATURES_BN : SCREEN_7_FEATURES_EN).map((feat) => (
+                      <li
+                        key={feat}
+                        className="flex items-center gap-2 text-xs font-bold text-[#202124]"
+                      >
+                        <span className="w-4 h-4 rounded-full bg-[#22C55E] text-white flex items-center justify-center shrink-0">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                        <span className="leading-snug">{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <img
+                  src={penguQrPhone}
+                  alt="PenguFood QR Premium Mascot"
+                  referrerPolicy="no-referrer"
+                  className="w-28 sm:w-32 h-36 object-contain shrink-0 rounded-2xl mix-blend-multiply"
+                />
+              </div>
+
+              {/* Buy Now / Renew Subscription Primary ZiniPay Button */}
+              <button
+                type="button"
+                disabled={initiatingPlanId !== null || !canManageSubscription}
+                onClick={() => handleBuyPlanZiniPay(selectedPlanSpec.id)}
+                className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors"
+              >
+                {initiatingPlanId === selectedPlanSpec.id ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{lang === 'bn' ? 'ZiniPay লোড হচ্ছে...' : 'Opening ZiniPay...'}</span>
+                  </>
+                ) : isSubscriptionActive ? (
                   <span>
-                    {lang === 'bn' ? 'ZiniPay পেমেন্ট পেজে যান' : 'Open ZiniPay Page'}
+                    {lang === 'bn'
+                      ? `সাবস্ক্রিপশন রিনিউ করুন (৳${selectedPlanSpec.priceBdt})`
+                      : `Renew Subscription — ৳${selectedPlanSpec.priceBdt}`}
                   </span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                ) : (
+                  <span>
+                    {lang === 'bn'
+                      ? `এখনই কিনুন — Buy Now (৳${selectedPlanSpec.priceBdt})`
+                      : `Buy Now — ৳${selectedPlanSpec.priceBdt}`}
+                  </span>
+                )}
+              </button>
+
+              {!canManageSubscription && (
+                <p className="text-[11px] text-center font-bold text-[#7C2D12]">
+                  {lang === 'bn'
+                    ? 'শুধুমাত্র রেস্তোরাঁ মালিক (Owner) সাবস্ক্রিপশন কিনতে পারবেন।'
+                    : 'Only Restaurant Owner can purchase or renew subscriptions.'}
+                </p>
+              )}
+            </div>
+
+            {/* Pending ZiniPay Checkout Card (Auto-activates when payment succeeds) */}
+            {pendingCheckout && (
+              <div className="bg-white p-4 rounded-2xl border-2 border-[#FF6B1A] space-y-3 shadow-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-[#FF6B1A]" />
+                      <h4 className="text-sm font-black text-[#202124]">
+                        {lang === 'bn'
+                          ? `ZiniPay পেমেন্ট অপেক্ষমান — ৳${pendingCheckout.amount}`
+                          : `ZiniPay Checkout Ready — ৳${pendingCheckout.amount}`}
+                      </h4>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {lang === 'bn'
+                        ? 'ZiniPay পেজে পেমেন্ট সম্পন্ন করলে QR Premium অটো সক্রিয় হয়ে যাবে।'
+                        : 'Complete payment on ZiniPay to auto-activate QR Premium immediately.'}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-400 mt-0.5">
+                      Invoice: {pendingCheckout.invoiceId}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={pendingCheckout.paymentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span>
+                      {lang === 'bn' ? 'ZiniPay পেজে যান' : 'Open ZiniPay Page'}
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    disabled={verifyingInvoice}
+                    onClick={() =>
+                      verifyPendingZiniPay(
+                        pendingCheckout.invoiceId,
+                        pendingCheckout.paymentId,
+                        false
+                      )
+                    }
+                    className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-[#202124] hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    {verifyingInvoice ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    )}
+                    <span>{lang === 'bn' ? 'যাচাই করুন' : 'Verify & Activate'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Payment History matching Mockup Screen 7 */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'পেমেন্ট হিস্ট্রি' : 'Payment History'}
+                </h3>
+                {subPayments.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllPayments((v) => !v)}
+                    className="text-xs font-extrabold text-[#FF6B1A] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>{showAllPayments ? 'Show Less' : 'View All'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {subPayments.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-100 p-6 text-center text-xs font-semibold text-slate-400">
+                  {lang === 'bn'
+                    ? 'এখনও কোনো সাবস্ক্রিপশন পেমেন্ট রেকর্ড নেই'
+                    : 'No subscription payments yet'}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {displayedPayments.map((pay) => {
+                    const isApproved = pay.status === 'approved';
+                    const isRejected = pay.status === 'rejected';
+                    return (
+                      <div
+                        key={pay.id}
+                        className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                              isApproved
+                                ? 'bg-[#22C55E] text-white'
+                                : isRejected
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            {isApproved ? (
+                              <Check className="w-5 h-5 stroke-[2.8]" />
+                            ) : isRejected ? (
+                              <X className="w-5 h-5" />
+                            ) : (
+                              <Clock className="w-5 h-5" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-black font-mono tabular-nums text-[#202124]">
+                              ৳{pay.amount}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-500 truncate">
+                              {new Date(pay.payment_datetime || pay.created_at).toLocaleDateString(
+                                'en-GB',
+                                { day: 'numeric', month: 'short', year: 'numeric' }
+                              )}{' '}
+                              • {pay.payment_method === 'zinipay' ? 'ZiniPay' : 'bKash'}
+                            </p>
+                            {pay.rejection_reason && (
+                              <p className="text-[11px] font-bold text-rose-600 mt-0.5">
+                                {pay.rejection_reason}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 ${
+                              isApproved
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : isRejected
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {isApproved && <CheckCircle2 className="w-3 h-3" />}
+                            <span>
+                              {isApproved ? 'Approved' : isRejected ? 'Rejected' : 'Pending'}
+                            </span>
+                          </span>
+
+                          {pay.status === 'pending' && pay.invoice_id && (
+                            <button
+                              type="button"
+                              onClick={() => verifyPendingZiniPay(pay.invoice_id!, pay.id, false)}
+                              className="px-2.5 py-1 rounded-lg bg-[#202124] text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Verify
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= ADD / EDIT TABLE MODAL ================= */}
+      {showTableModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-extrabold text-[#202124]">
+                {editingTable
+                  ? lang === 'bn'
+                    ? 'টেবিল সম্পাদনা করুন'
+                    : 'Edit Table'
+                  : lang === 'bn'
+                  ? 'নতুন টেবিল যোগ করুন'
+                  : 'Add New Table'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTableModal(false);
+                  setEditingTable(null);
+                }}
+                className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddOrUpdateTable} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {lang === 'bn' ? 'টেবিলের নাম' : 'Table Label *'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newTableName}
+                  onChange={(e) => setNewTableName(e.target.value)}
+                  placeholder="Table 01"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-[#202124] focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {lang === 'bn' ? 'আসন সংখ্যা' : 'Seating Capacity'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={newTableCapacity}
+                  onChange={(e) => setNewTableCapacity(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono tabular-nums font-bold text-[#202124] focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
                 <button
                   type="button"
-                  disabled={verifyingInvoice}
-                  onClick={() =>
-                    verifyPendingZiniPay(
-                      pendingCheckout.invoiceId,
-                      pendingCheckout.paymentId,
-                      false
-                    )
-                  }
-                  className="px-4 py-2.5 rounded-xl bg-[#202124] hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => {
+                    setShowTableModal(false);
+                    setEditingTable(null);
+                  }}
+                  className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer"
                 >
-                  {verifyingInvoice ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingTable}
+                  className="flex-1 min-h-[44px] py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {savingTable ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <QrCode className="w-4 h-4" />
                   )}
                   <span>
-                    {lang === 'bn' ? 'পেমেন্ট যাচাই করুন' : 'Verify & Activate'}
+                    {editingTable
+                      ? lang === 'bn'
+                        ? 'আপডেট করুন'
+                        : 'Save Changes'
+                      : lang === 'bn'
+                      ? 'QR তৈরি করুন'
+                      : 'Create & Generate QR'}
                   </span>
                 </button>
               </div>
-            </div>
-          )}
-
-          {/* 3 Clean QR Premium Plan Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-            {QR_PREMIUM_PLANS.map((plan) => {
-              const isHighlighted = plan.id === '6_months';
-              const isCurrentActivePlan =
-                isSubscriptionActive && subscription?.plan_id === plan.id;
-              const isInitiating = initiatingPlanId === plan.id;
-              const facilities = lang === 'bn' ? PREMIUM_FACILITIES_BN : PREMIUM_FACILITIES_EN;
-
-              return (
-                <div
-                  key={plan.id}
-                  className={`bg-white rounded-2xl p-6 flex flex-col justify-between transition-all ${
-                    isHighlighted
-                      ? 'border-2 border-[#FF6B1A] shadow-sm'
-                      : 'border border-slate-200/90'
-                  }`}
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block">
-                          QR Premium
-                        </span>
-                        <h3 className="text-xl font-black text-[#202124] mt-0.5">
-                          {lang === 'bn' ? plan.nameBn : plan.nameEn}
-                        </h3>
-                      </div>
-                      {(plan.badgeBn || plan.badgeEn) && (
-                        <span
-                          className={`px-2.5 py-1 rounded-md text-[10px] font-black uppercase ${
-                            isHighlighted
-                              ? 'bg-[#FF6B1A] text-white'
-                              : 'bg-slate-900 text-white'
-                          }`}
-                        >
-                          {lang === 'bn' ? plan.badgeBn : plan.badgeEn}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-baseline gap-2 border-b border-slate-100 pb-4">
-                      <span className="font-mono tabular-nums text-3xl font-black text-[#202124]">
-                        ৳{plan.priceBdt}
-                      </span>
-                      <span className="text-xs font-bold text-slate-500">
-                        / {plan.durationDays} {lang === 'bn' ? 'দিন' : 'Days'}
-                      </span>
-                      {(plan.savingsTextBn || plan.savingsTextEn) && (
-                        <span className="ml-auto text-xs font-extrabold text-emerald-700">
-                          {lang === 'bn' ? plan.savingsTextBn : plan.savingsTextEn}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-2.5">
-                        {lang === 'bn'
-                          ? 'প্রিমিয়াম সুবিধাসমূহ'
-                          : 'Included QR Premium Facilities'}
-                      </p>
-                      <ul className="space-y-2.5">
-                        {facilities.map((item) => (
-                          <li
-                            key={item}
-                            className="flex items-start gap-2 text-xs font-semibold text-slate-700 leading-snug"
-                          >
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-
-                  <div className="pt-6">
-                    <button
-                      type="button"
-                      disabled={isInitiating || !canManageSubscription}
-                      onClick={() => handleBuyPlanZiniPay(plan.id)}
-                      className={`w-full py-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
-                        isHighlighted
-                          ? 'bg-[#FF6B1A] hover:bg-[#e55a0e] text-white'
-                          : 'bg-[#202124] hover:bg-slate-800 text-white'
-                      }`}
-                    >
-                      {isInitiating ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Crown className="w-4 h-4" />
-                      )}
-                      <span>
-                        {isInitiating
-                          ? lang === 'bn'
-                            ? 'ZiniPay লোড হচ্ছে...'
-                            : 'Opening ZiniPay...'
-                          : isCurrentActivePlan
-                          ? lang === 'bn'
-                            ? `মেয়াদ বাড়ান — Buy Now (৳${plan.priceBdt})`
-                            : `Extend Plan — Buy Now (৳${plan.priceBdt})`
-                          : lang === 'bn'
-                          ? `Buy Now (৳${plan.priceBdt})`
-                          : `Buy Now (৳${plan.priceBdt})`}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            </form>
           </div>
-
-          {/* Compact Subscription Payment History */}
-          {subPayments.length > 0 && (
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/90 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-black text-[#202124]">
-                  {lang === 'bn' ? 'পেমেন্ট হিস্ট্রি' : 'Subscription Payment History'}
-                </h3>
-                <span className="text-xs text-slate-500 font-semibold">
-                  {lang === 'bn'
-                    ? 'ZiniPay অটো-অ্যাক্টিভেশন বা অ্যাডমিন ভেরিফিকেশন'
-                    : 'ZiniPay Auto-Activation & Admin Verification'}
-                </span>
-              </div>
-
-              <div className="divide-y divide-slate-100">
-                {subPayments.map((pay) => (
-                  <div
-                    key={pay.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-black text-[#202124]">
-                          {pay.invoice_id || pay.transaction_id}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
-                          {pay.payment_method === 'zinipay' ? 'ZiniPay' : 'bKash'}
-                          {pay.duration_days ? ` • ${pay.duration_days}d` : ''}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                            pay.status === 'approved'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : pay.status === 'rejected'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200'
-                          }`}
-                        >
-                          {pay.status}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        {new Date(pay.payment_datetime || pay.created_at).toLocaleString(
-                          lang === 'bn' ? 'bn-BD' : 'en-US'
-                        )}
-                        {pay.reviewed_by ? ` • Verified by ${pay.reviewed_by}` : ''}
-                      </p>
-                      {pay.rejection_reason && (
-                        <p className="text-[11px] font-bold text-rose-600">
-                          {pay.rejection_reason}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="font-mono tabular-nums font-black text-sm text-[#202124]">
-                        {formatPrice(pay.amount)}
-                      </span>
-                      {pay.status === 'pending' && pay.invoice_id && (
-                        <button
-                          type="button"
-                          onClick={() => verifyPendingZiniPay(pay.invoice_id!, pay.id, false)}
-                          className="px-3 py-1.5 rounded-lg bg-[#202124] hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
-                        >
-                          {lang === 'bn' ? 'যাচাই করুন' : 'Verify'}
-                        </button>
-                      )}
-                      {pay.status === 'pending' && pay.payment_url && (
-                        <a
-                          href={pay.payment_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg bg-[#FF6B1A] hover:bg-[#e55a0e] text-white text-[11px] font-bold inline-flex items-center gap-1"
-                        >
-                          <span>Pay</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>

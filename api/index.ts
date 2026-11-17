@@ -3661,6 +3661,148 @@ async function resolveVercelRestaurantAndMenu(restaurantId?: string) {
     }
   }
 
+  const BUILTIN_VERCEL_QR_RESTS: Record<string, any> = {
+    'rest-1': {
+      id: 'rest-1',
+      name: 'Cafe Dhanshiri & Biryani',
+      name_bn: 'ক্যাফে ধানসিঁড়ি ও বিরিয়ানি হাউজ',
+      address: 'Bandar Road, Mathbaria',
+      address_bn: 'বন্দর রোড, মঠবাড়িয়া পৌরসভা',
+      district: 'Pirojpur',
+      upazila: 'Mathbaria',
+      is_active: true,
+      approval_status: 'approved',
+      rating: 4.8,
+      review_count: 142,
+      delivery_time: '25-35 mins',
+      min_order: 100,
+    },
+    'rest-dhanshiri': {
+      id: 'rest-dhanshiri',
+      name: 'Cafe Dhanshiri & Biryani',
+      name_bn: 'ক্যাফে ধানসিঁড়ি ও বিরিয়ানি হাউজ',
+      address: 'Bandar Road, Mathbaria',
+      address_bn: 'বন্দর রোড, মঠবাড়িয়া পৌরসভা',
+      district: 'Pirojpur',
+      upazila: 'Mathbaria',
+      is_active: true,
+      approval_status: 'approved',
+      rating: 4.8,
+      review_count: 142,
+      delivery_time: '25-35 mins',
+      min_order: 100,
+    },
+    'rest-mishtimukh': {
+      id: 'rest-mishtimukh',
+      name: 'Mishtimukh Sweets & Bakery',
+      name_bn: 'মিষ্টিমুখ সুইটস অ্যান্ড বেকারি',
+      address: 'Thana Road, Mathbaria',
+      address_bn: 'থানা রোড, সদর বাজার, মঠবাড়িয়া',
+      district: 'Pirojpur',
+      upazila: 'Mathbaria',
+      is_active: true,
+      approval_status: 'approved',
+      rating: 4.9,
+      review_count: 210,
+      delivery_time: '15-25 mins',
+      min_order: 80,
+    },
+    'rest-fastfood': {
+      id: 'rest-fastfood',
+      name: 'Pengu Fast Food & Cafe',
+      name_bn: 'পেঙ্গু ফাস্টফুড অ্যান্ড ক্যাফে',
+      address: 'Hospital Road, Mathbaria',
+      address_bn: 'হাসপাতাল রোড, মঠবাড়িয়া',
+      district: 'Pirojpur',
+      upazila: 'Mathbaria',
+      is_active: true,
+      approval_status: 'approved',
+      rating: 4.7,
+      review_count: 98,
+      delivery_time: '20-30 mins',
+      min_order: 120,
+    },
+    'rest-user-moin': {
+      id: 'rest-user-moin',
+      name: 'Moin Partner Restaurant',
+      name_bn: 'মাইন পার্টনার রেস্তোরাঁ ও ফুড কর্ণার',
+      address: 'Mathbaria Sadar',
+      address_bn: 'মঠবাড়িয়া সদর',
+      district: 'Pirojpur',
+      upazila: 'Mathbaria',
+      is_active: true,
+      approval_status: 'approved',
+      rating: 4.9,
+      review_count: 45,
+      delivery_time: '20-30 mins',
+      min_order: 100,
+    },
+  };
+
+  if (!restaurant) {
+    if (BUILTIN_VERCEL_QR_RESTS[restaurantId]) {
+      restaurant = BUILTIN_VERCEL_QR_RESTS[restaurantId];
+    } else {
+      const matchedSub = vercelQrMemory.subscriptions.find((s) => s.restaurant_id === restaurantId);
+      if (matchedSub) {
+        restaurant = {
+          id: restaurantId,
+          name: matchedSub.restaurant_name || 'Restaurant Digital Menu',
+          name_bn: matchedSub.restaurant_name || 'রেস্তোরাঁ ডিজিটাল মেন্যু',
+          address: 'Bangladesh',
+          address_bn: 'বাংলাদেশ',
+          is_active: true,
+          approval_status: 'approved',
+          rating: 4.8,
+          review_count: 20,
+          delivery_time: '20-30 mins',
+          min_order: 100,
+        };
+      }
+    }
+  }
+
+  if (foods.length === 0 && BUILTIN_VERCEL_QR_RESTS[restaurantId]) {
+    foods = [
+      {
+        id: `demo-qr-${restaurantId}-1`,
+        restaurant_id: restaurantId,
+        category_id: 'cat-biryani',
+        name: 'Special Mutton Kacchi Biryani',
+        name_bn: 'স্পেশাল মাটন কাচ্চি বিরিয়ানি',
+        description: 'Slow-cooked aromatic chinigura rice layered with tender mutton.',
+        description_bn: 'খাসির নরম মাংস ও সুগন্ধি চিনিগুঁড়া চাল দিয়ে দম কাচ্চি বিরিয়ানি।',
+        price: 240,
+        image_url: '',
+        is_available: true,
+        is_popular: true,
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: `demo-qr-${restaurantId}-2`,
+        restaurant_id: restaurantId,
+        category_id: 'cat-biryani',
+        name: 'Chicken Dum Biryani',
+        name_bn: 'চিকেন দম বিরিয়ানি',
+        description: 'Juicy roasted chicken piece with spiced biryani rice.',
+        description_bn: 'রসালো চিকেন রোস্ট ও সুস্বাদু মসলায় দম বিরিয়ানি।',
+        price: 180,
+        image_url: '',
+        is_available: true,
+        is_popular: true,
+        created_at: new Date().toISOString(),
+      },
+    ];
+  }
+
+  if (categories.length === 0) {
+    categories = [
+      { id: 'cat-biryani', name: 'Biryani & Kacchi', name_bn: 'বিরিয়ানি ও কাচ্চি', icon: '🍛', image_url: '', sort_order: 1, is_active: true },
+      { id: 'cat-fastfood', name: 'Fast Food', name_bn: 'ফাস্টফুড', icon: '🍔', image_url: '', sort_order: 2, is_active: true },
+      { id: 'cat-deshi', name: 'Deshi Meals', name_bn: 'দেশি খাবার', icon: '🍲', image_url: '', sort_order: 3, is_active: true },
+    ];
+  }
+
   return { restaurant, foods, categories };
 }
 
@@ -3729,14 +3871,25 @@ router.get('/qr/resolve/:token', async (req: Request, res: Response) => {
   }
 
   let table = vercelQrMemory.tables.find((t) => t.qr_token === token && t.qr_status === 'active');
+  const revokedTokenMatch = !table
+    ? vercelQrMemory.tables.find((t) => t.qr_token === token)
+    : undefined;
+  const looksLikeOpaqueQrToken = token.startsWith('qtk_') || token.startsWith('qrmenu-');
   const isKnownRestSub = vercelQrMemory.subscriptions.some((s) => s.restaurant_id === token);
   const preResolvedMenu =
-    !table && token ? await resolveVercelRestaurantAndMenu(token) : { restaurant: null, foods: [], categories: [] };
+    !table && !revokedTokenMatch && token
+      ? await resolveVercelRestaurantAndMenu(token)
+      : { restaurant: null, foods: [], categories: [] };
   const knownRestName = preResolvedMenu.restaurant
     ? String(preResolvedMenu.restaurant.name_bn || preResolvedMenu.restaurant.name || '')
     : undefined;
 
-  if (!table && (token.startsWith('rest-') || isKnownRestSub || knownRestName)) {
+  if (
+    !table &&
+    !revokedTokenMatch &&
+    !looksLikeOpaqueQrToken &&
+    (token.startsWith('rest-') || isKnownRestSub || Boolean(knownRestName) || Boolean(tableLabel))
+  ) {
     const seeded = ensureVercelRestaurantQrDefaults(token, knownRestName);
     if (tableLabel) {
       const normalizedTarget = tableLabel.toLowerCase();

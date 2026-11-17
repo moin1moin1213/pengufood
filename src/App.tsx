@@ -131,6 +131,9 @@ function AppContent() {
 
   // Dynamic Client-Side SEO & OpenGraph Manager (Pulls live Restaurant, Category & Food images/details from Store)
   useEffect(() => {
+    if (pathname.startsWith('/qr/') || pathname.startsWith('/qr-menu/')) {
+      return;
+    }
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const defaultBrandImage = `${origin}/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png`;
 
@@ -574,9 +577,18 @@ function AppContent() {
 
   // Standalone Customer QR Ordering Digital Menu (/qr/:token or /qr-menu/:token)
   if (pathname.startsWith('/qr/') || pathname.startsWith('/qr-menu/')) {
-    const qrToken = decodeURIComponent(
-      pathname.replace(/^\/qr-menu\//, '').replace(/^\/qr\//, '').trim()
-    );
+    const rawSegment = pathname
+      .replace(/^\/qr-menu\//, '')
+      .replace(/^\/qr\//, '')
+      .replace(/\/+$/, '')
+      .split('/')[0]
+      .trim();
+    let qrToken = rawSegment;
+    try {
+      qrToken = decodeURIComponent(rawSegment);
+    } catch {
+      qrToken = rawSegment;
+    }
     return <CustomerQrMenuPage qrToken={qrToken} navigate={navigate} />;
   }
 

@@ -3,7 +3,7 @@
     {
       "id": "qrsub-rest-1",
       "restaurant_id": "rest-1",
-      "restaurant_name": "Test Rest",
+      "restaurant_name": "Partner Restaurant",
       "plan_name": "QR Premium",
       "price": 250,
       "duration_days": 30,
@@ -28,6 +28,20 @@
       "qr_ordering_enabled": false,
       "created_at": "2026-11-17T16:43:46.691Z",
       "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "qrsub-rest-1794684086591",
+      "restaurant_id": "rest-1794684086591",
+      "restaurant_name": "Pengufood",
+      "plan_id": "1_month",
+      "plan_name": "QR Premium",
+      "price": 250,
+      "duration_days": 30,
+      "payment_method": "zinipay",
+      "status": "inactive",
+      "qr_ordering_enabled": false,
+      "created_at": "2026-11-17T17:08:55.068Z",
+      "updated_at": "2026-11-17T17:08:55.068Z"
     }
   ],
   "subscriptionPayments": [
@@ -59,7 +73,7 @@
       "qr_token": "qtk_a84265c856dda3596e0ac95c",
       "qr_status": "active",
       "table_status": "active",
-      "scan_count": 0,
+      "scan_count": 1,
       "created_at": "2026-11-17T16:43:13.048Z",
       "updated_at": "2026-11-17T16:43:13.048Z"
     },
@@ -146,6 +160,30 @@
       "scan_count": 0,
       "created_at": "2026-11-17T16:43:46.691Z",
       "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "tbl-rest-1794684086591-02",
+      "restaurant_id": "rest-1794684086591",
+      "table_number": "Table 02",
+      "capacity": 4,
+      "qr_token": "qtk_f6d4487d2f4a8273aa8ca24b",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 2,
+      "created_at": "2026-11-17T17:08:55.068Z",
+      "updated_at": "2026-11-17T17:08:55.068Z"
+    },
+    {
+      "id": "tbl-rest-1794684086591-03",
+      "restaurant_id": "rest-1794684086591",
+      "table_number": "Table 03",
+      "capacity": 4,
+      "qr_token": "qtk_d0c8162ac0bb1fbe0a7e126b",
+      "qr_status": "active",
+      "table_status": "inactive",
+      "scan_count": 0,
+      "created_at": "2026-11-17T17:08:55.068Z",
+      "updated_at": "2026-11-17T17:20:43.529Z"
     }
   ],
   "qrCodes": [
@@ -236,6 +274,40 @@
       "status": "active",
       "scan_count": 0,
       "created_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-1794684086591-02",
+      "restaurant_id": "rest-1794684086591",
+      "table_id": "tbl-rest-1794684086591-02",
+      "table_number": "Table 02",
+      "qr_token": "qtk_f6d4487d2f4a8273aa8ca24b",
+      "qr_url": "https://partner.pengufood.com/qr/qtk_f6d4487d2f4a8273aa8ca24b",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T17:08:55.068Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-1794684086591-03",
+      "restaurant_id": "rest-1794684086591",
+      "table_id": "tbl-rest-1794684086591-03",
+      "table_number": "Table 03",
+      "qr_token": "qtk_e70b9ce07f29efbfabc4e5d2",
+      "qr_url": "https://partner.pengufood.com/qr/qtk_e70b9ce07f29efbfabc4e5d2",
+      "status": "revoked",
+      "scan_count": 0,
+      "created_at": "2026-11-17T17:08:55.068Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-1794684086591-03-1794936043529",
+      "restaurant_id": "rest-1794684086591",
+      "table_id": "tbl-rest-1794684086591-03",
+      "table_number": "Table 03",
+      "qr_token": "qtk_d0c8162ac0bb1fbe0a7e126b",
+      "qr_url": "https://www.pengufood.com/qr/qtk_d0c8162ac0bb1fbe0a7e126b",
+      "status": "active",
+      "scan_count": 0,
+      "regenerated_at": "2026-11-17T17:20:43.529Z",
+      "created_at": "2026-11-17T17:20:43.529Z"
     }
   ],
   "qrOrders": [],
@@ -313,6 +385,42 @@
       "can_manage_tables": false,
       "created_at": "2026-11-17T16:43:46.691Z",
       "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "staff-rest-1794684086591-owner",
+      "restaurant_id": "rest-1794684086591",
+      "name": "Restaurant Owner",
+      "phone": "01700000001",
+      "pin_code": "1111",
+      "role": "owner",
+      "is_active": true,
+      "can_manage_tables": true,
+      "created_at": "2026-11-17T17:08:55.068Z",
+      "updated_at": "2026-11-17T17:08:55.068Z"
+    },
+    {
+      "id": "staff-rest-1794684086591-manager",
+      "restaurant_id": "rest-1794684086591",
+      "name": "Floor Manager",
+      "phone": "01700000002",
+      "pin_code": "2222",
+      "role": "manager",
+      "is_active": true,
+      "can_manage_tables": true,
+      "created_at": "2026-11-17T17:08:55.068Z",
+      "updated_at": "2026-11-17T17:08:55.068Z"
+    },
+    {
+      "id": "staff-rest-1794684086591-kitchen",
+      "restaurant_id": "rest-1794684086591",
+      "name": "Head Chef (Kitchen)",
+      "phone": "01700000003",
+      "pin_code": "3333",
+      "role": "kitchen_staff",
+      "is_active": true,
+      "can_manage_tables": false,
+      "created_at": "2026-11-17T17:08:55.068Z",
+      "updated_at": "2026-11-17T17:08:55.068Z"
     }
   ],
   "auditLogs": [],

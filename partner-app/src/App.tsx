@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ErrorBoundary } from '../../src/components/common/ErrorBoundary';
 import { PhonePushNotificationBar } from '../../src/components/common/PhonePushNotificationBar';
 import { PortalFooter } from '../../src/components/common/PortalFooter';
 import { AuthProvider } from '../../src/context/AuthContext';
@@ -45,12 +46,20 @@ function PartnerWebsiteContent() {
   const [pathname] = currentRoute.split('?');
 
   if (pathname.startsWith('/qr/') || pathname.startsWith('/qr-menu/')) {
-    const token = pathname
+    const rawSegment = pathname
       .replace(/^\/qr-menu\//, '')
       .replace(/^\/qr\//, '')
-      .split('/')[0];
-    if (token) {
-      return <CustomerQrMenuPage qrToken={decodeURIComponent(token)} navigate={navigate} />;
+      .replace(/\/+$/, '')
+      .split('/')[0]
+      .trim();
+    if (rawSegment) {
+      let decodedToken = rawSegment;
+      try {
+        decodedToken = decodeURIComponent(rawSegment);
+      } catch {
+        decodedToken = rawSegment;
+      }
+      return <CustomerQrMenuPage qrToken={decodedToken} navigate={navigate} />;
     }
   }
 
@@ -94,14 +103,16 @@ function PartnerWebsiteContent() {
 
 export default function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <CartProvider>
-          <FavoritesProvider>
-            <PartnerWebsiteContent />
-          </FavoritesProvider>
-        </CartProvider>
-      </AuthProvider>
-    </LanguageProvider>
+    <ErrorBoundary>
+      <LanguageProvider>
+        <AuthProvider>
+          <CartProvider>
+            <FavoritesProvider>
+              <PartnerWebsiteContent />
+            </FavoritesProvider>
+          </CartProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </ErrorBoundary>
   );
 }

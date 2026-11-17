@@ -1,16 +1,19 @@
 import {
   AlertCircle,
+  Armchair,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   Banknote,
+  BarChart3,
   Bell,
+  Bike,
   Calendar,
   Check,
   CheckCircle2,
   ChefHat,
-  ChevronDown,
   ChevronRight,
+  ClipboardList,
   Clock,
   Copy,
   Crown,
@@ -20,9 +23,11 @@ import {
   ExternalLink,
   FileText,
   Headphones,
+  Home as HomeIcon,
   Info,
   LogOut,
   MapPin,
+  Menu,
   Navigation,
   Palette,
   Percent,
@@ -40,15 +45,19 @@ import {
   Store as StoreIcon,
   Trash2,
   TrendingUp,
+  Truck,
+  Utensils,
   UtensilsCrossed,
   Wallet,
   X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import penguChefGreeting from '../../assets/images/pengu_chef_greeting_1794937176166.jpg';
 import {
   DirectImageUpload,
   MultiDirectImageUpload,
 } from '../../components/admin/DirectImageUpload';
+import { Logo } from '../../components/common/Logo';
 import {
   CARD_THEME_PRESETS,
   getDefaultCardDesign,
@@ -74,16 +83,16 @@ import {
 } from '../../services/qrPremiumClient';
 import { Store, subscribeToStore } from '../../services/store';
 import {
-  Category,
   Food,
+  KitchenPreparationStatus,
   Order,
   OrderStatus,
   PayoutMethodConfig,
+  QrOrder,
   Restaurant,
   RestaurantCardBorder,
   RestaurantCardDesign,
   RestaurantCardLayout,
-  RestaurantPayoutRecord,
   RestaurantStaffRole,
 } from '../../types';
 import { exportPayoutReportToPdf } from '../../utils/pdfExport';
@@ -120,7 +129,10 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-  const [orderFilter, setOrderFilter] = useState<'new' | 'preparing' | 'on_the_way' | 'completed'>('new');
+  const [orderChannelFilter, setOrderChannelFilter] = useState<
+    'all' | 'dine_in' | 'takeaway' | 'delivery'
+  >('all');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'all'>('month');
   const [tick, setTick] = useState(0);
 
@@ -237,12 +249,21 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
 
   // Clean Modal / Sub-View Drawers for Detail Inspection & Editing
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
+  const [selectedQrOrderDetails, setSelectedQrOrderDetails] = useState<QrOrder | null>(null);
+  const [orderDetailNowMs, setOrderDetailNowMs] = useState(() => Date.now());
   const [settingsModal, setSettingsModal] = useState<'none' | 'profile' | 'hours' | 'account'>('none');
   const [menuFilter, setMenuFilter] = useState<'all' | 'available' | 'unavailable'>('all');
   const [showMenuDiscountPanel, setShowMenuDiscountPanel] = useState(false);
-  const [showTipsModal, setShowTipsModal] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
+
+  // Live 1-second timer only active when Screen 6 Order Details is open
+  useEffect(() => {
+    if (!selectedOrderDetails && !selectedQrOrderDetails) return;
+    setOrderDetailNowMs(Date.now());
+    const id = setInterval(() => setOrderDetailNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [selectedOrderDetails, selectedQrOrderDetails]);
 
   // POS Receipt & 1-Click Thermal Printing State
   const [selectedPosOrder, setSelectedPosOrder] = useState<Order | null>(null);
@@ -691,16 +712,47 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     };
   }, [combinedTransactions]);
 
-  // Filtered orders for Screen 4 Orders Tabs
-  const filteredOrders = useMemo(() => {
-    return restaurantOrders.filter((order) => {
-      if (orderFilter === 'new') return order.status === 'pending';
-      if (orderFilter === 'preparing') return order.status === 'confirmed' || order.status === 'preparing' || order.status === 'ready';
-      if (orderFilter === 'on_the_way') return order.status === 'out_for_delivery';
-      if (orderFilter === 'completed') return order.status === 'delivered';
-      return true;
-    });
-  }, [restaurantOrders, orderFilter]);
+  // Merged Unified Orders (QR Dine-in + QR Takeaway + Delivery) for Screen 4
+  const unifiedOrdersFeed = useMemo(() => {
+    const qrList = qrBundle?.qrOrders || [];
+    type UnifiedEntry =
+      | { kind: 'qr'; createdAt: string; channel: 'dine_in' | 'takeaway'; qrOrder: QrOrder }
+      | { kind: 'delivery'; createdAt: string; channel: 'delivery'; deliveryOrder: Order };
+
+    const entries: UnifiedEntry[] = [];
+    for (const q of qrList) {
+      entries.push({
+        kind: 'qr',
+        createdAt: q.created_at,
+        channel: q.order_type === 'dine_in' ? 'dine_in' : 'takeaway',
+        qrOrder: q,
+      });
+    }
+    for (const d of restaurantOrders) {
+      entries.push({
+        kind: 'delivery',
+        createdAt: d.created_at,
+        channel: 'delivery',
+        deliveryOrder: d,
+      });
+    }
+
+    entries.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const counts = {
+      all: entries.length,
+      dine_in: entries.filter((e) => e.channel === 'dine_in').length,
+      takeaway: entries.filter((e) => e.channel === 'takeaway').length,
+      delivery: entries.filter((e) => e.channel === 'delivery').length,
+    };
+
+    const filtered =
+      orderChannelFilter === 'all'
+        ? entries
+        : entries.filter((e) => e.channel === orderChannelFilter);
+
+    return { entries: filtered, counts };
+  }, [qrBundle?.qrOrders, restaurantOrders, orderChannelFilter]);
 
   // Sales Metrics & Analytics Chart Series
   const salesMetrics = useMemo(() => {
@@ -1498,752 +1550,778 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
         </div>
       </div>
 
-      {/* Mobile Staff Role & 7-Module Quick Bar */}
-      <div className="md:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-1.5">
-          {activeStaffRole !== 'kitchen_staff' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab('qr')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                  activeTab === 'qr'
-                    ? 'bg-[#FF6B1A] text-white'
-                    : 'bg-orange-50 text-[#FF6B1A] border border-orange-200'
-                }`}
-              >
-                <QrCode className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'QR অর্ডারিং' : 'QR Ordering'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('kitchen')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                  activeTab === 'kitchen'
-                    ? 'bg-[#202124] text-white'
-                    : 'bg-slate-100 text-slate-800 border border-slate-200'
-                }`}
-              >
-                <ChefHat className="w-3.5 h-3.5" />
-                <span>{lang === 'bn' ? 'কিচেন (KDS)' : 'Kitchen KDS'}</span>
-              </button>
-            </>
-          )}
-          {activeStaffRole === 'kitchen_staff' && (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-extrabold">
-              {lang === 'bn' ? 'কিচেন স্টাফ মোড (সীমিত অ্যাক্সেস)' : 'Kitchen Staff Mode (Restricted)'}
-            </span>
-          )}
-        </div>
-        <select
-          value={activeStaffRole}
-          onChange={(e) => setActiveStaffRole(e.target.value as RestaurantStaffRole)}
-          className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700"
-        >
-          <option value="owner">Owner</option>
-          <option value="manager">Manager</option>
-          <option value="kitchen_staff">Kitchen Staff</option>
-        </select>
-      </div>
-
       {/* Global Toast Feedback Banner */}
       {actionSuccessMsg && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#202124] text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold max-w-[92vw] animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#202124] text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold max-w-[92vw]">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{actionSuccessMsg}</span>
         </div>
       )}
 
-      <main className="max-w-lg md:max-w-4xl mx-auto">
-        {/* ================= SCREEN 3: HOME OVERVIEW ================= */}
-        {activeTab === 'home' && (
-          <div className="space-y-4">
-            {/* Curved Orange Brand Header */}
-            <div className="bg-gradient-to-br from-[#FF7A28] to-[#FF6B1A] text-white px-4 pt-4 pb-10 rounded-b-[28px] shadow-sm relative overflow-hidden">
-              <div className="flex items-center justify-between gap-3 relative z-10">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('settings')}
-                    className="w-10 h-10 rounded-xl bg-white text-[#FF6B1A] flex items-center justify-center shadow-sm shrink-0 cursor-pointer"
-                    aria-label="Store Profile"
-                  >
-                    <StoreIcon className="w-5 h-5" />
-                  </button>
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('settings')}
-                      className="flex items-center gap-1 text-left cursor-pointer"
-                    >
-                      <span className="text-sm sm:text-base font-extrabold truncate max-w-[190px] sm:max-w-xs">
-                        {restaurant.name_bn || restaurant.name}
-                      </span>
-                      <ChevronDown className="w-4 h-4 text-white/90 shrink-0" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleToggleStoreOpen}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white/95 cursor-pointer mt-0.5"
-                    >
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          restaurant.is_active ? 'bg-emerald-300' : 'bg-slate-300'
-                        }`}
-                      />
-                      <span>
-                        {restaurant.is_active
-                          ? lang === 'bn'
-                            ? 'অনলাইন'
-                            : 'Online'
-                          : lang === 'bn'
-                          ? 'অফলাইন'
-                          : 'Offline'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('orders');
-                      setOrderFilter('new');
-                    }}
-                    className="relative w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors cursor-pointer"
-                    aria-label="Notifications"
-                  >
-                    <Bell className="w-4 h-4 text-white" />
-                    {salesMetrics.pendingCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-white text-[#FF6B1A] text-[9px] font-black flex items-center justify-center">
-                        {salesMetrics.pendingCount}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('settings')}
-                    className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition-colors cursor-pointer"
-                    aria-label="Restaurant Settings"
-                  >
-                    <Settings className="w-4 h-4 text-white" />
-                  </button>
-                </div>
+      {/* Slide-out Mobile Navigation Drawer */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            onClick={() => setMobileDrawerOpen(false)}
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+          />
+          <aside className="relative z-10 w-72 max-w-[82vw] bg-white h-full flex flex-col justify-between p-4 shadow-2xl overflow-y-auto">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <Logo size="sm" />
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
+                <p className="text-[11px] font-bold text-slate-500">
+                  {lang === 'bn' ? 'স্টাফ রোল (RBAC)' : 'Staff Role (RBAC)'}
+                </p>
+                <select
+                  value={activeStaffRole}
+                  onChange={(e) => setActiveStaffRole(e.target.value as RestaurantStaffRole)}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-[#202124]"
+                >
+                  <option value="owner">Owner (Full Access)</option>
+                  <option value="manager">Manager (Operations)</option>
+                  <option value="kitchen_staff">Kitchen Staff (KDS Only)</option>
+                </select>
+              </div>
+
+              <nav className="space-y-1">
+                {(activeStaffRole === 'kitchen_staff'
+                  ? [{ id: 'kitchen' as const, label: 'Kitchen Panel (KDS)', icon: ChefHat }]
+                  : [
+                      {
+                        id: 'home' as const,
+                        label: lang === 'bn' ? 'ড্যাশবোর্ড' : 'Dashboard',
+                        icon: HomeIcon,
+                      },
+                      {
+                        id: 'orders' as const,
+                        label: lang === 'bn' ? 'অর্ডারসমূহ' : 'Orders',
+                        icon: ShoppingBag,
+                      },
+                      {
+                        id: 'menu' as const,
+                        label: lang === 'bn' ? 'মেন্যু ম্যানেজমেন্ট' : 'Menu Management',
+                        icon: UtensilsCrossed,
+                      },
+                      {
+                        id: 'qr' as const,
+                        label: lang === 'bn' ? 'QR অর্ডারিং ও টেবিল' : 'QR Ordering & Tables',
+                        icon: QrCode,
+                      },
+                      {
+                        id: 'kitchen' as const,
+                        label: lang === 'bn' ? 'কিচেন প্যানেল (KDS)' : 'Kitchen Panel',
+                        icon: ChefHat,
+                      },
+                      {
+                        id: 'analytics' as const,
+                        label: lang === 'bn' ? 'সেলস রিপোর্ট' : 'Sales Report',
+                        icon: BarChart3,
+                      },
+                      {
+                        id: 'wallet' as const,
+                        label: lang === 'bn' ? 'পে-আউট ও ওয়ালেট' : 'Wallet & Payouts',
+                        icon: Wallet,
+                      },
+                      {
+                        id: 'settings' as const,
+                        label: lang === 'bn' ? 'সেটিংস' : 'Restaurant Settings',
+                        icon: Settings,
+                      },
+                    ]
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (item.id === 'qr') setQrInitialSubTab('tables');
+                        setActiveTab(item.id);
+                        setMobileDrawerOpen(false);
+                      }}
+                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-xs font-extrabold cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#FF6B1A] text-white'
+                          : 'text-[#202124] hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
 
-            <div className="px-4 -mt-7 space-y-4">
-              {/* Pending / Rejected Status Guard */}
-              {isPendingApproval && (
-                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-extrabold">রেস্তোরাঁ অনুমোদন অপেক্ষমান</p>
-                    <p className="text-[11px] text-amber-800 mt-0.5">
-                      অ্যাডমিন অনুমোদনের সাথে সাথেই গ্রাহক সাইটে আপনার স্টোর দৃশ্যমান হবে।
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {isRejected && (
-                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-900">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-extrabold">আবেদন বাতিল করা হয়েছে</p>
-                    <p className="text-[11px] text-rose-700 mt-0.5">
-                      তথ্য আপডেট করে অ্যাডমিনের সাথে পুনরায় যোগাযোগ করুন।
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Floating Restaurant Identity Card */}
-              <div className="bg-white rounded-2xl p-3.5 shadow-[0_6px_20px_rgba(0,0,0,0.06)] border border-slate-100 flex items-center gap-3.5">
-                <img
-                  src={
-                    restaurant.image_url ||
-                    'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=300&auto=format&fit=crop&q=80'
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  if (
+                    typeof window !== 'undefined' &&
+                    window.location.hostname.toLowerCase().startsWith('partner.')
+                  ) {
+                    window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
+                    return;
                   }
-                  alt={restaurant.name_bn || restaurant.name}
-                  className="w-20 h-20 rounded-xl object-cover border border-slate-100 shrink-0"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <h2 className="text-base font-extrabold text-[#202124] truncate">
-                    {restaurant.name_bn || restaurant.name}
-                  </h2>
-                  <div className="flex items-center gap-1 text-xs font-bold text-[#202124]">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span className="font-mono">{(restaurant.rating || 4.7).toFixed(1)}</span>
-                    <span className="text-slate-400 font-medium">
-                      ({restaurant.review_count || '1.2k'} {lang === 'bn' ? 'রিভিউ' : 'reviews'})
+                  navigate('/');
+                }}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-2 cursor-pointer"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'কাস্টমার সাইট দেখুন' : 'Customer Site'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-extrabold flex items-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{lang === 'bn' ? 'লগআউট' : 'Log Out'}</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <main className="max-w-lg md:max-w-5xl mx-auto">
+        {/* ================= SCREEN 1: PARTNER DASHBOARD HOME ================= */}
+        {activeTab === 'home' && (() => {
+          const qrOrdersList = qrBundle?.qrOrders || [];
+          const qrRevenue = qrOrdersList
+            .filter((o) => o.preparation_status !== 'cancelled')
+            .reduce((s, o) => s + (o.total_amount || 0), 0);
+          const deliveryRevenue = restaurantOrders
+            .filter((o) => o.status !== 'cancelled')
+            .reduce((s, o) => {
+              const items = s + o.items.reduce((acc, it) => acc + (it.unit_price || 0) * (it.quantity || 1), 0);
+              return items;
+            }, 0);
+          const totalCombinedOrders = restaurantOrders.length + qrOrdersList.length;
+          const totalCombinedSales = deliveryRevenue + qrRevenue;
+          const unreadNewCount =
+            salesMetrics.pendingCount +
+            qrOrdersList.filter((o) => o.preparation_status === 'new').length;
+          const qrSub = qrBundle?.subscription;
+          const isQrActive = Boolean(
+            qrSub?.status === 'active' &&
+              qrSub?.qr_ordering_enabled &&
+              (!qrSub?.expires_at || new Date(qrSub.expires_at).getTime() > Date.now())
+          );
+
+          return (
+            <div>
+              {/* Dark Charcoal Mobile Top Bar matching Mockup Screen 1 */}
+              <div className="md:hidden sticky top-0 z-30 bg-[#202124] text-white px-4 h-14 flex items-center justify-between shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  aria-label="Open Menu"
+                  className="w-10 h-10 -ml-2 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+
+                <Logo size="sm" variant="light" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderChannelFilter('all');
+                    setActiveTab('orders');
+                  }}
+                  aria-label="Orders Notifications"
+                  className="relative w-10 h-10 -mr-2 rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <Bell className="w-5 h-5" />
+                  {unreadNewCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-[#FF4D2D] text-white text-[10px] font-black font-mono flex items-center justify-center">
+                      {unreadNewCount > 9 ? '9+' : unreadNewCount}
                     </span>
-                  </div>
-                  <div className="pt-0.5">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#FFF4DC] text-[#9A6300] text-[11px] font-bold border border-amber-200/70">
-                      <Crown className="w-3 h-3 text-amber-500 fill-amber-400" />
-                      <span>{lang === 'bn' ? 'টপ রেস্তোরাঁ' : 'Top Restaurant'}</span>
-                    </span>
-                  </div>
-                </div>
+                  )}
+                </button>
               </div>
 
-              {/* Overview Section */}
-              <div className="space-y-3">
-                <h3 className="text-base font-extrabold text-[#202124]">
-                  {lang === 'bn' ? 'ওভারভিউ' : 'Overview'}
-                </h3>
+              <div className="p-4 space-y-4">
+                {/* Pending / Rejected Status Guard */}
+                {isPendingApproval && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-extrabold">রেস্তোরাঁ অনুমোদন অপেক্ষমান</p>
+                      <p className="text-[11px] text-amber-800 mt-0.5">
+                        অ্যাডমিন অনুমোদনের সাথে সাথেই গ্রাহক সাইটে আপনার স্টোর দৃশ্যমান হবে।
+                      </p>
+                    </div>
+                  </div>
+                )}
 
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Card 1: Today's Orders */}
+                {isRejected && (
+                  <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-xs text-rose-900">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-extrabold">আবেদন বাতিল করা হয়েছে</p>
+                      <p className="text-[11px] text-rose-700 mt-0.5">
+                        তথ্য আপডেট করে অ্যাডমিনের সাথে পুনরায় যোগাযোগ করুন।
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* White Restaurant Identity Card */}
+                <div className="bg-white rounded-2xl p-3.5 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={
+                        restaurant.image_url ||
+                        'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=300&auto=format&fit=crop&q=80'
+                      }
+                      alt={restaurant.name_bn || restaurant.name}
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-14 rounded-full object-cover border border-slate-100 shrink-0"
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <h2 className="text-base font-extrabold text-[#202124] truncate">
+                        {lang === 'bn' ? restaurant.name_bn || restaurant.name : restaurant.name}
+                      </h2>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {isApproved && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[10px] font-extrabold">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                            <span>{lang === 'bn' ? 'ভেরিফায়েড' : 'Verified'}</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-medium text-slate-500 flex items-center gap-1 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
+                        <span className="truncate">
+                          {restaurant.upazila || restaurant.district
+                            ? `${restaurant.upazila ? `${restaurant.upazila}, ` : ''}${
+                                restaurant.district || ''
+                              }`
+                            : restaurant.address_bn || restaurant.address}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleStoreOpen}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold shrink-0 cursor-pointer border transition-colors ${
+                      restaurant.is_active
+                        ? 'bg-[#DCFCE7] border-emerald-200 text-[#15803D]'
+                        : 'bg-slate-100 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {restaurant.is_active ? 'Online' : 'Offline'}
+                  </button>
+                </div>
+
+                {/* Vibrant Orange Greeting Banner with PenguFood Chef Mascot */}
+                <div className="bg-gradient-to-r from-[#FF7A28] to-[#FF6B1A] rounded-2xl px-4 py-3.5 text-white flex items-center justify-between gap-3 shadow-sm overflow-hidden">
+                  <div className="space-y-1 min-w-0">
+                    <h3 className="text-lg sm:text-xl font-black tracking-tight">
+                      {lang === 'bn' ? 'সুপ্রভাত! 👋' : 'Good Morning! 👋'}
+                    </h3>
+                    <p className="text-xs sm:text-sm font-semibold text-white/95 leading-snug">
+                      {lang === 'bn'
+                        ? 'চলুন একসাথে আপনার ব্যবসা বাড়াই!'
+                        : "Let's grow your business together!"}
+                    </p>
+                  </div>
+
+                  <img
+                    src={penguChefGreeting}
+                    alt="PenguFood Chef"
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-20 object-contain shrink-0 rounded-xl"
+                  />
+                </div>
+
+                {/* 2x2 KPI Summary Cards matching Mockup Screen 1 */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <button
                     type="button"
                     onClick={() => {
+                      setOrderChannelFilter('all');
                       setActiveTab('orders');
-                      setOrderFilter('new');
                     }}
-                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
                   >
-                    <ShoppingCart className="w-5 h-5 text-[#FF6B1A] mb-0.5" />
-                    <span className="text-xs font-semibold text-slate-500">
-                      {lang === 'bn' ? 'আজকের অর্ডার' : "Today's Orders"}
-                    </span>
-                    <span className="text-2xl font-black font-mono tabular-nums text-[#202124]">
-                      {salesMetrics.todayOrdersCount}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600">
-                      <ArrowUp className="w-3 h-3" />
-                      {salesMetrics.pendingCount > 0
-                        ? `${salesMetrics.pendingCount} ${lang === 'bn' ? 'নতুন' : 'new'}`
-                        : '+12%'}
-                    </span>
+                    <div className="w-11 h-11 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+                      <ShoppingCart className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xl sm:text-2xl font-black font-mono tabular-nums text-[#202124] leading-tight">
+                        {totalCombinedOrders}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-500 truncate">
+                        {lang === 'bn' ? 'মোট অর্ডার' : 'Total Orders'}
+                      </p>
+                    </div>
                   </button>
 
-                  {/* Card 2: Today's Earning */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('wallet')}
-                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
-                  >
-                    <Wallet className="w-5 h-5 text-[#FF6B1A] mb-0.5" />
-                    <span className="text-xs font-semibold text-slate-500">
-                      {lang === 'bn' ? 'আজকের আয়' : "Today's Earning"}
-                    </span>
-                    <span className="text-2xl font-black font-mono tabular-nums text-[#202124]">
-                      {formatPrice(salesMetrics.todayEarnings)}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600">
-                      <ArrowUp className="w-3 h-3" />
-                      +15%
-                    </span>
-                  </button>
-
-                  {/* Card 3: This Month */}
                   <button
                     type="button"
                     onClick={() => setActiveTab('analytics')}
-                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
                   >
-                    <TrendingUp className="w-5 h-5 text-[#FF6B1A] mb-0.5" />
-                    <span className="text-xs font-semibold text-slate-500">
-                      {lang === 'bn' ? 'এই মাস' : 'This Month'}
-                    </span>
-                    <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-[#202124]">
-                      {formatPrice(salesMetrics.monthEarnings)}
-                    </span>
+                    <div className="w-11 h-11 rounded-full bg-[#22C55E] text-white flex items-center justify-center shrink-0 text-lg font-black">
+                      ৳
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-lg sm:text-xl font-black font-mono tabular-nums text-[#202124] leading-tight truncate">
+                        {formatPrice(totalCombinedSales)}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-500 truncate">
+                        {lang === 'bn' ? 'মোট বিক্রি' : 'Total Sales'}
+                      </p>
+                    </div>
                   </button>
 
-                  {/* Card 4: Rating */}
                   <button
                     type="button"
-                    onClick={() => setSettingsModal('profile')}
-                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex flex-col items-center justify-center text-center space-y-1 hover:border-orange-200 transition-colors cursor-pointer"
+                    onClick={() => {
+                      setQrInitialSubTab('orders');
+                      setActiveTab('qr');
+                    }}
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
                   >
-                    <Star className="w-5 h-5 text-[#FF6B1A] fill-[#FF6B1A] mb-0.5" />
-                    <span className="text-xs font-semibold text-slate-500">
-                      {lang === 'bn' ? 'রেটিং' : 'Rating'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <span className="text-2xl font-black font-mono tabular-nums text-[#202124]">
-                        {(restaurant.rating || 4.7).toFixed(1)}
+                    <div className="w-11 h-11 rounded-2xl bg-[#F3E8FF] text-[#9333EA] flex items-center justify-center shrink-0">
+                      <QrCode className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xl sm:text-2xl font-black font-mono tabular-nums text-[#202124] leading-tight">
+                        {qrOrdersList.length}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-500 truncate">
+                        {lang === 'bn' ? 'QR অর্ডার' : 'QR Orders'}
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderChannelFilter('delivery');
+                      setActiveTab('orders');
+                    }}
+                    className="bg-white rounded-2xl p-4 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
+                  >
+                    <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+                      <Bike className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xl sm:text-2xl font-black font-mono tabular-nums text-[#202124] leading-tight">
+                        {restaurantOrders.length}
+                      </p>
+                      <p className="text-xs font-semibold text-slate-500 truncate">
+                        {lang === 'bn' ? 'ডেলিভারি অর্ডার' : 'Delivery Orders'}
+                      </p>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Quick Actions (3-Tile Grid matching Mockup Screen 1) */}
+                <div className="space-y-2.5">
+                  <h3 className="text-base font-extrabold text-[#202124]">
+                    {lang === 'bn' ? 'কুইক অ্যাকশন' : 'Quick Actions'}
+                  </h3>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQrInitialSubTab('tables');
+                        setActiveTab('qr');
+                      }}
+                      className="min-h-[96px] bg-[#FDF1E8] hover:bg-[#FCE5D3] rounded-2xl p-3 border border-orange-100 flex flex-col items-center justify-center gap-2 text-center cursor-pointer transition-colors"
+                    >
+                      <QrCode className="w-7 h-7 text-[#FF6B1A]" />
+                      <span className="text-xs font-extrabold text-[#202124] whitespace-nowrap">
+                        {lang === 'bn' ? 'QR অর্ডারিং' : 'QR Ordering'}
                       </span>
-                      <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                    </div>
-                  </button>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('kitchen')}
+                      className="min-h-[96px] bg-[#F1F5F9] hover:bg-[#E2E8F0] rounded-2xl p-3 border border-slate-200/70 flex flex-col items-center justify-center gap-2 text-center cursor-pointer transition-colors"
+                    >
+                      <ChefHat className="w-7 h-7 text-[#202124]" />
+                      <span className="text-xs font-extrabold text-[#202124] whitespace-nowrap">
+                        {lang === 'bn' ? 'কিচেন প্যানেল' : 'Kitchen Panel'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('analytics')}
+                      className="min-h-[96px] bg-[#F3E8FF] hover:bg-[#E9D5FF] rounded-2xl p-3 border border-purple-200/60 flex flex-col items-center justify-center gap-2 text-center cursor-pointer transition-colors"
+                    >
+                      <BarChart3 className="w-7 h-7 text-[#9333EA]" />
+                      <span className="text-xs font-extrabold text-[#202124] whitespace-nowrap">
+                        {lang === 'bn' ? 'সেলস রিপোর্ট' : 'Sales Report'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Complete Restaurant Dashboard KPIs (Delivery vs QR Ordering & Menu Stock) */}
-                {(() => {
-                  const qrOrdersList = qrBundle?.qrOrders || [];
-                  const dineInCount = qrOrdersList.filter((o) => o.order_type === 'dine_in').length;
-                  const takeawayCount = qrOrdersList.filter((o) => o.order_type === 'takeaway').length;
-                  const qrPaidRevenue = qrOrdersList
-                    .filter((o) => o.payment_status === 'paid' && o.preparation_status !== 'cancelled')
-                    .reduce((s, o) => s + o.total_amount, 0);
-                  const cancelledDelivery = restaurantOrders.filter(
-                    (o) => o.status === 'cancelled'
-                  ).length;
-                  const cancelledQr = qrOrdersList.filter(
-                    (o) => o.preparation_status === 'cancelled'
-                  ).length;
-
-                  return (
-                    <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                          {lang === 'bn'
-                            ? 'রেস্তোরাঁ ও QR অর্ডারিং ড্যাশবোর্ড সামারি'
-                            : 'Restaurant & QR Ordering Summary'}
-                        </h4>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('qr')}
-                            className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#FF6B1A] text-[11px] font-extrabold cursor-pointer"
-                          >
-                            {lang === 'bn' ? 'QR অর্ডারিং →' : 'QR Ordering →'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('kitchen')}
-                            className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-extrabold cursor-pointer"
-                          >
-                            {lang === 'bn' ? 'কিচেন KDS →' : 'Kitchen KDS →'}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                          <span className="text-slate-500 block">
-                            {lang === 'bn' ? 'মোট অর্ডার (সব)' : 'Total Orders'}
-                          </span>
-                          <span className="text-base font-black font-mono text-[#202124]">
-                            {restaurantOrders.length + qrOrdersList.length}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-100">
-                          <span className="text-amber-800 block">
-                            {lang === 'bn' ? 'পেন্ডিং অর্ডার' : 'Pending Orders'}
-                          </span>
-                          <span className="text-base font-black font-mono text-amber-700">
-                            {salesMetrics.pendingCount +
-                              qrOrdersList.filter((o) => o.preparation_status === 'new').length}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-100">
-                          <span className="text-emerald-800 block">
-                            {lang === 'bn' ? 'সম্পন্ন অর্ডার' : 'Completed Orders'}
-                          </span>
-                          <span className="text-base font-black font-mono text-emerald-700">
-                            {salesMetrics.completedCount +
-                              qrOrdersList.filter((o) => o.preparation_status === 'completed').length}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-rose-50/60 border border-rose-100">
-                          <span className="text-rose-800 block">
-                            {lang === 'bn' ? 'বাতিল অর্ডার' : 'Cancelled Orders'}
-                          </span>
-                          <span className="text-base font-black font-mono text-rose-700">
-                            {cancelledDelivery + cancelledQr}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
-                          <span className="text-indigo-800 block">
-                            {lang === 'bn' ? 'মোট QR অর্ডার' : 'QR Orders'}
-                          </span>
-                          <span className="text-base font-black font-mono text-indigo-700">
-                            {qrOrdersList.length}{' '}
-                            <span className="text-[10px] font-normal">
-                              ({formatPrice(qrPaidRevenue)})
-                            </span>
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                          <span className="text-slate-500 block">
-                            {lang === 'bn' ? 'ডাইন-ইন / টেকঅ্যাওয়ে' : 'Dine-in / Takeaway'}
-                          </span>
-                          <span className="text-base font-black font-mono text-[#202124]">
-                            {dineInCount} / {takeawayCount}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                          <span className="text-slate-500 block">
-                            {lang === 'bn' ? 'ডেলিভারি অর্ডার' : 'Delivery Orders'}
-                          </span>
-                          <span className="text-base font-black font-mono text-[#FF6B1A]">
-                            {restaurantOrders.length}
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                          <span className="text-slate-500 block">
-                            {lang === 'bn' ? 'সচল / আনঅ্যাভেইলেবল খাবার' : 'Active / Out of Stock'}
-                          </span>
-                          <span className="text-base font-black font-mono text-emerald-700">
-                            {salesMetrics.inStockCount}{' '}
-                            <span className="text-rose-600">/ {salesMetrics.outOfStockCount}</span>
-                          </span>
-                        </div>
-                      </div>
+                {/* Bottom QR Premium Status Card */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrInitialSubTab('subscription');
+                    setActiveTab('qr');
+                  }}
+                  className="w-full bg-white rounded-2xl p-3.5 border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-[#FFF3E8] flex items-center justify-center shrink-0">
+                      <Crown className="w-6 h-6 text-[#F59E0B] fill-[#FBBF24]" />
                     </div>
-                  );
-                })()}
-              </div>
-
-              {/* Boost Your Business Promo Banner */}
-              <div className="bg-gradient-to-r from-[#FFF3E8] to-[#FFE7D1] rounded-2xl p-4 border border-orange-100 flex items-center justify-between gap-3">
-                <div className="space-y-2">
-                  <p className="text-sm font-extrabold text-[#202124] leading-snug">
-                    {lang === 'bn'
-                      ? 'PenguFood-এ আপনার ব্যবসা বাড়ান'
-                      : 'Boost Your Business with PenguFood'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowTipsModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
-                  >
-                    <span>{lang === 'bn' ? 'টিপস দেখুন' : 'View Tips'}</span>
-                    <span>→</span>
-                  </button>
-                </div>
-
-                {/* Growth Bar + Arrow Illustration */}
-                <svg viewBox="0 0 88 60" className="w-20 h-14 shrink-0" aria-hidden="true">
-                  <rect x="10" y="38" width="12" height="16" rx="2" fill="#FFB27D" />
-                  <rect x="27" y="30" width="12" height="24" rx="2" fill="#FF9248" />
-                  <rect x="44" y="21" width="12" height="33" rx="2" fill="#FF7B28" />
-                  <rect x="61" y="12" width="12" height="42" rx="2" fill="#FF6B1A" />
-                  <path
-                    d="M8 34 L34 22 L52 16 L76 4"
-                    fill="none"
-                    stroke="#E85B0D"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M66 3 L78 3 L75 14"
-                    fill="none"
-                    stroke="#E85B0D"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-extrabold text-[#202124]">
+                          {isQrActive
+                            ? lang === 'bn'
+                              ? 'QR প্রিমিয়াম সক্রিয়'
+                              : 'QR Premium Active'
+                            : lang === 'bn'
+                            ? 'QR প্রিমিয়াম চালু করুন'
+                            : 'QR Premium Inactive'}
+                        </span>
+                        {isQrActive && <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />}
+                      </div>
+                      <p className="text-xs font-medium text-slate-500 truncate">
+                        {isQrActive && qrSub?.expires_at
+                          ? `Expires: ${new Date(qrSub.expires_at).toLocaleDateString('en-GB', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`
+                          : lang === 'bn'
+                          ? '১ মাস ৳২৫০ • ৬ মাস ৳১২০০ • ১ বছর ৳২১০০'
+                          : 'Upgrade from ৳250/month for 0% commission'}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+                </button>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
-        {/* ================= SCREEN 4: ORDERS ================= */}
+        {/* ================= SCREEN 4: UNIFIED ORDERS ================= */}
         {activeTab === 'orders' && (
-          <div>
-            {/* Solid Orange Orders Header */}
-            <div className="bg-[#FF6B1A] text-white px-4 pt-3.5 pb-7 flex items-center justify-between">
-              <div className="flex items-center gap-3">
+          <div className="bg-[#FAFAFA] min-h-[82vh]">
+            {/* Clean White Top Bar matching Mockup Screen 4 */}
+            <div className="sticky top-0 z-30 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  aria-label="Open Navigation"
+                  className="md:hidden w-10 h-10 -ml-2 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('home')}
-                  className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
-                  aria-label="Back to Home"
+                  aria-label="Back to Dashboard"
+                  className="hidden md:flex w-9 h-9 rounded-full hover:bg-slate-100 items-center justify-center text-[#202124] cursor-pointer"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
-                <h2 className="text-lg font-extrabold tracking-tight">
+                <h2 className="text-lg font-extrabold text-[#202124]">
                   {lang === 'bn' ? 'অর্ডারসমূহ' : 'Orders'}
                 </h2>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleToggleAutoPrint}
-                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                     autoPosPrint
-                      ? 'bg-white text-[#FF6B1A]'
-                      : 'bg-white/15 text-white hover:bg-white/25'
+                      ? 'bg-[#FF6B1A] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                   title={lang === 'bn' ? 'অটো POS প্রিন্ট' : 'Auto POS Print'}
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">POS</span>
+                  <span>POS</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowSupportModal(true)}
-                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                  className="w-9 h-9 rounded-full hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
                   aria-label="Partner Support"
                 >
-                  <Headphones className="w-4 h-4 text-white" />
+                  <Headphones className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Rounded White Content Sheet */}
-            <div className="bg-[#FAFAFA] rounded-t-[26px] -mt-4 px-4 pt-4 space-y-3.5 min-h-[75vh]">
-              {/* Filter Tabs */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            <div className="p-4 space-y-3.5">
+              {/* 4 Channel Filter Tabs: All / Dine-in / Takeaway / Delivery */}
+              <div className="grid grid-cols-4 gap-1.5">
                 {(
                   [
                     {
-                      id: 'new' as const,
-                      label: `${lang === 'bn' ? 'নতুন' : 'New'} (${salesMetrics.pendingCount})`,
+                      id: 'all' as const,
+                      label: `${lang === 'bn' ? 'সব' : 'All'} (${unifiedOrdersFeed.counts.all})`,
                     },
                     {
-                      id: 'preparing' as const,
-                      label: `${lang === 'bn' ? 'প্রস্তুত হচ্ছে' : 'Preparing'} (${salesMetrics.preparingCount})`,
+                      id: 'dine_in' as const,
+                      label: `${lang === 'bn' ? 'ডাইন-ইন' : 'Dine-in'} (${unifiedOrdersFeed.counts.dine_in})`,
                     },
                     {
-                      id: 'on_the_way' as const,
-                      label: `${lang === 'bn' ? 'পথে আছে' : 'On the Way'} (${salesMetrics.onTheWayCount})`,
+                      id: 'takeaway' as const,
+                      label: `${lang === 'bn' ? 'টেকঅ্যাওয়ে' : 'Takeaway'} (${unifiedOrdersFeed.counts.takeaway})`,
                     },
                     {
-                      id: 'completed' as const,
-                      label: `${lang === 'bn' ? 'সম্পন্ন' : 'Done'} (${salesMetrics.completedCount})`,
+                      id: 'delivery' as const,
+                      label: `${lang === 'bn' ? 'ডেলিভারি' : 'Delivery'} (${unifiedOrdersFeed.counts.delivery})`,
                     },
                   ]
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setOrderFilter(tab.id)}
-                    className={`px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                      orderFilter === tab.id
-                        ? 'bg-[#FF6B1A] text-white shadow-xs'
-                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+                ).map((tab) => {
+                  const active = orderChannelFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setOrderChannelFilter(tab.id)}
+                      className={`py-2 px-1 rounded-xl text-[11px] font-extrabold text-center transition-all cursor-pointer whitespace-nowrap truncate ${
+                        active
+                          ? 'bg-[#FF6B1A] text-white shadow-xs'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Orders Card List */}
-              {filteredOrders.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-slate-100 p-10 text-center space-y-2 mt-4">
+              {/* Unified Orders Feed */}
+              {unifiedOrdersFeed.entries.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-100 p-10 text-center space-y-2">
                   <ShoppingBag className="w-10 h-10 text-slate-300 mx-auto" />
                   <p className="text-sm font-extrabold text-slate-700">
-                    {lang === 'bn' ? 'এই বিভাগে কোনো অর্ডার নেই' : 'No orders in this tab'}
+                    {lang === 'bn' ? 'এই বিভাগে কোনো অর্ডার নেই' : 'No orders in this channel'}
                   </p>
                   <p className="text-xs text-slate-400">
                     {lang === 'bn'
-                      ? 'গ্রাহক নতুন অর্ডার দিলে সাথে সাথে এখানে চলে আসবে।'
-                      : 'New incoming customer orders will appear right here.'}
+                      ? 'গ্রাহক ডেলিভারি বা QR অর্ডার দিলে সাথে সাথে এখানে চলে আসবে।'
+                      : 'Incoming Dine-in, Takeaway & Delivery orders appear here automatically.'}
                   </p>
                 </div>
               ) : (
-                <div className="space-y-3 pb-4">
-                  {filteredOrders.map((order) => {
-                    const myItems = order.items.filter(
+                <div className="space-y-2.5 pb-4">
+                  {unifiedOrdersFeed.entries.map((entry) => {
+                    if (entry.kind === 'qr') {
+                      const q = entry.qrOrder;
+                      const safeItems = Array.isArray(q.items) ? q.items : [];
+                      const itemCount = safeItems.reduce((s, it) => s + (it.quantity || 1), 0);
+                      const statusStyle =
+                        q.preparation_status === 'new'
+                          ? 'bg-[#FFF0E6] text-[#D95B12]'
+                          : q.preparation_status === 'accepted' ||
+                            q.preparation_status === 'preparing'
+                          ? 'bg-[#EFF6FF] text-[#2563EB]'
+                          : q.preparation_status === 'ready'
+                          ? 'bg-[#DCFCE7] text-[#15803D]'
+                          : q.preparation_status === 'cancelled'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-[#DCFCE7] text-[#15803D]';
+                      const statusLabel =
+                        q.preparation_status === 'new'
+                          ? 'Pending'
+                          : q.preparation_status === 'accepted'
+                          ? 'Accepted'
+                          : q.preparation_status === 'preparing'
+                          ? 'Preparing'
+                          : q.preparation_status === 'ready'
+                          ? 'Ready'
+                          : q.preparation_status === 'cancelled'
+                          ? 'Cancelled'
+                          : 'Completed';
+
+                      return (
+                        <button
+                          key={`qr-${q.id}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedOrderDetails(null);
+                            setSelectedQrOrderDetails(q);
+                          }}
+                          className="w-full bg-white rounded-2xl border border-slate-100 p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-11 h-11 rounded-xl bg-[#FDF1E8] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                              {entry.channel === 'dine_in' ? (
+                                <Armchair className="w-5 h-5" />
+                              ) : (
+                                <ShoppingBag className="w-5 h-5" />
+                              )}
+                            </div>
+
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-sm font-black text-[#202124]">
+                                  #{q.order_code}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    entry.channel === 'dine_in'
+                                      ? 'bg-[#FFF0E6] text-[#D95B12]'
+                                      : 'bg-[#F3E8FF] text-[#7E22CE]'
+                                  }`}
+                                >
+                                  {entry.channel === 'dine_in' ? 'Dine-in' : 'Takeaway'}
+                                </span>
+                              </div>
+                              <p className="text-xs font-semibold text-slate-600 truncate">
+                                {entry.channel === 'dine_in' && q.table_number
+                                  ? `${q.table_number} • ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`
+                                  : `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}
+                              </p>
+                              <p className="text-xs font-extrabold font-mono tabular-nums text-[#202124]">
+                                {formatPrice(q.total_amount)} •{' '}
+                                <span className="text-slate-400 font-sans font-semibold">
+                                  {new Date(q.created_at).toLocaleTimeString([], {
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap ${statusStyle}`}
+                            >
+                              {statusLabel}
+                            </span>
+                            <ChevronRight className="w-4 h-4 text-slate-400" />
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    // Delivery order row
+                    const d = entry.deliveryOrder;
+                    const myItems = d.items.filter(
                       (it) =>
                         it.restaurant_id === restaurant.id ||
                         foods.some((f) => f.id === it.food_id)
                     );
-                    const itemsToShow = myItems.length > 0 ? myItems : order.items;
+                    const itemsToShow = myItems.length > 0 ? myItems : d.items;
+                    const firstItem = itemsToShow[0];
                     const itemCount = itemsToShow.reduce((acc, it) => acc + (it.quantity || 1), 0);
                     const restSubtotal = itemsToShow.reduce(
                       (acc, it) => acc + (it.unit_price || 0) * (it.quantity || 1),
                       0
                     );
-                    const coords = extractOrderCoordinates(order);
+
+                    const delStatusStyle =
+                      d.status === 'pending'
+                        ? 'bg-[#FFF0E6] text-[#D95B12]'
+                        : d.status === 'confirmed' || d.status === 'preparing'
+                        ? 'bg-[#EFF6FF] text-[#2563EB]'
+                        : d.status === 'ready' || d.status === 'out_for_delivery'
+                        ? 'bg-[#DCFCE7] text-[#15803D]'
+                        : d.status === 'cancelled'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-[#DCFCE7] text-[#15803D]';
+                    const delStatusLabel =
+                      d.status === 'pending'
+                        ? 'Pending'
+                        : d.status === 'confirmed'
+                        ? 'Accepted'
+                        : d.status === 'preparing'
+                        ? 'Preparing'
+                        : d.status === 'ready'
+                        ? 'Ready'
+                        : d.status === 'out_for_delivery'
+                        ? 'On the way'
+                        : d.status === 'cancelled'
+                        ? 'Cancelled'
+                        : 'Completed';
 
                     return (
-                      <div
-                        key={order.id}
-                        className="bg-white rounded-2xl border border-slate-100 p-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] space-y-2.5"
+                      <button
+                        key={`del-${d.id}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedQrOrderDetails(null);
+                          setSelectedOrderDetails(d);
+                        }}
+                        className="w-full bg-white rounded-2xl border border-slate-100 p-3.5 shadow-[0_2px_10px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3 text-left hover:border-orange-200 transition-colors cursor-pointer"
                       >
-                        {/* Header Row: Code + Relative Time */}
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-extrabold text-[#202124] font-mono">
-                            #{order.order_code || order.id.slice(-6).toUpperCase()}
-                          </span>
-                          <span className="text-xs font-medium text-slate-400">
-                            {formatRelativeTime(order.created_at)}
-                          </span>
-                        </div>
-
-                        {/* Price & Meta Info + Payment Verification Status */}
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-3 flex-wrap">
-                            <span className="text-xl font-black font-mono text-[#202124]">
-                              {formatPrice(restSubtotal || order.total_amount)}
-                            </span>
-                            <span className="text-xs font-semibold text-slate-500">
-                              {itemCount} {itemCount === 1 ? 'item' : 'items'} •{' '}
-                              {coords ? '1.5 km' : order.delivery_area || 'Local'}
-                            </span>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-11 h-11 rounded-xl bg-[#FFF3E8] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                            <Bike className="w-5 h-5" />
                           </div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
-                                order.payment_method === 'zinipay'
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                  : 'bg-orange-50 text-[#FF6B1A] border border-orange-200'
-                              }`}
-                            >
-                              {order.payment_method === 'zinipay' ? 'ZiniPay Online' : 'COD'}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                                order.payment_status === 'paid' ||
-                                order.payment_status === 'collected' ||
-                                order.payment_status === 'settled'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {(order.payment_status || 'unpaid').toUpperCase()}
-                            </span>
-                            {(!order.payment_status || order.payment_status === 'unpaid') && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  Store.updateOrderPaymentStatus(order.id, 'paid');
-                                }}
-                                className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
-                              >
-                                ✓ Verify Paid
-                              </button>
-                            )}
+
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono text-sm font-black text-[#202124]">
+                                #{d.order_code || d.id.slice(-6).toUpperCase()}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] text-[10px] font-bold">
+                                Delivery
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-slate-600 truncate">
+                              {firstItem
+                                ? `${firstItem.food_name_bn || firstItem.food_name} x${
+                                    firstItem.quantity || 1
+                                  }${
+                                    itemsToShow.length > 1
+                                      ? ` +${itemsToShow.length - 1} more`
+                                      : ''
+                                  }`
+                                : `${itemCount} items`}
+                            </p>
+                            <p className="text-xs font-extrabold font-mono tabular-nums text-[#202124]">
+                              {formatPrice(restSubtotal || d.total_amount)} •{' '}
+                              <span className="text-slate-400 font-sans font-semibold">
+                                {new Date(d.created_at).toLocaleTimeString([], {
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </p>
                           </div>
                         </div>
 
-                        {/* Thumbnails + Optional View Details Link */}
-                        <div className="flex items-center justify-between gap-3 pt-0.5">
-                          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                            {itemsToShow.slice(0, 4).map((it, idx) => {
-                              const matchedFood = foods.find((f) => f.id === it.food_id);
-                              const imgSrc =
-                                matchedFood?.image_url ||
-                                it.image_url ||
-                                'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=160&auto=format&fit=crop&q=80';
-                              return (
-                                <div key={`${it.food_id}-${idx}`} className="relative shrink-0">
-                                  <img
-                                    src={imgSrc}
-                                    alt={it.food_name_bn || it.food_name}
-                                    className="w-14 h-12 rounded-xl object-cover border border-slate-100"
-                                  />
-                                  {it.quantity > 1 && (
-                                    <span className="absolute -top-1.5 -right-1.5 bg-[#202124] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                                      x{it.quantity}
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOrderDetails(order)}
-                            className="text-xs font-bold text-[#FF6B1A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap ${delStatusStyle}`}
                           >
-                            {lang === 'bn' ? 'বিস্তারিত →' : 'View Details →'}
-                          </button>
+                            {delStatusLabel}
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-slate-400" />
                         </div>
-
-                        {/* Action Buttons */}
-                        {order.status === 'pending' ? (
-                          <div className="grid grid-cols-2 gap-2.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateOrderStatus(order.id, 'confirmed')}
-                              className="py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
-                            >
-                              <Check className="w-4 h-4" />
-                              <span>{lang === 'bn' ? 'গ্রহণ করুন' : 'Accept'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdateOrderStatus(
-                                  order.id,
-                                  'cancelled',
-                                  'রেস্তোরাঁ কর্তৃক বাতিল'
-                                )
-                              }
-                              className="py-2.5 rounded-xl bg-white border border-orange-200 hover:bg-rose-50 text-[#FF6B1A] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <X className="w-4 h-4" />
-                              <span>{lang === 'bn' ? 'বাতিল' : 'Reject'}</span>
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
-                            <div className="flex items-center gap-2">
-                              {order.status === 'confirmed' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateOrderStatus(order.id, 'preparing')}
-                                  className="px-3.5 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold cursor-pointer"
-                                >
-                                  {lang === 'bn' ? 'রান্না শুরু করুন' : 'Start Preparing'}
-                                </button>
-                              )}
-                              {order.status === 'preparing' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateOrderStatus(order.id, 'ready')}
-                                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-                                >
-                                  {lang === 'bn' ? 'খাবার প্রস্তুত' : 'Mark Ready'}
-                                </button>
-                              )}
-                              {order.status === 'ready' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleUpdateOrderStatus(order.id, 'out_for_delivery')
-                                  }
-                                  className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer"
-                                >
-                                  {lang === 'bn' ? 'রাইডারকে দিন' : 'Hand to Rider'}
-                                </button>
-                              )}
-                              {order.status === 'out_for_delivery' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateOrderStatus(order.id, 'delivered')}
-                                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-                                >
-                                  {lang === 'bn' ? 'ডেলিভারি সম্পন্ন' : 'Mark Delivered'}
-                                </button>
-                              )}
-                              {order.status === 'delivered' && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  {lang === 'bn' ? 'সম্পন্ন' : 'Delivered'}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handlePrintOrder(order)}
-                                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                title={lang === 'bn' ? 'POS প্রিন্ট' : 'Print Receipt'}
-                              >
-                                <Printer
-                                  className={`w-4 h-4 ${
-                                    printingOrderId === order.id ? 'text-[#FF6B1A]' : ''
-                                  }`}
-                                />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedPosOrder(order)}
-                                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                                title={lang === 'bn' ? 'রসিদ দেখুন' : 'View Receipt'}
-                              >
-                                <FileText className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -2757,6 +2835,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             activeStaffName={restaurant.owner_name || 'Restaurant Staff'}
             onRefresh={refreshQrBundle}
             navigate={navigate}
+            onBackToHome={() => setActiveTab('home')}
             initialSubTab={qrInitialSubTab}
             paymentReturnBanner={qrPaymentReturnBanner}
             onClearPaymentReturnBanner={() => setQrPaymentReturnBanner(null)}
@@ -2772,6 +2851,15 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             activeStaffRole={activeStaffRole}
             activeStaffName={restaurant.owner_name || 'Kitchen Staff'}
             onRefresh={refreshQrBundle}
+            onSelectOrder={({ id, isDeliveryOrder }) => {
+              if (isDeliveryOrder) {
+                const found = restaurantOrders.find((o) => o.id === id);
+                if (found) setSelectedOrderDetails(found);
+              } else {
+                const found = (qrBundle?.qrOrders || []).find((q) => q.id === id);
+                if (found) setSelectedQrOrderDetails(found);
+              }
+            }}
           />
         )}
 
@@ -3202,184 +3290,531 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
         )}
       </main>
 
-      {/* ================= ORDER DETAILS MODAL ================= */}
-      {selectedOrderDetails && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full max-h-[88vh] overflow-y-auto p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-extrabold text-[#202124]">
-                  #{selectedOrderDetails.order_code || selectedOrderDetails.id.slice(-6).toUpperCase()}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {new Date(selectedOrderDetails.created_at).toLocaleString(
-                    lang === 'bn' ? 'bn-BD' : 'en-US'
+      {/* ================= SCREEN 6: UNIFIED ORDER DETAILS MODAL (QR & DELIVERY) ================= */}
+      {(selectedOrderDetails || selectedQrOrderDetails) && (() => {
+        const formatTimerHms = (iso: string) => {
+          const sec = Math.max(0, Math.floor((orderDetailNowMs - new Date(iso).getTime()) / 1000));
+          const h = Math.floor(sec / 3600);
+          const m = Math.floor((sec % 3600) / 60);
+          const s = sec % 60;
+          const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+          return `${pad(h)}:${pad(m)}:${pad(s)}`;
+        };
+
+        if (selectedQrOrderDetails) {
+          const q =
+            qrBundle?.qrOrders?.find((x) => x.id === selectedQrOrderDetails.id) ||
+            selectedQrOrderDetails;
+          const safeItems = Array.isArray(q.items) ? q.items : [];
+          const isPaid = q.payment_status === 'paid';
+          const nextQrAction: { next: KitchenPreparationStatus; label: string } | null =
+            q.preparation_status === 'new'
+              ? {
+                  next: 'accepted',
+                  label: lang === 'bn' ? 'অর্ডার গ্রহণ করুন' : 'Accept Order',
+                }
+              : q.preparation_status === 'accepted'
+              ? {
+                  next: 'preparing',
+                  label: lang === 'bn' ? 'রান্না চলছে হিসেবে চিহ্নিত করুন' : 'Mark as Preparing',
+                }
+              : q.preparation_status === 'preparing'
+              ? {
+                  next: 'ready',
+                  label: lang === 'bn' ? 'খাবার প্রস্তুত হিসেবে চিহ্নিত করুন' : 'Mark Ready',
+                }
+              : q.preparation_status === 'ready'
+              ? {
+                  next: 'completed',
+                  label: lang === 'bn' ? 'অর্ডার সম্পন্ন করুন' : 'Complete Order',
+                }
+              : null;
+
+          return (
+            <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
+              <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl">
+                <div className="sticky top-0 z-10 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQrOrderDetails(null)}
+                      className="w-9 h-9 -ml-1 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-5 h-5" />
+                    </button>
+                    <h3 className="text-base font-extrabold text-[#202124]">
+                      {lang === 'bn' ? 'অর্ডার বিস্তারিত' : 'Order Details'}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  {/* Top Order Code + Live Red Timer */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xl font-black text-[#202124]">
+                      #{q.order_code}
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-[#DC2626] text-white font-mono tabular-nums text-xs font-black inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{formatTimerHms(q.preparing_started_at || q.accepted_at || q.created_at)}</span>
+                    </span>
+                  </div>
+
+                  {/* Channel & Table Card */}
+                  <div className="flex items-start gap-3 pb-3 border-b border-slate-100">
+                    <div className="w-10 h-10 rounded-xl bg-[#FDF1E8] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      {q.order_type === 'dine_in' ? (
+                        <Utensils className="w-5 h-5" />
+                      ) : (
+                        <ShoppingBag className="w-5 h-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-extrabold text-[#202124]">
+                        {q.order_type === 'dine_in'
+                          ? `Dine-in • ${q.table_number || 'Table'}`
+                          : 'Takeaway'}
+                      </p>
+                      <p className="text-xs font-medium text-slate-500">
+                        {new Date(q.created_at).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-GB', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </p>
+                      {q.customer_phone && (
+                        <a
+                          href={`tel:${q.customer_phone}`}
+                          className="text-xs font-mono font-bold text-[#FF6B1A] inline-flex items-center gap-1 pt-0.5"
+                        >
+                          <Phone className="w-3 h-3" />
+                          <span>
+                            {q.customer_name} • {q.customer_phone}
+                          </span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Order Items */}
+                  <div className="space-y-3">
+                    <h4 className="text-sm font-extrabold text-[#202124]">
+                      {lang === 'bn' ? 'অর্ডার আইটেম' : 'Order Items'}
+                    </h4>
+                    <div className="space-y-2.5 divide-y divide-slate-100">
+                      {safeItems.map((it, idx) => {
+                        const matchedFood = foods.find((f) => f.id === it.food_id);
+                        return (
+                          <div
+                            key={`${it.id || idx}`}
+                            className="pt-2.5 first:pt-0 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {matchedFood?.image_url ? (
+                                <img
+                                  src={matchedFood.image_url}
+                                  alt={it.food_name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+                                  <Utensils className="w-4 h-4" />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-bold text-[#202124] truncate">
+                                  {lang === 'bn' ? it.food_name_bn || it.food_name : it.food_name}{' '}
+                                  <span className="font-mono text-slate-500">x{it.quantity}</span>
+                                </p>
+                                {it.special_note && (
+                                  <p className="text-[11px] font-semibold text-[#FF6B1A]">
+                                    {it.special_note}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-[#202124] shrink-0">
+                              {formatPrice(it.total_price)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {q.special_instructions && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
+                      নোট: {q.special_instructions}
+                    </div>
                   )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOrderDetails(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[#202124]">
-                  {selectedOrderDetails.customer_name}
-                </span>
-                <a
-                  href={`tel:${selectedOrderDetails.customer_phone}`}
-                  className="font-mono font-bold text-[#FF6B1A] flex items-center gap-1"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  {selectedOrderDetails.customer_phone}
-                </a>
-              </div>
-              <p className="text-slate-600">
-                {selectedOrderDetails.delivery_area} — {selectedOrderDetails.delivery_address}
-              </p>
-              {(() => {
-                const coords = extractOrderCoordinates(selectedOrderDetails);
-                if (!coords) return null;
-                return (
-                  <a
-                    href={getGoogleMapsSearchUrl(coords.latitude, coords.longitude)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline pt-1"
-                  >
-                    <Navigation className="w-3.5 h-3.5" />
-                    <span>{formatGoogleMapsCoords(coords.latitude, coords.longitude)}</span>
-                  </a>
-                );
-              })()}
-              {selectedOrderDetails.special_instructions && (
-                <p className="text-amber-700 font-semibold pt-1">
-                  নোট: {selectedOrderDetails.special_instructions}
-                </p>
-              )}
-              <div className="pt-2 mt-1 border-t border-slate-200/70 flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-slate-600">Payment:</span>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-extrabold text-slate-800">
-                    {selectedOrderDetails.payment_method === 'zinipay'
-                      ? 'Online Payment (ZiniPay)'
-                      : 'Cash on Delivery (COD)'}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
-                      selectedOrderDetails.payment_status === 'paid' ||
-                      selectedOrderDetails.payment_status === 'collected' ||
-                      selectedOrderDetails.payment_status === 'settled'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {(selectedOrderDetails.payment_status || 'unpaid').toUpperCase()}
-                  </span>
+                  {/* Summary & Payment Status Rows */}
+                  <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2.5 text-xs border border-slate-100">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}
+                      </span>
+                      <span className="font-mono tabular-nums text-sm font-black text-[#202124]">
+                        {formatPrice(q.total_amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {lang === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}
+                      </span>
+                      <span className="font-bold text-[#202124]">
+                        {q.payment_method === 'cash_at_counter'
+                          ? 'Cash at Counter'
+                          : 'Online (bKash / ZiniPay)'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস' : 'Payment Status'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                            isPaid
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-[#FEE2E2] text-[#DC2626]'
+                          }`}
+                        >
+                          {isPaid ? 'Paid' : 'Unpaid'}
+                        </span>
+                        {!isPaid && activeStaffRole !== 'kitchen_staff' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await QrPremiumClient.confirmCashAtCounter({
+                                orderId: q.id,
+                                restaurantId: restaurant.id,
+                                actorRole: activeStaffRole,
+                                actorName: restaurant.owner_name || 'Staff',
+                              });
+                              if (res.success) {
+                                setActionSuccessMsg('পেমেন্ট Paid হিসেবে নিশ্চিত হয়েছে!');
+                                refreshQrBundle();
+                                setTimeout(() => setActionSuccessMsg(''), 3000);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
+                          >
+                            ✓ Confirm Paid
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Primary Action Button */}
+                  {nextQrAction && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await QrPremiumClient.updatePreparationStatus({
+                          orderId: q.id,
+                          restaurantId: restaurant.id,
+                          newStatus: nextQrAction.next,
+                          actorRole: activeStaffRole,
+                          actorName: restaurant.owner_name || 'Staff',
+                        });
+                        if (res.success) {
+                          setActionSuccessMsg(`অর্ডার স্ট্যাটাস আপডেট হয়েছে: ${nextQrAction.label}`);
+                          refreshQrBundle();
+                          setTimeout(() => setActionSuccessMsg(''), 3000);
+                        }
+                      }}
+                      className="w-full min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                    >
+                      <Check className="w-4 h-4 stroke-[2.6]" />
+                      <span>{nextQrAction.label}</span>
+                    </button>
+                  )}
                 </div>
-                {(!selectedOrderDetails.payment_status ||
-                  selectedOrderDetails.payment_status === 'unpaid') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const updated = Store.updateOrderPaymentStatus(
-                        selectedOrderDetails.id,
-                        'paid'
-                      );
-                      if (updated) setSelectedOrderDetails({ ...updated });
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
-                  >
-                    ✓ Verify & Mark PAID
-                  </button>
-                )}
               </div>
             </div>
+          );
+        }
 
-            <div className="space-y-2 divide-y divide-slate-100">
-              {selectedOrderDetails.items.map((it, idx) => (
-                <div key={idx} className="pt-2 flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#202124]">
-                    {it.quantity}x {it.food_name_bn || it.food_name}
-                  </span>
-                  <span className="font-mono font-bold text-slate-700">
-                    {formatPrice((it.unit_price || 0) * (it.quantity || 1))}
-                  </span>
+        if (selectedOrderDetails) {
+          const d =
+            restaurantOrders.find((x) => x.id === selectedOrderDetails.id) || selectedOrderDetails;
+          const myItems = d.items.filter(
+            (it) => it.restaurant_id === restaurant.id || foods.some((f) => f.id === it.food_id)
+          );
+          const itemsToShow = myItems.length > 0 ? myItems : d.items;
+          const restSubtotal = itemsToShow.reduce(
+            (acc, it) => acc + (it.unit_price || 0) * (it.quantity || 1),
+            0
+          );
+          const isPaid =
+            d.payment_status === 'paid' ||
+            d.payment_status === 'collected' ||
+            d.payment_status === 'settled';
+          const nextDeliveryAction: { next: OrderStatus; label: string } | null =
+            d.status === 'pending'
+              ? { next: 'confirmed', label: lang === 'bn' ? 'অর্ডার গ্রহণ করুন' : 'Accept Order' }
+              : d.status === 'confirmed'
+              ? {
+                  next: 'preparing',
+                  label: lang === 'bn' ? 'রান্না চলছে হিসেবে চিহ্নিত করুন' : 'Mark as Preparing',
+                }
+              : d.status === 'preparing'
+              ? { next: 'ready', label: lang === 'bn' ? 'খাবার প্রস্তুত' : 'Mark Ready' }
+              : d.status === 'ready'
+              ? {
+                  next: 'out_for_delivery',
+                  label: lang === 'bn' ? 'রাইডারকে দিন' : 'Hand to Rider',
+                }
+              : d.status === 'out_for_delivery'
+              ? { next: 'delivered', label: lang === 'bn' ? 'ডেলিভারি সম্পন্ন' : 'Mark Delivered' }
+              : null;
+
+          return (
+            <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
+              <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl">
+                <div className="sticky top-0 z-10 bg-white px-4 h-14 flex items-center justify-between border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrderDetails(null)}
+                      className="w-9 h-9 -ml-1 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#202124] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-5 h-5" />
+                    </button>
+                    <h3 className="text-base font-extrabold text-[#202124]">
+                      {lang === 'bn' ? 'অর্ডার বিস্তারিত' : 'Order Details'}
+                    </h3>
+                  </div>
                 </div>
-              ))}
-            </div>
 
-            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => handlePrintOrder(selectedOrderDetails)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>POS Print</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const ord = selectedOrderDetails;
-                  setSelectedOrderDetails(null);
-                  setSelectedPosOrder(ord);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <FileText className="w-4 h-4" />
-                <span>View Receipt</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                <div className="p-5 space-y-4">
+                  {/* Top Code + Live Timer */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xl font-black text-[#202124]">
+                      #{d.order_code || d.id.slice(-6).toUpperCase()}
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-[#DC2626] text-white font-mono tabular-nums text-xs font-black inline-flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{formatTimerHms(d.created_at)}</span>
+                    </span>
+                  </div>
 
-      {/* ================= TIPS MODAL ================= */}
-      {showTipsModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-[#202124]">
-                {lang === 'bn' ? 'বিক্রয় বাড়ানোর টিপস' : 'Growth Tips'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowTipsModal(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+                  {/* Delivery Channel & Customer Info */}
+                  <div className="flex items-start gap-3 pb-3 border-b border-slate-100">
+                    <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+                      <Truck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5 text-xs">
+                      <p className="text-sm font-extrabold text-[#202124]">
+                        Delivery • {d.customer_name}
+                      </p>
+                      <p className="text-slate-500">
+                        {new Date(d.created_at).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-GB', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </p>
+                      <p className="text-slate-600">
+                        {d.delivery_area} — {d.delivery_address}
+                      </p>
+                      <div className="flex items-center gap-3 pt-0.5 flex-wrap">
+                        <a
+                          href={`tel:${d.customer_phone}`}
+                          className="font-mono font-bold text-[#FF6B1A] inline-flex items-center gap-1"
+                        >
+                          <Phone className="w-3 h-3" />
+                          <span>{d.customer_phone}</span>
+                        </a>
+                        {(() => {
+                          const coords = extractOrderCoordinates(d);
+                          if (!coords) return null;
+                          return (
+                            <a
+                              href={getGoogleMapsSearchUrl(coords.latitude, coords.longitude)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline"
+                            >
+                              <Navigation className="w-3 h-3" />
+                              <span>{formatGoogleMapsCoords(coords.latitude, coords.longitude)}</span>
+                            </a>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Order Items */}
+                  <div className="space-y-3">
+                    <h4 className="text-sm font-extrabold text-[#202124]">
+                      {lang === 'bn' ? 'অর্ডার আইটেম' : 'Order Items'}
+                    </h4>
+                    <div className="space-y-2.5 divide-y divide-slate-100">
+                      {itemsToShow.map((it, idx) => {
+                        const matchedFood = foods.find((f) => f.id === it.food_id);
+                        const thumb = matchedFood?.image_url || it.image_url;
+                        return (
+                          <div
+                            key={idx}
+                            className="pt-2.5 first:pt-0 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {thumb ? (
+                                <img
+                                  src={thumb}
+                                  alt={it.food_name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+                                  <Utensils className="w-4 h-4" />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-bold text-[#202124] truncate">
+                                  {it.food_name_bn || it.food_name}{' '}
+                                  <span className="font-mono text-slate-500">x{it.quantity}</span>
+                                </p>
+                              </div>
+                            </div>
+                            <span className="font-mono tabular-nums text-xs sm:text-sm font-extrabold text-[#202124] shrink-0">
+                              {formatPrice((it.unit_price || 0) * (it.quantity || 1))}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {d.special_instructions && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
+                      নোট: {d.special_instructions}
+                    </div>
+                  )}
+
+                  {/* Summary & Payment Status Rows */}
+                  <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2.5 text-xs border border-slate-100">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}
+                      </span>
+                      <span className="font-mono tabular-nums text-sm font-black text-[#202124]">
+                        {formatPrice(restSubtotal || d.total_amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {lang === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}
+                      </span>
+                      <span className="font-bold text-[#202124]">
+                        {d.payment_method === 'zinipay'
+                          ? 'Online (ZiniPay)'
+                          : 'Cash on Delivery (COD)'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">
+                        {lang === 'bn' ? 'পেমেন্ট স্ট্যাটাস' : 'Payment Status'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                            isPaid
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-[#FEE2E2] text-[#DC2626]'
+                          }`}
+                        >
+                          {isPaid ? 'Paid' : 'Unpaid'}
+                        </span>
+                        {!isPaid && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = Store.updateOrderPaymentStatus(d.id, 'paid');
+                              if (updated) setSelectedOrderDetails({ ...updated });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
+                          >
+                            ✓ Verify Paid
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* POS Print + Receipt */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePrintOrder(d)}
+                      className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#202124] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer
+                        className={`w-4 h-4 ${
+                          printingOrderId === d.id ? 'text-[#FF6B1A]' : ''
+                        }`}
+                      />
+                      <span>POS Print</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedOrderDetails(null);
+                        setSelectedPosOrder(d);
+                      }}
+                      className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#202124] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>View Receipt</span>
+                    </button>
+                  </div>
+
+                  {/* Primary Action Button */}
+                  {nextDeliveryAction && (
+                    <div className="flex gap-2">
+                      {d.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleUpdateOrderStatus(
+                              d.id,
+                              'cancelled',
+                              'রেস্তোরাঁ কর্তৃক বাতিল'
+                            );
+                            setSelectedOrderDetails(null);
+                          }}
+                          className="px-4 min-h-[48px] rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-extrabold cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'বাতিল' : 'Reject'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateOrderStatus(d.id, nextDeliveryAction.next)}
+                        className="flex-1 min-h-[48px] py-3.5 px-4 rounded-2xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                      >
+                        <Check className="w-4 h-4 stroke-[2.6]" />
+                        <span>{nextDeliveryAction.label}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-            <ul className="space-y-2.5 text-xs text-slate-700 leading-relaxed">
-              <li className="p-3 rounded-xl bg-orange-50/70 border border-orange-100 font-semibold">
-                ১. প্রতিটি খাবারের স্পষ্ট ছবি ও সঠিক মূল্য যুক্ত করুন — এতে অর্ডার ৪০% বাড়ে।
-              </li>
-              <li className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100 font-semibold">
-                ২. জনপ্রিয় খাবারে ১০%-২০% ডিসকাউন্ট দিলে গ্রাহক হোমপেজ থেকেই সহজে খুঁজে পায়।
-              </li>
-              <li className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 font-semibold">
-                ৩. পিক আওয়ারে দ্রুত অর্ডার গ্রহণ (Accept) করে স্ট্যাটাস আপডেট রাখুন।
-              </li>
-            </ul>
-            <button
-              type="button"
-              onClick={() => {
-                setShowTipsModal(false);
-                setActiveTab('menu');
-              }}
-              className="w-full py-2.5 rounded-xl bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer"
-            >
-              {lang === 'bn' ? 'মেন্যুতে যান' : 'Go to Menu'}
-            </button>
-          </div>
-        </div>
-      )}
+          );
+        }
+
+        return null;
+      })()}
 
       {/* ================= PARTNER SUPPORT MODAL ================= */}
       {showSupportModal && (
@@ -4235,78 +4670,80 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
         onClose={() => setSelectedPosOrder(null)}
       />
 
-      {/* Mobile Fixed Bottom Navigation (Matches Screens 3-8) */}
-      <nav
-        aria-label={lang === 'bn' ? 'রেস্তোরাঁ নেভিগেশন' : 'Partner Navigation'}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.05)] pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
-          {[
-            {
-              id: 'home' as const,
-              label: lang === 'bn' ? 'হোম' : 'Home',
-              icon: StoreIcon,
-              badge: null,
-            },
-            {
-              id: 'orders' as const,
-              label: lang === 'bn' ? 'অর্ডার' : 'Orders',
-              icon: ShoppingBag,
-              badge: salesMetrics.pendingCount > 0 ? salesMetrics.pendingCount : null,
-            },
-            {
-              id: 'menu' as const,
-              label: lang === 'bn' ? 'মেন্যু' : 'Menu',
-              icon: UtensilsCrossed,
-              badge: null,
-            },
-            {
-              id: 'analytics' as const,
-              label: lang === 'bn' ? 'বিক্রি' : 'Analytics',
-              icon: TrendingUp,
-              badge: null,
-            },
-            {
-              id: 'wallet' as const,
-              label: lang === 'bn' ? 'ওয়ালেট' : 'Wallet',
-              icon: Wallet,
-              badge: null,
-            },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (typeof window !== 'undefined') {
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }
-                }}
-                className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative ${
-                  isActive
-                    ? 'text-[#FF6B1A] font-extrabold'
-                    : 'text-slate-500 hover:text-[#202124]'
-                }`}
-              >
-                <div className="relative">
-                  <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-                  {typeof tab.badge === 'number' && (
-                    <span className="absolute -top-1.5 -right-2 bg-[#FF6B1A] text-white text-[9px] font-black font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
-                      {tab.badge > 99 ? '99+' : tab.badge}
-                    </span>
-                  )}
-                </div>
-                <span className="text-[10px] leading-none whitespace-nowrap shrink-0">
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Mobile Fixed 4-Tab Bottom Navigation matching Mockup Screens 1 & 4 */}
+      {activeStaffRole !== 'kitchen_staff' && (
+        <nav
+          aria-label={lang === 'bn' ? 'রেস্তোরাঁ নেভিগেশন' : 'Partner Navigation'}
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.05)] pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-4 h-16 max-w-lg mx-auto">
+            {(() => {
+              const qrPendingCount = (qrBundle?.qrOrders || []).filter(
+                (o) => o.preparation_status === 'new'
+              ).length;
+              const totalNewOrdersCount = salesMetrics.pendingCount + qrPendingCount;
+              return [
+                {
+                  id: 'home' as const,
+                  label: lang === 'bn' ? 'ড্যাশবোর্ড' : 'Home',
+                  icon: HomeIcon,
+                  badge: null,
+                },
+                {
+                  id: 'orders' as const,
+                  label: lang === 'bn' ? 'অর্ডার' : 'Orders',
+                  icon: ShoppingCart,
+                  badge: totalNewOrdersCount > 0 ? totalNewOrdersCount : null,
+                },
+                {
+                  id: 'menu' as const,
+                  label: lang === 'bn' ? 'মেন্যু' : 'Menu',
+                  icon: ClipboardList,
+                  badge: null,
+                },
+                {
+                  id: 'settings' as const,
+                  label: lang === 'bn' ? 'সেটিংস' : 'Settings',
+                  icon: Settings,
+                  badge: null,
+                },
+              ];
+            })().map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (typeof window !== 'undefined') {
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-1 py-1 transition-colors cursor-pointer relative ${
+                    isActive
+                      ? 'text-[#FF6B1A] font-extrabold'
+                      : 'text-slate-500 hover:text-[#202124]'
+                  }`}
+                >
+                  <div className="relative">
+                    <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+                    {typeof tab.badge === 'number' && (
+                      <span className="absolute -top-1.5 -right-2.5 bg-[#FF4D2D] text-white text-[9px] font-black font-mono tabular-nums px-1 min-w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                        {tab.badge > 99 ? '99+' : tab.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] leading-none whitespace-nowrap shrink-0">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

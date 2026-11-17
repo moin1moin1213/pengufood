@@ -69,7 +69,12 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
     if (typeof window !== 'undefined') {
       try {
         const raw = localStorage.getItem(SESSION_QR_ORDERS_KEY);
-        if (raw) return JSON.parse(raw);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.map(String).filter(Boolean);
+          }
+        }
       } catch {
         // ignore
       }
@@ -139,13 +144,14 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
     });
     const list = Array.from(foodMap.values());
     return list.filter((f) => {
+      if (!f) return false;
       if (selectedCategoryId !== 'all' && f.category_id !== selectedCategoryId) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         return (
-          f.name.toLowerCase().includes(q) ||
-          (f.name_bn && f.name_bn.toLowerCase().includes(q)) ||
-          (f.description && f.description.toLowerCase().includes(q))
+          (f.name || '').toLowerCase().includes(q) ||
+          (f.name_bn || '').toLowerCase().includes(q) ||
+          (f.description || '').toLowerCase().includes(q)
         );
       }
       return true;
@@ -154,13 +160,15 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
 
   // Orders placed from this table or session
   const tableOrSessionOrders = useMemo(() => {
-    const list = scanData?.recentOrders || [];
+    const list = Array.isArray(scanData?.recentOrders) ? scanData.recentOrders : [];
     const tableNum = scanData?.table?.table_number;
+    const safeMyIds = Array.isArray(myOrderIds) ? myOrderIds : [];
     return list.filter(
       (o) =>
-        myOrderIds.includes(o.id) ||
-        myOrderIds.includes(o.order_code) ||
-        (tableNum && o.table_number === tableNum)
+        o &&
+        (safeMyIds.includes(o.id) ||
+          safeMyIds.includes(o.order_code) ||
+          (tableNum && o.table_number === tableNum))
     );
   }, [scanData?.recentOrders, scanData?.table?.table_number, myOrderIds]);
 
@@ -542,8 +550,8 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-600 mt-1">
-                      {ord.items
-                        .map((i) => `${lang === 'bn' ? i.food_name_bn : i.food_name} ×${i.quantity}`)
+                      {(Array.isArray(ord.items) ? ord.items : [])
+                        .map((i) => `${lang === 'bn' ? i.food_name_bn || i.food_name : i.food_name} ×${i.quantity}`)
                         .join(', ')}
                     </p>
                   </div>
@@ -757,6 +765,38 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
             );
           })}
         </div>
+
+        {restaurantFoods.length === 0 && (
+          <div className="bg-white p-8 rounded-2xl border border-slate-200/90 text-center space-y-2.5">
+            <Utensils className="w-8 h-8 text-slate-300 mx-auto" />
+            <p className="text-sm font-black text-[#202124]">
+              {lang === 'bn'
+                ? 'এই মুহূর্তে কোনো খাবার প্রদর্শিত হচ্ছে না'
+                : 'No menu items available right now'}
+            </p>
+            <p className="text-xs text-slate-500">
+              {searchQuery.trim()
+                ? lang === 'bn'
+                  ? 'অন্য নামে খুঁজে দেখুন অথবা সব খাবার সিলেক্ট করুন।'
+                  : 'Try another search term or view all items.'
+                : lang === 'bn'
+                ? 'রেস্তোরাঁ এখনও মেন্যু যুক্ত করছে বা রিফ্রেশ করুন।'
+                : 'Menu items may still be loading or updating.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategoryId('all');
+                refreshScanState();
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-[#202124] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'মেন্যু রিফ্রেশ করুন' : 'Refresh Menu'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Floating Bottom Cart Bar */}
