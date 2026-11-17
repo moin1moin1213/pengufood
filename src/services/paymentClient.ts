@@ -7,6 +7,11 @@ import {
   ZiniPayChannel,
 } from '../types';
 import { safeResponseJson } from '../utils/safeFetch';
+import {
+  PRODUCTION_API_ORIGIN,
+  resilientFetch,
+  shouldAllowProdFailover,
+} from './apiBase';
 import { Store } from './store';
 
 export interface PreorderSlotAvailability {
@@ -24,7 +29,7 @@ export interface PreorderSlotAvailability {
 export const PaymentClient = {
   async fetchPreorderSlots(dateStr: string): Promise<PreorderSlotAvailability[]> {
     try {
-      const res = await fetch(`/api/payments/slots?date=${encodeURIComponent(dateStr)}`);
+      const res = await resilientFetch(`/api/payments/slots?date=${encodeURIComponent(dateStr)}`);
       const { data } = await safeResponseJson<{ success?: boolean; slots?: PreorderSlotAvailability[] }>(res);
       if (data?.success && Array.isArray(data.slots)) {
         return data.slots;
@@ -100,15 +105,19 @@ export const PaymentClient = {
     paymentUrl?: string;
     transaction?: PaymentTransaction;
   }> {
-    try {
-      const res = await fetch('/api/payments/zinipay/create', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(params),
-      });
+    let lastErrorMessage =
+      'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
+
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(params),
+    };
+
+    const parseCreateResponse = async (res: Response) => {
       const { data, isHtml } = await safeResponseJson<{
         success?: boolean;
         message?: string;
@@ -116,42 +125,113 @@ export const PaymentClient = {
         paymentUrl?: string;
         transaction?: PaymentTransaction;
       }>(res);
+      return { res, data, isHtml };
+    };
 
-      if (!data || isHtml) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        let { res, data, isHtml } = await parseCreateResponse(
+          await resilientFetch('/api/payments/zinipay/create', requestInit)
+        );
+
+        if ((!data || isHtml || res.status === 502 || res.status === 503 || res.status === 504) && shouldAllowProdFailover()) {
+          try {
+            const prodRes = await fetch(`${PRODUCTION_API_ORIGIN}/api/payments/zinipay/create`, {
+              ...requestInit,
+              credentials: 'omit',
+            });
+            ({ res, data, isHtml } = await parseCreateResponse(prodRes));
+          } catch {
+            // fall through to retry logic
+          }
+        }
+
+        if ((res.status === 502 || res.status === 503 || res.status === 504 || isHtml) && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          continue;
+        }
+
+        if (!data || isHtml) {
+          return {
+            success: false,
+            message:
+              'অনলাইন পেমেন্ট গেটওয়ে এই মুহূর্তে পাওয়া যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন অথবা ক্যাশ অন ডেলিভারি (COD) নির্বাচন করুন।',
+          };
+        }
+
+        if (!res.ok || !data.success) {
+          return {
+            success: false,
+            message: data.message || 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।',
+          };
+        }
+
+        if (data.transaction) {
+          Store.applyVerifiedPaymentToOrder(params.orderCode, {
+            payment_status: data.transaction.status as PaymentStatus,
+            invoice_id: data.invoiceId,
+            payment_gateway_method: data.transaction.payment_method,
+          });
+        }
+
         return {
-          success: false,
-          message:
-            'অনলাইন পেমেন্ট গেটওয়ে এই মুহূর্তে পাওয়া যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর চেষ্টা করুন অথবা ক্যাশ অন ডেলিভারি (COD) নির্বাচন করুন।',
+          success: true,
+          invoiceId: data.invoiceId,
+          paymentUrl: data.paymentUrl,
+          transaction: data.transaction,
         };
+      } catch (err: any) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          lastErrorMessage =
+            'আপনার ডিভাইসে ইন্টারনেট সংযোগ নেই। ইন্টারনেট চালু করে আবার চেষ্টা করুন।';
+          break;
+        }
+        if (shouldAllowProdFailover()) {
+          try {
+            const prodRes = await fetch(`${PRODUCTION_API_ORIGIN}/api/payments/zinipay/create`, {
+              ...requestInit,
+              credentials: 'omit',
+            });
+            const { res, data, isHtml } = await parseCreateResponse(prodRes);
+            if (data && !isHtml) {
+              if (!res.ok || !data.success) {
+                return {
+                  success: false,
+                  message: data.message || 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।',
+                };
+              }
+              if (data.transaction) {
+                Store.applyVerifiedPaymentToOrder(params.orderCode, {
+                  payment_status: data.transaction.status as PaymentStatus,
+                  invoice_id: data.invoiceId,
+                  payment_gateway_method: data.transaction.payment_method,
+                });
+              }
+              return {
+                success: true,
+                invoiceId: data.invoiceId,
+                paymentUrl: data.paymentUrl,
+                transaction: data.transaction,
+              };
+            }
+          } catch {
+            // fall through to retry logic
+          }
+        }
+        if (err?.message && !/failed to fetch|networkerror|load failed/i.test(String(err.message))) {
+          lastErrorMessage = `সার্ভারের সাথে সংযোগে সমস্যা হয়েছে (${err.message})। অনুগ্রহ করে আবার চেষ্টা করুন।`;
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          continue;
+        }
       }
-
-      if (!res.ok || !data.success) {
-        return {
-          success: false,
-          message: data.message || 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।',
-        };
-      }
-
-      if (data.transaction) {
-        Store.applyVerifiedPaymentToOrder(params.orderCode, {
-          payment_status: data.transaction.status as PaymentStatus,
-          invoice_id: data.invoiceId,
-          payment_gateway_method: data.transaction.payment_method,
-        });
-      }
-
-      return {
-        success: true,
-        invoiceId: data.invoiceId,
-        paymentUrl: data.paymentUrl,
-        transaction: data.transaction,
-      };
-    } catch {
-      return {
-        success: false,
-        message: 'সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
-      };
     }
+
+    return {
+      success: false,
+      message: lastErrorMessage,
+    };
   },
 
   async recordCodOrderTransaction(params: {
@@ -166,7 +246,7 @@ export const PaymentClient = {
     transaction?: PaymentTransaction;
   }> {
     try {
-      const res = await fetch('/api/payments/zinipay/create', {
+      const res = await resilientFetch('/api/payments/zinipay/create', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -218,16 +298,30 @@ export const PaymentClient = {
     transaction?: PaymentTransaction;
     message?: string;
   }> {
-    try {
-      const res = await fetch(`/api/payments/invoice/${encodeURIComponent(invoiceId)}`, {
-        headers: { Accept: 'application/json' },
-      });
+    const path = `/api/payments/invoice/${encodeURIComponent(invoiceId)}`;
+    const fetchInvoiceFrom = async (url: string, omitCreds = false) => {
+      const res = omitCreds
+        ? await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'omit' })
+        : await resilientFetch(url, { headers: { Accept: 'application/json' } });
       const { data, isHtml } = await safeResponseJson<{
         success?: boolean;
         liveApiConfigured?: boolean;
         transaction?: PaymentTransaction;
         message?: string;
       }>(res);
+      return { res, data, isHtml };
+    };
+
+    try {
+      let { res, data, isHtml } = await fetchInvoiceFrom(path);
+
+      if ((!data || isHtml || !res.ok || !data.success) && shouldAllowProdFailover()) {
+        try {
+          ({ res, data, isHtml } = await fetchInvoiceFrom(`${PRODUCTION_API_ORIGIN}${path}`, true));
+        } catch {
+          // keep original result
+        }
+      }
 
       if (!data || isHtml || !res.ok || !data.success) {
         return { success: false, message: data?.message || 'ইনভয়েস পাওয়া যায়নি।' };
@@ -239,6 +333,21 @@ export const PaymentClient = {
         message: data.message,
       };
     } catch {
+      if (shouldAllowProdFailover()) {
+        try {
+          const { res, data, isHtml } = await fetchInvoiceFrom(`${PRODUCTION_API_ORIGIN}${path}`, true);
+          if (data && !isHtml && res.ok && data.success) {
+            return {
+              success: true,
+              liveApiConfigured: data.liveApiConfigured,
+              transaction: data.transaction,
+              message: data.message,
+            };
+          }
+        } catch {
+          // ignore
+        }
+      }
       return { success: false, message: 'ইনভয়েস তথ্য লোড করতে সমস্যা হয়েছে।' };
     }
   },
@@ -260,26 +369,16 @@ export const PaymentClient = {
     messageEn: string;
     transaction?: PaymentTransaction;
   }> {
-    try {
-      const res = await fetch('/api/payments/zinipay/verify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(params),
-      });
-      const { data, isHtml } = await safeResponseJson<Record<string, any>>(res);
+    const requestInit: RequestInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(params),
+    };
 
-      if (!data || isHtml) {
-        return {
-          success: false,
-          status: 'pending',
-          messageBn: 'পেমেন্ট সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
-          messageEn: 'Payment verification server is temporarily unreachable.',
-        };
-      }
-
+    const applyVerifyPayload = (data: Record<string, any>) => {
       if (data.transaction) {
         Store.applyVerifiedPaymentToOrder(data.transaction.order_code, {
           payment_status: data.status as PaymentStatus,
@@ -306,14 +405,80 @@ export const PaymentClient = {
         messageEn: data.messageEn || 'Payment verification completed.',
         transaction: data.transaction,
       };
-    } catch {
-      return {
-        success: false,
-        status: 'unpaid',
-        messageBn: 'পেমেন্ট যাচাই করতে সার্ভার ত্রুটি হয়েছে।',
-        messageEn: 'Server verification error',
-      };
+    };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        let res = await resilientFetch('/api/payments/zinipay/verify', requestInit);
+        let { data, isHtml } = await safeResponseJson<Record<string, any>>(res);
+
+        const isInvoiceMissingLocally =
+          res.status === 404 ||
+          (!data?.success && /not found|পাওয়া যায়নি/i.test(String(data?.messageEn || data?.messageBn || '')));
+
+        if (
+          (!data || isHtml || res.status === 502 || res.status === 503 || res.status === 504 || isInvoiceMissingLocally) &&
+          shouldAllowProdFailover()
+        ) {
+          try {
+            const prodRes = await fetch(`${PRODUCTION_API_ORIGIN}/api/payments/zinipay/verify`, {
+              ...requestInit,
+              credentials: 'omit',
+            });
+            const prodParsed = await safeResponseJson<Record<string, any>>(prodRes);
+            if (prodParsed.data && !prodParsed.isHtml) {
+              res = prodRes;
+              data = prodParsed.data;
+              isHtml = prodParsed.isHtml;
+            }
+          } catch {
+            // keep local result
+          }
+        }
+
+        if ((res.status === 502 || res.status === 503 || res.status === 504 || isHtml) && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+
+        if (!data || isHtml) {
+          return {
+            success: false,
+            status: 'pending',
+            messageBn: 'পেমেন্ট সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            messageEn: 'Payment verification server is temporarily unreachable.',
+          };
+        }
+
+        return applyVerifyPayload(data);
+      } catch {
+        if (shouldAllowProdFailover()) {
+          try {
+            const prodRes = await fetch(`${PRODUCTION_API_ORIGIN}/api/payments/zinipay/verify`, {
+              ...requestInit,
+              credentials: 'omit',
+            });
+            const { data, isHtml } = await safeResponseJson<Record<string, any>>(prodRes);
+            if (data && !isHtml) {
+              return applyVerifyPayload(data);
+            }
+          } catch {
+            // fall through
+          }
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+      }
     }
+
+    return {
+      success: false,
+      status: 'unpaid',
+      messageBn: 'পেমেন্ট যাচাই করতে সার্ভার ত্রুটি হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
+      messageEn: 'Server verification error',
+    };
   },
 
   async refundPayment(params: {
@@ -327,7 +492,7 @@ export const PaymentClient = {
     transaction?: PaymentTransaction;
   }> {
     try {
-      const res = await fetch('/api/payments/zinipay/refund', {
+      let res = await resilientFetch('/api/payments/zinipay/refund', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -335,7 +500,28 @@ export const PaymentClient = {
         },
         body: JSON.stringify(params),
       });
-      const { data, isHtml } = await safeResponseJson<Record<string, any>>(res);
+      let { data, isHtml } = await safeResponseJson<Record<string, any>>(res);
+      if ((!data || isHtml || res.status === 404) && shouldAllowProdFailover()) {
+        try {
+          const prodRes = await fetch(`${PRODUCTION_API_ORIGIN}/api/payments/zinipay/refund`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(params),
+            credentials: 'omit',
+          });
+          const prodParsed = await safeResponseJson<Record<string, any>>(prodRes);
+          if (prodParsed.data && !prodParsed.isHtml) {
+            res = prodRes;
+            data = prodParsed.data;
+            isHtml = prodParsed.isHtml;
+          }
+        } catch {
+          // ignore
+        }
+      }
       if (!data || isHtml) {
         return {
           success: false,
@@ -374,7 +560,7 @@ export const PaymentClient = {
     auditLogs: PaymentAuditLog[];
   }> {
     try {
-      const res = await fetch('/api/payments/transactions', {
+      const res = await resilientFetch('/api/payments/transactions', {
         headers: { Accept: 'application/json' },
       });
       const { data } = await safeResponseJson<{
