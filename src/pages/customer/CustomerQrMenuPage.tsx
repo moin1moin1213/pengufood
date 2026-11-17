@@ -287,19 +287,6 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F3F4F6] flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-14 h-14 rounded-2xl bg-[#FF6B1A]/10 text-[#FF6B1A] flex items-center justify-center animate-pulse mb-3">
-          <QrCode className="w-7 h-7" />
-        </div>
-        <p className="text-sm font-extrabold text-[#202124]">
-          {lang === 'bn' ? 'ডিজিটাল QR মেন্যু লোড হচ্ছে...' : 'Loading Digital QR Menu...'}
-        </p>
-      </div>
-    );
-  }
-
   const restName =
     (lang === 'bn'
       ? restaurant?.name_bn || restaurant?.name
@@ -324,6 +311,19 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
       document.title = `${restName} — Digital Menu`;
     }
   }, [restName]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F3F4F6] flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-[#FF6B1A]/10 text-[#FF6B1A] flex items-center justify-center animate-pulse mb-3">
+          <QrCode className="w-7 h-7" />
+        </div>
+        <p className="text-sm font-extrabold text-[#202124]">
+          {lang === 'bn' ? 'ডিজিটাল QR মেন্যু লোড হচ্ছে...' : 'Loading Digital QR Menu...'}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F3F4F6] pb-28">
