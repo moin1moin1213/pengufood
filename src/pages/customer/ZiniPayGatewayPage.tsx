@@ -160,6 +160,8 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
           if (parsedDraft?.draft) {
             const createdOrder = Store.createOrder({
               ...parsedDraft.draft,
+              id: parsedDraft.pendingOrderId || transaction.order_id,
+              order_code: parsedDraft.pendingOrderCode || transaction.order_code,
               payment_invoice_id: transaction.invoice_id,
               payment_transaction_id: autoTrxId,
               payment_gateway_method: selectedChannel,

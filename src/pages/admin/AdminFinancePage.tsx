@@ -135,7 +135,9 @@ export const AdminFinancePage: React.FC = () => {
 
   // COD Status Breakdown
   const codPendingAmount = filteredOrders
-    .filter((o) => !o.payment_status || o.payment_status === 'pending')
+    .filter(
+      (o) => !o.payment_status || o.payment_status === 'unpaid' || o.payment_status === 'pending'
+    )
     .reduce((s, o) => s + o.total_amount, 0);
   const codCollectedByRiders = filteredOrders
     .filter((o) => o.payment_status === 'collected')

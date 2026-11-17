@@ -1,0 +1,113 @@
+{
+  "transactions": [
+    {
+      "id": "tx-1794910994037-d41099",
+      "order_id": "ord-live-test",
+      "order_code": "PF-9999",
+      "order_type": "regular",
+      "invoice_id": "1c337780-2432-4f66-b686-ba8bacb52c74",
+      "provider": "zinipay",
+      "payment_method": "zinipay",
+      "amount": 263,
+      "currency": "BDT",
+      "status": "pending",
+      "customer_name": "Moin",
+      "customer_phone": "01712345678",
+      "payment_url": "https://secure.zinipay.com/pengufood/payment/1c337780-2432-4f66-b686-ba8bacb52c74",
+      "raw_response": {
+        "status": true,
+        "message": "Invoice created successfully.",
+        "payment_url": "https://secure.zinipay.com/pengufood/payment/1c337780-2432-4f66-b686-ba8bacb52c74",
+        "val_id": "a833d216-ddc2-4bb4-a256-11b701d8114d"
+      },
+      "created_at": "2026-11-17T10:23:13.890Z",
+      "updated_at": "2026-11-17T10:23:13.890Z"
+    },
+    {
+      "id": "tx-1794910224478-e48d21",
+      "order_id": "ord-4",
+      "order_code": "PF-1004",
+      "order_type": "regular",
+      "invoice_id": "ZINI-1794910224391-B0CEC4",
+      "provider": "zinipay",
+      "payment_method": "zinipay",
+      "amount": 263,
+      "currency": "BDT",
+      "status": "pending",
+      "customer_name": "Moin",
+      "customer_phone": "01712345678",
+      "payment_url": "http://localhost:3000/payment/zinipay/ZINI-1794910224391-B0CEC4",
+      "raw_response": {
+        "mode": "live_zinipay_api"
+      },
+      "created_at": "2026-11-17T10:10:24.391Z",
+      "updated_at": "2026-11-17T10:10:24.391Z"
+    },
+    {
+      "id": "tx-1794909817752-3a031f",
+      "order_id": "ord-1",
+      "order_code": "PF-1001",
+      "order_type": "regular",
+      "invoice_id": "ZINI-1794909817623-AA2CD4",
+      "provider": "zinipay",
+      "payment_method": "zinipay",
+      "amount": 263,
+      "currency": "BDT",
+      "status": "pending",
+      "customer_name": "Moin",
+      "customer_phone": "01712345678",
+      "payment_url": "http://localhost:3000/payment/zinipay/ZINI-1794909817623-AA2CD4",
+      "raw_response": {
+        "mode": "live_zinipay_api"
+      },
+      "created_at": "2026-11-17T10:03:37.623Z",
+      "updated_at": "2026-11-17T10:03:37.623Z"
+    }
+  ],
+  "auditLogs": [
+    {
+      "invoice_id": "1c337780-2432-4f66-b686-ba8bacb52c74",
+      "order_id": "ord-live-test",
+      "order_code": "PF-9999",
+      "event_type": "PAYMENT_INITIATED",
+      "actor": "customer",
+      "previous_status": "unpaid",
+      "new_status": "pending",
+      "amount": 263,
+      "details": "ZiniPay payment session initiated (REGULAR) for ৳263",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794910994039-303fe1",
+      "created_at": "2026-11-17T10:23:14.039Z"
+    },
+    {
+      "invoice_id": "ZINI-1794910224391-B0CEC4",
+      "order_id": "ord-4",
+      "order_code": "PF-1004",
+      "event_type": "PAYMENT_INITIATED",
+      "actor": "customer",
+      "previous_status": "unpaid",
+      "new_status": "pending",
+      "amount": 263,
+      "details": "ZiniPay payment session initiated (REGULAR) for ৳263",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794910224479-0385e4",
+      "created_at": "2026-11-17T10:10:24.479Z"
+    },
+    {
+      "invoice_id": "ZINI-1794909817623-AA2CD4",
+      "order_id": "ord-1",
+      "order_code": "PF-1001",
+      "event_type": "PAYMENT_INITIATED",
+      "actor": "customer",
+      "previous_status": "unpaid",
+      "new_status": "pending",
+      "amount": 263,
+      "details": "ZiniPay payment session initiated (REGULAR) for ৳263",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794909817755-2093ac",
+      "created_at": "2026-11-17T10:03:37.755Z"
+    }
+  ],
+  "slotHolds": [],
+  "consumedTrxIds": []
+}

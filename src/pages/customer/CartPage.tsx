@@ -427,10 +427,14 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
 
               <button
                 type="button"
-                onClick={() => navigate('/checkout')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  navigate('/checkout');
+                }}
                 className="w-full py-3.5 px-5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-[0.98] text-white text-xs sm:text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 mt-4 cursor-pointer"
               >
-                <span>{lang === 'bn' ? 'অর্ডার কনফার্ম করুন' : t('cart.proceed_to_checkout')}</span>
+                <span>{t('cart.proceed_to_checkout')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

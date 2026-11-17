@@ -1133,7 +1133,7 @@ export const AdminOrdersPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <div className="flex items-center gap-1 flex-wrap">
                             <span
                               className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
@@ -1144,7 +1144,18 @@ export const AdminOrdersPage: React.FC = () => {
                             >
                               {order.payment_method === 'zinipay'
                                 ? `ZiniPay (${(order.payment_gateway_method || 'online').toUpperCase()})`
-                                : 'COD'}
+                                : 'Cash on Delivery (COD)'}
+                            </span>
+                            <span
+                              className={`text-[10px] font-black uppercase px-1.5 py-0.5 rounded border ${
+                                order.payment_status === 'paid' ||
+                                order.payment_status === 'collected' ||
+                                order.payment_status === 'settled'
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-100 text-amber-800 border-amber-200'
+                              }`}
+                            >
+                              {(order.payment_status || 'unpaid').toUpperCase()}
                             </span>
                             {order.transaction_id && (
                               <span className="text-[10px] font-mono font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
@@ -1152,35 +1163,49 @@ export const AdminOrdersPage: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <select
-                            value={order.payment_status || 'unpaid'}
-                            onChange={(e) => {
-                              Store.updateOrderPaymentStatus(
-                                order.id,
-                                e.target.value as NonNullable<Order['payment_status']>
-                              );
-                              setOrders(Store.getOrders());
-                            }}
-                            className={`text-[11px] font-bold rounded-lg px-2 py-1 border cursor-pointer ${
-                              order.payment_status === 'paid' || order.payment_status === 'settled'
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : order.payment_status === 'collected'
-                                ? 'bg-blue-50 text-blue-800 border-blue-200'
-                                : order.payment_status === 'failed'
-                                ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                : order.payment_status === 'refunded'
-                                ? 'bg-purple-50 text-purple-800 border-purple-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}
-                          >
-                            <option value="unpaid">Unpaid</option>
-                            <option value="pending">Pending</option>
-                            <option value="paid">Paid (Verified)</option>
-                            <option value="failed">Failed</option>
-                            <option value="refunded">Refunded</option>
-                            <option value="collected">COD Collected</option>
-                            <option value="settled">COD Settled</option>
-                          </select>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <select
+                              value={order.payment_status || 'unpaid'}
+                              onChange={(e) => {
+                                Store.updateOrderPaymentStatus(
+                                  order.id,
+                                  e.target.value as NonNullable<Order['payment_status']>
+                                );
+                                setOrders(Store.getOrders());
+                              }}
+                              className={`text-[11px] font-bold rounded-lg px-2 py-1 border cursor-pointer ${
+                                order.payment_status === 'paid' || order.payment_status === 'settled'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : order.payment_status === 'collected'
+                                  ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                  : order.payment_status === 'failed'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : order.payment_status === 'refunded'
+                                  ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}
+                            >
+                              <option value="unpaid">UNPAID</option>
+                              <option value="pending">PENDING</option>
+                              <option value="paid">PAID (Verified)</option>
+                              <option value="failed">FAILED</option>
+                              <option value="refunded">REFUNDED</option>
+                              <option value="collected">COD Collected</option>
+                              <option value="settled">COD Settled</option>
+                            </select>
+                            {(!order.payment_status || order.payment_status === 'unpaid') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  Store.updateOrderPaymentStatus(order.id, 'paid');
+                                  setOrders(Store.getOrders());
+                                }}
+                                className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer transition-colors"
+                              >
+                                ✓ Verify Paid
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3.5 px-4">

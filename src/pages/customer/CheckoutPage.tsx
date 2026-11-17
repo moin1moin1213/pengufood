@@ -80,9 +80,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
   const [instructions, setInstructions] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [redirectingPaymentUrl, setRedirectingPaymentUrl] = useState<string | null>(null);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('zinipay');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [storeTick, setStoreTick] = useState(0);
+  const [isMountReady, setIsMountReady] = useState(false);
+  const mountedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    mountedAtRef.current = Date.now();
+    const timer = window.setTimeout(() => {
+      setIsMountReady(true);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const unsub = subscribeToStore(() => {
@@ -97,35 +108,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       const r = Store.getRestaurantById(item.food.restaurant_id);
       return r ? !r.is_active : false;
     });
-  }, [items]);
-
-  // Check if customer previously placed an order and did not receive it -> hide COD on next orders
-  const hasUnreceivedOrderHistory = useMemo(() => {
-    const countByPhoneOrUser = Store.getCustomerUnreceivedCount(
-      phone || currentUser?.phone,
-      currentUser?.id
-    );
-    if (countByPhoneOrUser > 0) return true;
-    const guestSessionOrders = Store.getCustomerVisibleOrders(null);
-    return guestSessionOrders.some(
-      (o) => o.customer_not_received === true && o.cancel_reason !== 'cleared_by_admin'
-    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, currentUser?.phone, currentUser?.id, storeTick]);
+  }, [items, storeTick]);
 
   const orderType: OrderType = isShopClosed ? 'preorder' : 'regular';
-  const isCodDisabled = orderType === 'preorder' || hasUnreceivedOrderHistory;
 
   const addressRef = useRef(address);
   addressRef.current = address;
   const isRedirectingAfterSubmitRef = useRef(false);
-
-  // Enforce strict rule: Pre-orders or customers with unreceived orders MUST use online payment (COD is hidden)
-  useEffect(() => {
-    if (isCodDisabled && paymentMethod !== 'zinipay') {
-      setPaymentMethod('zinipay');
-    }
-  }, [isCodDisabled, paymentMethod]);
 
   // Identify ordered restaurant for GPS distance calculation
   const orderedRestaurant = useMemo(() => {
@@ -274,8 +264,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     return null;
   }
 
-  const handleSubmitOrder = async (e: React.FormEvent) => {
+  const handleConfirmOrder = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
+    e.stopPropagation();
+
+    // Prevent ghost-click / touch-through from CartPage or duplicate submissions
+    if (!isMountReady || Date.now() - mountedAtRef.current < 300) {
+      return;
+    }
+    if (isSubmitting || isRedirectingAfterSubmitRef.current) {
+      return;
+    }
+
     setErrorMsg('');
 
     // Form validations
@@ -303,9 +303,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       return;
     }
 
-    // Strict rule: Pre-orders or customers with unreceived history always use online payment
-    const effectivePaymentMethod: PaymentMethod =
-      isCodDisabled ? 'zinipay' : paymentMethod;
+    if (paymentMethod !== 'cod' && paymentMethod !== 'zinipay') {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'অনুগ্রহ করে একটি পেমেন্ট মেথড নির্বাচন করুন।'
+          : 'Please select a payment method.'
+      );
+      return;
+    }
+
+    // Respect customer's explicitly selected payment method ('cod' vs 'zinipay')
+    const effectivePaymentMethod: PaymentMethod = paymentMethod;
 
     // Resolve customer coordinates cleanly with selected city fallback if GPS permission isn't granted
     let activeCoords = customerCoords;
@@ -403,7 +411,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         items: orderItems,
       };
 
-      // CASE A: ONLINE PAYMENT (ZiniPay) -> Open ZiniPay Payment Screen first! Do NOT auto-place order before payment!
+      // CASE A: ONLINE PAYMENT -> Redirect to live payment gateway URL! Do NOT auto-place order before payment!
       if (effectivePaymentMethod === 'zinipay') {
         const pendingOrderId = `ord-${Date.now()}`;
         const pendingOrderCode = `PF-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -433,35 +441,72 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
           return;
         }
 
-        // Store the draft in sessionStorage so ZiniPayGatewayPage creates & confirms the order only when payment succeeds
+        const pendingDraftStr = JSON.stringify({
+          pendingOrderId,
+          pendingOrderCode,
+          invoiceId: paymentInit.invoiceId,
+          draft: orderDraftPayload,
+        });
+
+        // Store the draft in both sessionStorage and localStorage so it persists across redirects/tabs and only creates the order once payment is verified
         try {
-          sessionStorage.setItem(
-            'pengufood_pending_online_order_v1',
-            JSON.stringify({
-              pendingOrderId,
-              pendingOrderCode,
-              invoiceId: paymentInit.invoiceId,
-              draft: orderDraftPayload,
-            })
-          );
+          sessionStorage.setItem('pengufood_pending_online_order_v1', pendingDraftStr);
+          localStorage.setItem('pengufood_pending_online_order_v1', pendingDraftStr);
         } catch {
           // ignore storage quota errors
         }
 
         isRedirectingAfterSubmitRef.current = true;
+        const targetPaymentUrl = paymentInit.paymentUrl;
+
+        if (
+          targetPaymentUrl &&
+          targetPaymentUrl.startsWith('http') &&
+          typeof window !== 'undefined' &&
+          !targetPaymentUrl.startsWith(window.location.origin)
+        ) {
+          setRedirectingPaymentUrl(targetPaymentUrl);
+          setIsSubmitting(false);
+
+          try {
+            if (window.top && window.top !== window.self) {
+              window.top.location.href = targetPaymentUrl;
+              return;
+            }
+          } catch {
+            // Cross-origin iframe blocked direct window.top assignment; fall back to anchor navigation
+          }
+
+          try {
+            const link = document.createElement('a');
+            link.href = targetPaymentUrl;
+            link.target = window.self !== window.top ? '_blank' : '_self';
+            link.rel = 'noopener noreferrer';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+          } catch {
+            window.location.href = targetPaymentUrl;
+          }
+          return;
+        }
+
         navigate(`/payment/zinipay/${encodeURIComponent(paymentInit.invoiceId)}`);
         return;
       }
 
-      // CASE B: CASH ON DELIVERY (COD) -> Create order immediately and navigate to tracking
-      const newOrder = Store.createOrder(orderDraftPayload);
+      // CASE B: CASH ON DELIVERY (COD) -> Distinct from ZiniPay online flow; create order immediately with payment_status: 'unpaid'
+      const newOrder = Store.createOrder({
+        ...orderDraftPayload,
+        payment_method: 'cod',
+        payment_provider: 'cod',
+        payment_gateway_method: 'cod',
+        payment_status: 'unpaid',
+      });
 
-      await PaymentClient.initiateZiniPaySession({
+      await PaymentClient.recordCodOrderTransaction({
         orderId: newOrder.id,
         orderCode: newOrder.order_code,
-        orderType,
-        paymentMethod: 'cod',
-        preferredChannel: 'cod',
         amount: effectiveGrandTotal,
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
@@ -524,10 +569,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
           </div>
         )}
 
-        <form
-          onSubmit={handleSubmitOrder}
-          className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-start"
-        >
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Left Column: Pre-order (only when shop is closed), Customer Details, Payment Selection */}
           <div className="md:col-span-7 space-y-5">
             {orderType === 'preorder' && (
@@ -561,6 +603,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.preventDefault();
+                  }}
                   placeholder={t('checkout.name_placeholder')}
                   className="w-full px-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
                 />
@@ -578,6 +623,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.preventDefault();
+                    }}
                     placeholder={t('checkout.phone_placeholder')}
                     className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#FAFAFC] text-xs sm:text-sm text-slate-900 font-mono font-semibold focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]/30 transition-all"
                   />
@@ -707,59 +755,79 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               </div>
 
               <div className="space-y-2.5">
-                {/* Online Payment */}
+                {/* Cash on Delivery (COD) */}
                 <button
                   type="button"
-                  onClick={() => setPaymentMethod('zinipay')}
+                  onClick={() => {
+                    setPaymentMethod('cod');
+                    setRedirectingPaymentUrl(null);
+                  }}
                   className={`w-full px-4 py-3.5 rounded-2xl border-2 flex items-center justify-between transition-all cursor-pointer ${
-                    paymentMethod === 'zinipay' || isCodDisabled
-                      ? 'border-emerald-600 bg-emerald-50/40'
+                    paymentMethod === 'cod'
+                      ? 'border-[#FF6B1A] bg-[#FFF0E6]/40'
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  <span className="text-sm font-extrabold text-slate-900">
-                    {lang === 'bn' ? 'Online Payment (অনলাইন পেমেন্ট)' : 'Online Payment'}
-                  </span>
+                  <div className="text-left">
+                    <span className="text-sm font-extrabold text-slate-900 block">
+                      {lang === 'bn'
+                        ? 'ক্যাশ অন ডেলিভারি (Cash on Delivery)'
+                        : 'Cash on Delivery (COD)'}
+                    </span>
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                      {lang === 'bn'
+                        ? 'খাবার ডেলিভারি পাওয়ার সময় নগদ টাকা পরিশোধ করুন'
+                        : 'Pay in cash upon delivery'}
+                    </p>
+                  </div>
                   <span
-                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
-                      paymentMethod === 'zinipay' || isCodDisabled
-                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ml-3 transition-all ${
+                      paymentMethod === 'cod'
+                        ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
                         : 'border-slate-300 bg-white'
                     }`}
                   >
-                    {(paymentMethod === 'zinipay' || isCodDisabled) && (
+                    {paymentMethod === 'cod' && (
                       <Check className="w-3.5 h-3.5 stroke-[3]" />
                     )}
                   </span>
                 </button>
 
-                {/* COD (Hidden for Pre-orders and for customers who previously did not receive an order) */}
-                {!isCodDisabled && (
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('cod')}
-                    className={`w-full px-4 py-3.5 rounded-2xl border-2 flex items-center justify-between transition-all cursor-pointer ${
-                      paymentMethod === 'cod'
-                        ? 'border-[#FF6B1A] bg-[#FFF0E6]/40'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                {/* Online Payment */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaymentMethod('zinipay');
+                    setRedirectingPaymentUrl(null);
+                  }}
+                  className={`w-full px-4 py-3.5 rounded-2xl border-2 flex items-center justify-between transition-all cursor-pointer ${
+                    paymentMethod === 'zinipay'
+                      ? 'border-emerald-600 bg-emerald-50/40'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="text-left">
+                    <span className="text-sm font-extrabold text-slate-900 block">
+                      {lang === 'bn' ? 'অনলাইন পেমেন্ট (Online Payment)' : 'Online Payment'}
+                    </span>
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                      {lang === 'bn'
+                        ? 'বিকাশ, নগদ, রকেট বা উপায়ের মাধ্যমে তাৎক্ষণিক পেমেন্ট করুন'
+                        : 'Instant payment via bKash, Nagad, Rocket, or Upay'}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ml-3 transition-all ${
+                      paymentMethod === 'zinipay'
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'border-slate-300 bg-white'
                     }`}
                   >
-                    <span className="text-sm font-extrabold text-slate-900">
-                      {lang === 'bn' ? 'COD (ক্যাশ অন ডেলিভারি)' : 'COD'}
-                    </span>
-                    <span
-                      className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
-                        paymentMethod === 'cod'
-                          ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
-                          : 'border-slate-300 bg-white'
-                      }`}
-                    >
-                      {paymentMethod === 'cod' && (
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      )}
-                    </span>
-                  </button>
-                )}
+                    {paymentMethod === 'zinipay' && (
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    )}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -865,30 +933,62 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               </div>
             </div>
 
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className={`w-full py-3.5 px-5 rounded-full active:scale-[0.98] disabled:opacity-70 text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  paymentMethod === 'zinipay' || isCodDisabled
-                    ? 'bg-emerald-600 hover:bg-emerald-700 shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)]'
-                    : 'bg-[#FF6B1A] hover:bg-[#E85B0D] shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)]'
-                }`}
-              >
-                <Lock className="w-4 h-4" />
-                <span>
-                  {isSubmitting
-                    ? t('checkout.submitting')
-                    : paymentMethod === 'zinipay' || isCodDisabled
+            <div className="pt-2 space-y-2.5">
+              <div className="px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-[11px] font-bold text-slate-700">
+                <span>{lang === 'bn' ? 'নির্বাচিত পেমেন্ট:' : 'Selected Payment:'}</span>
+                <span
+                  className={
+                    paymentMethod === 'zinipay' ? 'text-emerald-700' : 'text-[#FF6B1A]'
+                  }
+                >
+                  {paymentMethod === 'zinipay'
                     ? lang === 'bn'
-                      ? `পেমেন্ট করুন (৳${effectiveGrandTotal})`
-                      : `Proceed to Pay (৳${effectiveGrandTotal})`
-                    : t('checkout.place_order')}
+                      ? 'অনলাইন পেমেন্ট'
+                      : 'Online Payment'
+                    : lang === 'bn'
+                    ? 'ক্যাশ অন ডেলিভারি (COD)'
+                    : 'Cash on Delivery (COD)'}
                 </span>
-              </button>
+              </div>
+
+              {redirectingPaymentUrl ? (
+                <a
+                  href={redirectingPaymentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3.5 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)] flex items-center justify-center gap-2 cursor-pointer text-center"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>
+                    {lang === 'bn'
+                      ? `পেমেন্ট সম্পন্ন করতে এখানে ক্লিক করুন (${formatPrice(effectiveGrandTotal)})`
+                      : `Continue to Payment (${formatPrice(effectiveGrandTotal)})`}
+                  </span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleConfirmOrder}
+                  disabled={isSubmitting || !isMountReady}
+                  className={`w-full py-3.5 px-5 rounded-full active:scale-[0.98] disabled:opacity-70 text-white text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                    paymentMethod === 'zinipay'
+                      ? 'bg-emerald-600 hover:bg-emerald-700 shadow-[0_8px_20px_-6px_rgba(5,150,105,0.45)]'
+                      : 'bg-[#FF6B1A] hover:bg-[#E85B0D] shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)]'
+                  }`}
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>
+                    {isSubmitting
+                      ? t('checkout.submitting')
+                      : lang === 'bn'
+                      ? `অর্ডার নিশ্চিত করুন (${formatPrice(effectiveGrandTotal)})`
+                      : `Confirm Order (${formatPrice(effectiveGrandTotal)})`}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

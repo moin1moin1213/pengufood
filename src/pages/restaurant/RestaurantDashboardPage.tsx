@@ -1972,15 +1972,50 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                           </span>
                         </div>
 
-                        {/* Price & Meta Info */}
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <span className="text-xl font-black font-mono text-[#202124]">
-                            {formatPrice(restSubtotal || order.total_amount)}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-500">
-                            {itemCount} {itemCount === 1 ? 'item' : 'items'} •{' '}
-                            {coords ? '1.5 km' : order.delivery_area || 'Local'}
-                          </span>
+                        {/* Price & Meta Info + Payment Verification Status */}
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <span className="text-xl font-black font-mono text-[#202124]">
+                              {formatPrice(restSubtotal || order.total_amount)}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500">
+                              {itemCount} {itemCount === 1 ? 'item' : 'items'} •{' '}
+                              {coords ? '1.5 km' : order.delivery_area || 'Local'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                                order.payment_method === 'zinipay'
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                  : 'bg-orange-50 text-[#FF6B1A] border border-orange-200'
+                              }`}
+                            >
+                              {order.payment_method === 'zinipay' ? 'ZiniPay Online' : 'COD'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                order.payment_status === 'paid' ||
+                                order.payment_status === 'collected' ||
+                                order.payment_status === 'settled'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {(order.payment_status || 'unpaid').toUpperCase()}
+                            </span>
+                            {(!order.payment_status || order.payment_status === 'unpaid') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  Store.updateOrderPaymentStatus(order.id, 'paid');
+                                }}
+                                className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
+                              >
+                                ✓ Verify Paid
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {/* Thumbnails + Optional View Details Link */}
@@ -3133,6 +3168,43 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                   নোট: {selectedOrderDetails.special_instructions}
                 </p>
               )}
+              <div className="pt-2 mt-1 border-t border-slate-200/70 flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-600">Payment:</span>
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-extrabold text-slate-800">
+                    {selectedOrderDetails.payment_method === 'zinipay'
+                      ? 'Online Payment (ZiniPay)'
+                      : 'Cash on Delivery (COD)'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                      selectedOrderDetails.payment_status === 'paid' ||
+                      selectedOrderDetails.payment_status === 'collected' ||
+                      selectedOrderDetails.payment_status === 'settled'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {(selectedOrderDetails.payment_status || 'unpaid').toUpperCase()}
+                  </span>
+                </div>
+                {(!selectedOrderDetails.payment_status ||
+                  selectedOrderDetails.payment_status === 'unpaid') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updated = Store.updateOrderPaymentStatus(
+                        selectedOrderDetails.id,
+                        'paid'
+                      );
+                      if (updated) setSelectedOrderDetails({ ...updated });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
+                  >
+                    ✓ Verify & Mark PAID
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="space-y-2 divide-y divide-slate-100">

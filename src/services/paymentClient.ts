@@ -135,6 +135,56 @@ export const PaymentClient = {
     }
   },
 
+  async recordCodOrderTransaction(params: {
+    orderId: string;
+    orderCode: string;
+    amount: number;
+    customerName: string;
+    customerPhone: string;
+  }): Promise<{
+    success: boolean;
+    invoiceId?: string;
+    transaction?: PaymentTransaction;
+  }> {
+    try {
+      const res = await fetch('/api/payments/zinipay/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: params.orderId,
+          orderCode: params.orderCode,
+          orderType: 'regular',
+          paymentMethod: 'cod',
+          preferredChannel: 'cod',
+          amount: params.amount,
+          customerName: params.customerName,
+          customerPhone: params.customerPhone,
+        }),
+      });
+      const data = await res.json();
+      Store.applyVerifiedPaymentToOrder(params.orderCode, {
+        payment_status: 'unpaid',
+        invoice_id: data?.invoiceId || `COD-${params.orderCode}`,
+        payment_gateway_method: 'cod',
+      });
+      return {
+        success: Boolean(res.ok && data?.success),
+        invoiceId: data?.invoiceId || `COD-${params.orderCode}`,
+        transaction: data?.transaction,
+      };
+    } catch {
+      Store.applyVerifiedPaymentToOrder(params.orderCode, {
+        payment_status: 'unpaid',
+        invoice_id: `COD-${params.orderCode}`,
+        payment_gateway_method: 'cod',
+      });
+      return {
+        success: true,
+        invoiceId: `COD-${params.orderCode}`,
+      };
+    }
+  },
+
   async getInvoiceDetails(invoiceId: string): Promise<{
     success: boolean;
     liveApiConfigured?: boolean;

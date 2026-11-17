@@ -124,7 +124,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
       refreshOrder();
     });
 
-    // Server-side verification when returning from ZiniPay gateway (?payment_callback=success|cancel&invoice_id=...)
+    // Server-side verification when returning from online payment gateway (?payment_callback=success|cancel&invoice_id=...)
     // Never trust frontend query parameters alone! Always verify with backend /api/payments/zinipay/verify
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
@@ -138,18 +138,56 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
           actor: 'customer',
         })
           .then((res) => {
-            refreshOrder();
             if (res.status === 'paid') {
+              // If the order was held in pending draft until payment succeeded, create it now in Store
+              if (!Store.getOrderById(orderIdOrCode)) {
+                try {
+                  const rawDraft =
+                    sessionStorage.getItem('pengufood_pending_online_order_v1') ||
+                    localStorage.getItem('pengufood_pending_online_order_v1');
+                  if (rawDraft) {
+                    const parsedDraft = JSON.parse(rawDraft);
+                    if (parsedDraft?.draft) {
+                      Store.createOrder({
+                        ...parsedDraft.draft,
+                        id: parsedDraft.pendingOrderId,
+                        order_code: parsedDraft.pendingOrderCode || orderIdOrCode,
+                        payment_invoice_id:
+                          res.transaction?.invoice_id ||
+                          invoiceIdParam ||
+                          parsedDraft.invoiceId,
+                        payment_transaction_id: res.transaction?.transaction_id,
+                        payment_gateway_method:
+                          res.transaction?.payment_method || 'zinipay',
+                        payment_status: 'paid',
+                        status: 'confirmed',
+                        preorder_awaiting_payment: false,
+                      });
+                    }
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+              try {
+                sessionStorage.removeItem('pengufood_pending_online_order_v1');
+                localStorage.removeItem('pengufood_pending_online_order_v1');
+              } catch {
+                // ignore
+              }
+              refreshOrder();
               setPaymentBanner({
                 type: 'success',
                 text: lang === 'bn' ? res.messageBn : res.messageEn,
               });
             } else if (res.status === 'failed' || callbackType === 'cancel') {
+              refreshOrder();
               setPaymentBanner({
                 type: 'error',
                 text: lang === 'bn' ? res.messageBn : res.messageEn,
               });
             } else {
+              refreshOrder();
               setPaymentBanner({
                 type: 'warning',
                 text: lang === 'bn' ? res.messageBn : res.messageEn,
@@ -247,7 +285,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
           res.message ||
           (lang === 'bn'
             ? 'পেমেন্ট সেশন তৈরি করা যায়নি।'
-            : 'Could not start ZiniPay session.'),
+            : 'Could not start online payment session.'),
       });
       return;
     }
@@ -541,8 +579,8 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 <h3 className="text-xs sm:text-sm font-black">
                   {isPaid
                     ? lang === 'bn'
-                      ? 'ZiniPay সার্ভার পেমেন্ট ভেরিফাইড ও কনফার্মড'
-                      : 'ZiniPay Payment Verified & Confirmed'
+                      ? 'অনলাইন পেমেন্ট ভেরিফাইড ও কনফার্মড'
+                      : 'Online Payment Verified & Confirmed'
                     : order.order_type === 'preorder'
                     ? lang === 'bn'
                       ? 'প্রি-অর্ডার পেমেন্ট এখনো সম্পন্ন হয়নি (অর্ডার আনকনফার্মড)'
@@ -580,7 +618,9 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             {order.transaction_id && (
               <div className="text-xs font-mono font-bold bg-white/80 px-3 py-1.5 rounded-xl inline-block border border-black/5">
                 TrxID: {order.transaction_id} • Method:{' '}
-                {(order.payment_gateway_method || 'zinipay').toUpperCase()}
+                {order.payment_gateway_method && order.payment_gateway_method !== 'zinipay'
+                  ? order.payment_gateway_method.toUpperCase()
+                  : 'ONLINE'}
               </div>
             )}
 
@@ -599,8 +639,8 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                   )}
                   <span>
                     {lang === 'bn'
-                      ? `ZiniPay দিয়ে ৳${order.total_amount} পেমেন্ট করুন (Retry Payment)`
-                      : `Pay ৳${order.total_amount} with ZiniPay (Retry)`}
+                      ? `অনলাইনে ৳${order.total_amount} পেমেন্ট করুন`
+                      : `Pay ৳${order.total_amount} Online`}
                   </span>
                 </button>
 
@@ -642,7 +682,10 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 </span>
                 <div className="px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide bg-[#FFF0E6] text-[#FF6B1A]">
                   {order.payment_method === 'zinipay'
-                    ? `ZiniPay (${(order.payment_gateway_method || 'Online').toUpperCase()})`
+                    ? order.payment_gateway_method &&
+                      order.payment_gateway_method !== 'zinipay'
+                      ? `Online (${order.payment_gateway_method.toUpperCase()})`
+                      : 'Online Payment'
                     : 'COD'}
                   : {formatPrice(order.total_amount)}
                 </div>
@@ -945,7 +988,7 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
             <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-sm sm:text-base font-extrabold text-slate-900">
               <span>
                 {t('cart.total')} (
-                {order.payment_method === 'zinipay' ? 'ZiniPay Online' : 'Cash on Delivery'})
+                {order.payment_method === 'zinipay' ? 'Online Payment' : 'Cash on Delivery'})
               </span>
               <span className="text-xl text-[#FF6B1A] font-mono tabular-nums">
                 {formatPrice(order.total_amount)}

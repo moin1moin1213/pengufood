@@ -371,8 +371,12 @@ function mergeOrdersList(localOrders: Order[], remoteOrders: any[]): Order[] {
       order_code: ro.order_code || existing?.order_code,
       status: resolvedStatus,
       payment_status: preferLocal
-        ? existing!.payment_status || ro.payment_status || 'pending'
-        : ro.payment_status || existing?.payment_status || 'pending',
+        ? existing!.payment_status || ro.payment_status || 'unpaid'
+        : (ro.payment_method === 'cod' || existing?.payment_method === 'cod') &&
+          ro.payment_status === 'pending' &&
+          existing?.payment_status === 'unpaid'
+        ? 'unpaid'
+        : ro.payment_status || existing?.payment_status || 'unpaid',
       assigned_rider_id: preferLocal
         ? existing!.assigned_rider_id
         : ro.assigned_rider_id,
@@ -1820,12 +1824,22 @@ async function syncSingleOrderToSupabase(newOrder: Order): Promise<void> {
       delivery_charge: newOrder.delivery_charge,
       total_amount: newOrder.total_amount,
       status: newOrder.status,
-      payment_method: newOrder.payment_method,
+      payment_method: newOrder.payment_method || 'cod',
+      payment_status: newOrder.payment_status || 'unpaid',
     };
 
     const partitionedPayload = {
       id: newOrder.id,
       ...basePayload,
+      order_type: newOrder.order_type || 'regular',
+      payment_provider:
+        newOrder.payment_provider || (newOrder.payment_method === 'zinipay' ? 'zinipay' : 'cod'),
+      payment_gateway_method:
+        newOrder.payment_gateway_method ||
+        (newOrder.payment_method === 'zinipay' ? 'zinipay' : 'cod'),
+      invoice_id:
+        newOrder.invoice_id ||
+        (newOrder.payment_method === 'cod' ? `COD-${newOrder.order_code}` : null),
       restaurant_name: newOrder.restaurant_name || null,
       discount_amount: newOrder.discount_amount || 0,
       promo_code: newOrder.promo_code || null,
@@ -3536,11 +3550,16 @@ export const Store = {
     pushToBackendHub(data, 'CUSTOMER_FLAG_CLEARED', true);
     notifyStoreChange('ORDER_STATUS_CHANGED', { phone });
   },
-  createOrder(orderData: Omit<Order, 'id' | 'order_code' | 'created_at' | 'updated_at'>): Order {
+  createOrder(
+    orderData: Omit<Order, 'id' | 'order_code' | 'created_at' | 'updated_at'> & {
+      id?: string;
+      order_code?: string;
+    }
+  ): Order {
     const data = getLocalData();
     const uniqueSuffix = Math.floor(100000 + Math.random() * 900000).toString();
-    const orderCode = `PF-${uniqueSuffix}`;
-    const id = `order-${Date.now()}`;
+    const orderCode = orderData.order_code || `PF-${uniqueSuffix}`;
+    const id = orderData.id || `order-${Date.now()}`;
     const now = new Date().toISOString();
 
     // Automatically calculate restaurant commission (per item restaurant commission_rate or default 12%)
@@ -3568,14 +3587,16 @@ export const Store = {
     );
     const priorUnreceivedCount = priorUnreceivedOrders.length;
 
-    const resolvedOrderType = orderData.order_type === 'preorder' ? 'preorder' : 'regular';
-    // Enforce rule: Pre-orders and customers with unreceived order history NEVER use COD
-    const resolvedPaymentMethod =
-      resolvedOrderType === 'preorder' || priorUnreceivedCount > 0
-        ? 'zinipay'
-        : orderData.payment_method || 'cod';
+    const resolvedPaymentMethod: Order['payment_method'] =
+      orderData.payment_method === 'zinipay' ? 'zinipay' : 'cod';
+    const resolvedOrderType =
+      orderData.order_type === 'preorder' && resolvedPaymentMethod === 'zinipay'
+        ? 'preorder'
+        : 'regular';
     const resolvedPaymentStatus: PaymentStatus =
-      orderData.payment_status || 'unpaid';
+      resolvedPaymentMethod === 'cod'
+        ? 'unpaid'
+        : orderData.payment_status || 'unpaid';
     const resolvedInitialOrderStatus: OrderStatus =
       resolvedOrderType === 'preorder' && resolvedPaymentStatus !== 'paid'
         ? 'pending'
@@ -3588,6 +3609,10 @@ export const Store = {
       order_type: resolvedOrderType,
       payment_method: resolvedPaymentMethod,
       payment_provider: resolvedPaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+      payment_gateway_method:
+        resolvedPaymentMethod === 'zinipay'
+          ? orderData.payment_gateway_method || 'zinipay'
+          : 'cod',
       status: resolvedInitialOrderStatus,
       preorder_awaiting_payment:
         resolvedOrderType === 'preorder' && resolvedPaymentStatus !== 'paid',
@@ -3600,7 +3625,6 @@ export const Store = {
         ? {
             is_repeat_unreceived_customer: true,
             unreceived_history_count: priorUnreceivedCount,
-            rider_accept_locked: true,
           }
         : {}),
       created_at: now,
@@ -3650,7 +3674,7 @@ export const Store = {
       if (status === 'cancelled') {
         const reason = options?.cancelReason || order.cancel_reason || 'admin_cancelled';
         order.cancel_reason = reason;
-        if (reason !== 'restaurant_cancelled' && reason !== 'cleared_by_admin') {
+        if (reason === 'customer_not_received') {
           order.customer_not_received = true;
         }
         if (order.assigned_rider_id) {
@@ -3916,6 +3940,21 @@ export const Store = {
       saveLocalData(data);
       pushToBackendHub(data, 'ORDER_PAYMENT_UPDATED', true);
       notifyStoreChange('ORDER_PAYMENT_UPDATED', order);
+      if (isSupabaseConnected()) {
+        const client = getSupabaseClient();
+        if (client) {
+          Promise.resolve(
+            client
+              .from('orders')
+              .update({
+                payment_status: order.payment_status,
+                status: order.status,
+                updated_at: order.updated_at,
+              })
+              .eq('order_code', order.order_code)
+          ).catch(() => {});
+        }
+      }
       return order;
     }
     return undefined;

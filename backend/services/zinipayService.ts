@@ -435,11 +435,7 @@ async function callZiniPayCreateApi(payload: {
     return { ok: false, error: 'ZINIPAY_API_KEY_NOT_CONFIGURED' };
   }
 
-  const baseCandidates = [
-    ENV.ZINIPAY_BASE_URL || 'https://api.zinipay.com',
-    'https://api2.zinipay.com',
-    'https://api3.zinipay.com',
-  ];
+  const baseUrl = (ENV.ZINIPAY_BASE_URL || 'https://api.zinipay.com').replace(/\/+$/, '');
 
   // Ensure metadata stays within 1 KB JSON limit per ZiniPay Common Rules
   const cleanBody: Record<string, unknown> = {
@@ -461,50 +457,51 @@ async function callZiniPayCreateApi(payload: {
     cleanBody.cus_telegram = String(payload.cus_telegram).trim();
   }
 
-  for (const base of baseCandidates) {
-    try {
-      const res = await fetch(`${base}/v1/payment/create`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'zini-api-key': ENV.ZINIPAY_API_KEY,
-          'zinipay-api-key': ENV.ZINIPAY_API_KEY,
-        },
-        body: JSON.stringify(cleanBody),
-      });
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      const paymentUrl =
-        (data.payment_url as string) ||
-        (data.paymentUrl as string) ||
-        ((data.data as Record<string, unknown>)?.payment_url as string);
+  try {
+    const res = await fetch(`${baseUrl}/v1/payment/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'zini-api-key': ENV.ZINIPAY_API_KEY,
+        'zinipay-api-key': ENV.ZINIPAY_API_KEY,
+      },
+      body: JSON.stringify(cleanBody),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const paymentUrl =
+      (data.payment_url as string) ||
+      (data.paymentUrl as string) ||
+      ((data.data as Record<string, unknown>)?.payment_url as string);
 
-      if (res.ok && (data.status === true || data.status === 'true' || Boolean(paymentUrl)) && paymentUrl) {
-        const remoteInvoiceId =
-          (data.invoice_id as string) ||
-          (data.invoiceId as string) ||
-          ((data.data as Record<string, unknown>)?.invoice_id as string) ||
-          extractInvoiceIdFromPaymentUrl(paymentUrl);
-        return {
-          ok: true,
-          payment_url: paymentUrl,
-          invoice_id: remoteInvoiceId,
-          raw: data,
-        };
-      }
-      if (res.status >= 400 && res.status < 500) {
-        return {
-          ok: false,
-          error: String(data.message || data.error || `ZiniPay HTTP ${res.status}`),
-          raw: data,
-        };
-      }
-    } catch {
-      // Try next fallback base URL
+    if (
+      res.ok &&
+      (data.status === true || data.status === 'true' || Boolean(paymentUrl)) &&
+      paymentUrl
+    ) {
+      const remoteInvoiceId =
+        (data.invoice_id as string) ||
+        (data.invoiceId as string) ||
+        ((data.data as Record<string, unknown>)?.invoice_id as string) ||
+        extractInvoiceIdFromPaymentUrl(paymentUrl) ||
+        (data.val_id as string);
+      return {
+        ok: true,
+        payment_url: paymentUrl,
+        invoice_id: remoteInvoiceId,
+        raw: data,
+      };
     }
-  }
 
-  return { ok: false, error: 'ZiniPay API unreachable' };
+    return {
+      ok: false,
+      error: String(data.message || data.error || `ZiniPay HTTP ${res.status}`),
+      raw: data,
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'ZiniPay API unreachable' };
+  }
 }
 
 /**
@@ -800,13 +797,20 @@ export async function initiateOrderPayment(params: {
     });
   }
 
-  const redirectUrl = `${params.originUrl}/orders/${encodeURIComponent(
+  // ZiniPay Common Rule: redirect_url domain must match the brand website domain (https://pengufood.com)
+  const isRegisteredBrandOrigin =
+    /^https?:\/\/(www\.)?pengufood\.com$/i.test(params.originUrl);
+  const ziniBrandOrigin = isRegisteredBrandOrigin
+    ? params.originUrl
+    : 'https://pengufood.com';
+
+  const redirectUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(
     params.orderCode
   )}?payment_callback=success&invoice_id=${encodeURIComponent(invoiceId)}`;
-  const cancelUrl = `${params.originUrl}/orders/${encodeURIComponent(
+  const cancelUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(
     params.orderCode
   )}?payment_callback=cancel&invoice_id=${encodeURIComponent(invoiceId)}`;
-  const webhookUrl = `${params.originUrl}/api/zinipay/webhook`;
+  const webhookUrl = `${ziniBrandOrigin}/api/zinipay/webhook`;
 
   // Attempt live ZiniPay API v1.0 call if ZINIPAY_API_KEY is configured in server environment
   let paymentUrl = `${params.originUrl}/payment/zinipay/${encodeURIComponent(invoiceId)}`;
@@ -816,14 +820,16 @@ export async function initiateOrderPayment(params: {
   };
 
   if (isRealZiniPayKeyConfigured()) {
+    const cleanPhoneForEmail =
+      String(params.customerPhone || '').replace(/\D/g, '') || 'customer';
     const apiResult = await callZiniPayCreateApi({
-      cus_name: params.customerName,
-      cus_email: params.customerEmail || `${params.customerPhone}@pengufood.com`,
+      cus_name: params.customerName || 'Customer',
+      cus_email: params.customerEmail || `${cleanPhoneForEmail}@pengufood.com`,
       amount: numericAmount,
       metadata: {
         order_id: params.orderId,
         order_code: params.orderCode,
-        customer_id: params.customerPhone,
+        customer_id: cleanPhoneForEmail,
         order_type: params.orderType,
         invoice_id: invoiceId,
       },
@@ -840,6 +846,12 @@ export async function initiateOrderPayment(params: {
       if (apiResult.raw) {
         rawCreateResponse = apiResult.raw;
       }
+    } else if (apiResult.raw || apiResult.error) {
+      rawCreateResponse = {
+        mode: 'live_zinipay_api_error',
+        error: apiResult.error,
+        ...(apiResult.raw || {}),
+      };
     }
   }
 
@@ -916,7 +928,7 @@ export async function verifyAndFinalizePayment(params: {
   const tx = memoryStore.transactions.find(
     (t) =>
       (params.invoiceId && t.invoice_id === params.invoiceId) ||
-      (params.orderCode && t.order_code === params.orderCode && t.provider === 'zinipay')
+      (params.orderCode && t.order_code === params.orderCode)
   );
 
   if (!tx) {
@@ -1006,7 +1018,7 @@ export async function verifyAndFinalizePayment(params: {
   let verifiedAmount = tx.amount;
   let verifiedCurrency = 'BDT';
 
-  if (isRealZiniPayKeyConfigured() && !params.simulatedOutcome) {
+  if (tx.provider === 'zinipay' && isRealZiniPayKeyConfigured() && !params.simulatedOutcome) {
     const remoteVerify = await callZiniPayVerifyApi({
       invoiceId: tx.invoice_id,
       transactionId: verifiedTrxId,
