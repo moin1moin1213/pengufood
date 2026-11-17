@@ -8,6 +8,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChefHat,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -28,6 +29,7 @@ import {
   Phone,
   Plus,
   Printer,
+  QrCode,
   Search,
   Settings,
   ShieldCheck,
@@ -42,7 +44,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DirectImageUpload,
   MultiDirectImageUpload,
@@ -53,6 +55,9 @@ import {
   RestaurantSliderCard,
 } from '../../components/customer/RestaurantSliderCard';
 import { PosReceiptModal } from '../../components/restaurant/PosReceiptModal';
+import { RestaurantKitchenPanel } from '../../components/restaurant/RestaurantKitchenPanel';
+import { RestaurantQrOrderingPanel } from '../../components/restaurant/RestaurantQrOrderingPanel';
+import { RestaurantQrReportsPanel } from '../../components/restaurant/RestaurantQrReportsPanel';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   extractOrderCoordinates,
@@ -60,6 +65,10 @@ import {
   getGoogleMapsSearchUrl,
   requestDeviceLocation,
 } from '../../services/geo';
+import {
+  QrPremiumClient,
+  RestaurantQrBundleResponse,
+} from '../../services/qrPremiumClient';
 import { Store, subscribeToStore } from '../../services/store';
 import {
   Category,
@@ -72,6 +81,7 @@ import {
   RestaurantCardDesign,
   RestaurantCardLayout,
   RestaurantPayoutRecord,
+  RestaurantStaffRole,
 } from '../../types';
 import { exportPayoutReportToPdf } from '../../utils/pdfExport';
 import { printPosReceipt } from '../../utils/posPrint';
@@ -97,10 +107,42 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     return null;
   });
 
-  const [activeTab, setActiveTab] = useState<'home' | 'orders' | 'menu' | 'analytics' | 'wallet' | 'settings'>('home');
+  const [activeTab, setActiveTab] = useState<
+    'home' | 'orders' | 'menu' | 'qr' | 'kitchen' | 'analytics' | 'wallet' | 'settings'
+  >('home');
+  const [activeStaffRole, setActiveStaffRole] = useState<RestaurantStaffRole>('owner');
+  const [qrBundle, setQrBundle] = useState<RestaurantQrBundleResponse | null>(null);
   const [orderFilter, setOrderFilter] = useState<'new' | 'preparing' | 'on_the_way' | 'completed'>('new');
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'all'>('month');
   const [tick, setTick] = useState(0);
+
+  const refreshQrBundle = useCallback(async () => {
+    if (!restaurant?.id) return;
+    const bundle = await QrPremiumClient.fetchRestaurantBundle(
+      restaurant.id,
+      restaurant.name_bn || restaurant.name
+    );
+    if (bundle) {
+      setQrBundle(bundle);
+    }
+  }, [restaurant?.id, restaurant?.name, restaurant?.name_bn]);
+
+  useEffect(() => {
+    refreshQrBundle();
+    const timer = setInterval(refreshQrBundle, 5000);
+    window.addEventListener('pengufood:qr-updated', refreshQrBundle);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pengufood:qr-updated', refreshQrBundle);
+    };
+  }, [refreshQrBundle]);
+
+  // Enforce RBAC: Kitchen Staff can only access Kitchen Panel
+  useEffect(() => {
+    if (activeStaffRole === 'kitchen_staff' && activeTab !== 'kitchen') {
+      setActiveTab('kitchen');
+    }
+  }, [activeStaffRole, activeTab]);
 
   // Clean Modal / Sub-View Drawers for Detail Inspection & Editing
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<Order | null>(null);
@@ -1287,22 +1329,34 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             </div>
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-            {(
-              [
-                { id: 'home', label: lang === 'bn' ? 'হোম' : 'Home' },
-                { id: 'orders', label: `${lang === 'bn' ? 'অর্ডার' : 'Orders'}${salesMetrics.pendingCount > 0 ? ` (${salesMetrics.pendingCount})` : ''}` },
-                { id: 'menu', label: lang === 'bn' ? 'মেন্যু' : 'Menu' },
-                { id: 'analytics', label: lang === 'bn' ? 'বিক্রি' : 'Analytics' },
-                { id: 'wallet', label: lang === 'bn' ? 'ওয়ালেট' : 'Wallet' },
-                { id: 'settings', label: lang === 'bn' ? 'সেটিংস' : 'Settings' },
-              ] as const
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto">
+            {(activeStaffRole === 'kitchen_staff'
+              ? ([
+                  {
+                    id: 'kitchen',
+                    label: lang === 'bn' ? '৫. কিচেন প্যানেল (KDS)' : '5. Kitchen Panel (KDS)',
+                  },
+                ] as const)
+              : ([
+                  { id: 'home', label: lang === 'bn' ? '১. ড্যাশবোর্ড' : '1. Dashboard' },
+                  {
+                    id: 'orders',
+                    label: `${lang === 'bn' ? '২. ফুড অর্ডার' : '2. Food Orders'}${
+                      salesMetrics.pendingCount > 0 ? ` (${salesMetrics.pendingCount})` : ''
+                    }`,
+                  },
+                  { id: 'menu', label: lang === 'bn' ? '৩. ফুড ম্যানেজমেন্ট' : '3. Food Management' },
+                  { id: 'qr', label: lang === 'bn' ? '৪. QR অর্ডারিং' : '4. QR Ordering' },
+                  { id: 'kitchen', label: lang === 'bn' ? '৫. কিচেন প্যানেল' : '5. Kitchen Panel' },
+                  { id: 'analytics', label: lang === 'bn' ? '৬. সেলস ও রিপোর্ট' : '6. Sales & Reports' },
+                  { id: 'settings', label: lang === 'bn' ? '৭. সেটিংস' : '7. Restaurant Settings' },
+                ] as const)
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
                   activeTab === tab.id
                     ? 'bg-[#FF6B1A] text-white shadow-xs'
                     : 'text-slate-600 hover:text-[#202124]'
@@ -1313,24 +1367,86 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (
-                typeof window !== 'undefined' &&
-                window.location.hostname.toLowerCase().startsWith('partner.')
-              ) {
-                window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
-                return;
-              }
-              navigate('/');
-            }}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'স্টোর' : 'Customer Site'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Staff Role Switcher (Owner / Manager / Kitchen Staff) */}
+            <select
+              value={activeStaffRole}
+              onChange={(e) => setActiveStaffRole(e.target.value as RestaurantStaffRole)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-extrabold text-slate-700 cursor-pointer"
+              title="Active Staff Role (RBAC)"
+            >
+              <option value="owner">Role: Owner</option>
+              <option value="manager">Role: Manager</option>
+              <option value="kitchen_staff">Role: Kitchen Staff</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  typeof window !== 'undefined' &&
+                  window.location.hostname.toLowerCase().startsWith('partner.')
+                ) {
+                  window.location.href = `https://${window.location.hostname.replace(/^partner\./i, '')}`;
+                  return;
+                }
+                navigate('/');
+              }}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{lang === 'bn' ? 'স্টোর' : 'Customer Site'}</span>
+            </button>
+          </div>
         </div>
+      </div>
+
+      {/* Mobile Staff Role & 7-Module Quick Bar */}
+      <div className="md:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5">
+          {activeStaffRole !== 'kitchen_staff' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('qr')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'qr'
+                    ? 'bg-[#FF6B1A] text-white'
+                    : 'bg-orange-50 text-[#FF6B1A] border border-orange-200'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'QR অর্ডারিং' : 'QR Ordering'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('kitchen')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                  activeTab === 'kitchen'
+                    ? 'bg-[#202124] text-white'
+                    : 'bg-slate-100 text-slate-800 border border-slate-200'
+                }`}
+              >
+                <ChefHat className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'কিচেন (KDS)' : 'Kitchen KDS'}</span>
+              </button>
+            </>
+          )}
+          {activeStaffRole === 'kitchen_staff' && (
+            <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+              {lang === 'bn' ? 'কিচেন স্টাফ মোড (সীমিত অ্যাক্সেস)' : 'Kitchen Staff Mode (Restricted)'}
+            </span>
+          )}
+        </div>
+        <select
+          value={activeStaffRole}
+          onChange={(e) => setActiveStaffRole(e.target.value as RestaurantStaffRole)}
+          className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700"
+        >
+          <option value="owner">Owner</option>
+          <option value="manager">Manager</option>
+          <option value="kitchen_staff">Kitchen Staff</option>
+        </select>
       </div>
 
       {/* Global Toast Feedback Banner */}
@@ -1559,6 +1675,123 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                     </div>
                   </button>
                 </div>
+
+                {/* Complete Restaurant Dashboard KPIs (Delivery vs QR Ordering & Menu Stock) */}
+                {(() => {
+                  const qrOrdersList = qrBundle?.qrOrders || [];
+                  const dineInCount = qrOrdersList.filter((o) => o.order_type === 'dine_in').length;
+                  const takeawayCount = qrOrdersList.filter((o) => o.order_type === 'takeaway').length;
+                  const qrPaidRevenue = qrOrdersList
+                    .filter((o) => o.payment_status === 'paid' && o.preparation_status !== 'cancelled')
+                    .reduce((s, o) => s + o.total_amount, 0);
+                  const cancelledDelivery = restaurantOrders.filter(
+                    (o) => o.status === 'cancelled'
+                  ).length;
+                  const cancelledQr = qrOrdersList.filter(
+                    (o) => o.preparation_status === 'cancelled'
+                  ).length;
+
+                  return (
+                    <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                          {lang === 'bn'
+                            ? 'রেস্তোরাঁ ও QR অর্ডারিং ড্যাশবোর্ড সামারি'
+                            : 'Restaurant & QR Ordering Summary'}
+                        </h4>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('qr')}
+                            className="px-2.5 py-1 rounded-lg bg-orange-50 text-[#FF6B1A] text-[11px] font-extrabold cursor-pointer"
+                          >
+                            {lang === 'bn' ? 'QR অর্ডারিং →' : 'QR Ordering →'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('kitchen')}
+                            className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-extrabold cursor-pointer"
+                          >
+                            {lang === 'bn' ? 'কিচেন KDS →' : 'Kitchen KDS →'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-500 block">
+                            {lang === 'bn' ? 'মোট অর্ডার (সব)' : 'Total Orders'}
+                          </span>
+                          <span className="text-base font-black font-mono text-[#202124]">
+                            {restaurantOrders.length + qrOrdersList.length}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-100">
+                          <span className="text-amber-800 block">
+                            {lang === 'bn' ? 'পেন্ডিং অর্ডার' : 'Pending Orders'}
+                          </span>
+                          <span className="text-base font-black font-mono text-amber-700">
+                            {salesMetrics.pendingCount +
+                              qrOrdersList.filter((o) => o.preparation_status === 'new').length}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-100">
+                          <span className="text-emerald-800 block">
+                            {lang === 'bn' ? 'সম্পন্ন অর্ডার' : 'Completed Orders'}
+                          </span>
+                          <span className="text-base font-black font-mono text-emerald-700">
+                            {salesMetrics.completedCount +
+                              qrOrdersList.filter((o) => o.preparation_status === 'completed').length}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-rose-50/60 border border-rose-100">
+                          <span className="text-rose-800 block">
+                            {lang === 'bn' ? 'বাতিল অর্ডার' : 'Cancelled Orders'}
+                          </span>
+                          <span className="text-base font-black font-mono text-rose-700">
+                            {cancelledDelivery + cancelledQr}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                          <span className="text-indigo-800 block">
+                            {lang === 'bn' ? 'মোট QR অর্ডার' : 'QR Orders'}
+                          </span>
+                          <span className="text-base font-black font-mono text-indigo-700">
+                            {qrOrdersList.length}{' '}
+                            <span className="text-[10px] font-normal">
+                              ({formatPrice(qrPaidRevenue)})
+                            </span>
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-500 block">
+                            {lang === 'bn' ? 'ডাইন-ইন / টেকঅ্যাওয়ে' : 'Dine-in / Takeaway'}
+                          </span>
+                          <span className="text-base font-black font-mono text-[#202124]">
+                            {dineInCount} / {takeawayCount}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-500 block">
+                            {lang === 'bn' ? 'ডেলিভারি অর্ডার' : 'Delivery Orders'}
+                          </span>
+                          <span className="text-base font-black font-mono text-[#FF6B1A]">
+                            {restaurantOrders.length}
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                          <span className="text-slate-500 block">
+                            {lang === 'bn' ? 'সচল / আনঅ্যাভেইলেবল খাবার' : 'Active / Out of Stock'}
+                          </span>
+                          <span className="text-base font-black font-mono text-emerald-700">
+                            {salesMetrics.inStockCount}{' '}
+                            <span className="text-rose-600">/ {salesMetrics.outOfStockCount}</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Boost Your Business Promo Banner */}
@@ -2370,7 +2603,41 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
                 )}
               </div>
             </div>
+
+            {/* QR Sales Reports (0% Commission) vs Delivery Sales & Staff RBAC */}
+            <RestaurantQrReportsPanel
+              restaurant={restaurant}
+              bundle={qrBundle}
+              deliveryOrders={restaurantOrders}
+              activeRole={activeStaffRole}
+              onChangeActiveRole={setActiveStaffRole}
+              onRefreshBundle={refreshQrBundle}
+            />
           </div>
+        )}
+
+        {/* ================= MODULE 4: QR ORDERING & TABLE MANAGEMENT ================= */}
+        {activeTab === 'qr' && (
+          <RestaurantQrOrderingPanel
+            restaurant={restaurant}
+            bundle={qrBundle}
+            activeStaffRole={activeStaffRole}
+            activeStaffName={restaurant.owner_name || 'Restaurant Staff'}
+            onRefresh={refreshQrBundle}
+            navigate={navigate}
+          />
+        )}
+
+        {/* ================= MODULE 5: KITCHEN DISPLAY SYSTEM (KDS) ================= */}
+        {activeTab === 'kitchen' && (
+          <RestaurantKitchenPanel
+            restaurant={restaurant}
+            deliveryOrders={restaurantOrders}
+            qrOrders={qrBundle?.qrOrders || []}
+            activeStaffRole={activeStaffRole}
+            activeStaffName={restaurant.owner_name || 'Kitchen Staff'}
+            onRefresh={refreshQrBundle}
+          />
         )}
 
         {/* ================= SCREEN 7: PAYOUTS & WALLET ================= */}

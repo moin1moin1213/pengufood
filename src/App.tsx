@@ -26,6 +26,7 @@ import { ProfilePage } from './pages/customer/ProfilePage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
 import { SearchPage } from './pages/customer/SearchPage';
 import { ZiniPayGatewayPage } from './pages/customer/ZiniPayGatewayPage';
+import { CustomerQrMenuPage } from './pages/customer/CustomerQrMenuPage';
 import { AdminCategoriesPage } from './pages/admin/AdminCategoriesPage';
 import { AdminCustomersPage } from './pages/admin/AdminCustomersPage';
 import { AdminDeliveryPage } from './pages/admin/AdminDeliveryPage';
@@ -35,6 +36,7 @@ import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
 import { AdminPromotionsPage } from './pages/admin/AdminPromotionsPage';
+import { AdminQrPremiumPage } from './pages/admin/AdminQrPremiumPage';
 import { AdminRestaurantsPage } from './pages/admin/AdminRestaurantsPage';
 import { AdminRiderMapPage } from './pages/admin/AdminRiderMapPage';
 import { AdminRidersPage } from './pages/admin/AdminRidersPage';
@@ -554,6 +556,14 @@ function AppContent() {
     return <HomePage navigate={navigate} onSelectFood={(food) => setSelectedFood(food)} />;
   };
 
+  // Standalone Customer QR Ordering Digital Menu (/qr/:token or /qr-menu/:token)
+  if (pathname.startsWith('/qr/') || pathname.startsWith('/qr-menu/')) {
+    const qrToken = decodeURIComponent(
+      pathname.replace(/^\/qr-menu\//, '').replace(/^\/qr\//, '').trim()
+    );
+    return <CustomerQrMenuPage qrToken={qrToken} navigate={navigate} />;
+  }
+
   const isPartnerHostname =
     typeof window !== 'undefined' &&
     window.location.hostname.toLowerCase().startsWith('partner.');
@@ -643,6 +653,9 @@ function AppContent() {
             {adminPathname.startsWith('/admin/categories') && <AdminCategoriesPage />}
             {adminPathname.startsWith('/admin/restaurants') && (
               <AdminRestaurantsPage navigate={navigate} />
+            )}
+            {adminPathname.startsWith('/admin/qr-premium') && (
+              <AdminQrPremiumPage navigate={navigate} />
             )}
             {adminPathname.startsWith('/admin/riders') && <AdminRidersPage />}
             {adminPathname.startsWith('/admin/rider-map') && <AdminRiderMapPage />}

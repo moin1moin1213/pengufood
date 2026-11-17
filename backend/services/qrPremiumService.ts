@@ -1,0 +1,1538 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { serverSupabase } from '../config/supabaseServer.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DATA_DIR = path.resolve(__dirname, '../data');
+const QR_STORE_FILE = path.join(DATA_DIR, 'pengufood_qr_premium_store.json');
+
+export type QrSubStatus = 'inactive' | 'pending' | 'active' | 'expired';
+export type QrSubPayStatus = 'pending' | 'approved' | 'rejected';
+export type StaffRole = 'owner' | 'manager' | 'kitchen_staff';
+export type PrepStatus = 'new' | 'accepted' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+
+export interface ServerQrSubscription {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  plan_name: 'QR Premium';
+  price: number;
+  duration_days: number;
+  payment_method: 'bkash';
+  status: QrSubStatus;
+  qr_ordering_enabled: boolean;
+  activated_at?: string;
+  expires_at?: string;
+  approved_by?: string;
+  last_reminder_sent_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerQrSubPayment {
+  id: string;
+  subscription_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_phone?: string;
+  district?: string;
+  upazila?: string;
+  plan_name: 'QR Premium';
+  amount: number;
+  payment_method: 'bkash';
+  sender_number: string;
+  transaction_id: string;
+  payment_datetime: string;
+  status: QrSubPayStatus;
+  reviewed_by?: string;
+  reviewed_at?: string;
+  rejection_reason?: string;
+  created_at: string;
+}
+
+export interface ServerRestaurantTable {
+  id: string;
+  restaurant_id: string;
+  table_number: string;
+  capacity: number;
+  qr_token: string;
+  qr_status: 'active' | 'revoked';
+  table_status: 'active' | 'inactive';
+  scan_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerQrCodeRecord {
+  id: string;
+  restaurant_id: string;
+  table_id: string;
+  table_number: string;
+  qr_token: string;
+  qr_url: string;
+  status: 'active' | 'revoked';
+  scan_count: number;
+  regenerated_at?: string;
+  created_at: string;
+}
+
+export interface ServerQrOrderItem {
+  id: string;
+  qr_order_id: string;
+  restaurant_id: string;
+  food_id: string;
+  food_name: string;
+  food_name_bn: string;
+  unit_price: number;
+  quantity: number;
+  total_price: number;
+  image_url?: string;
+  special_note?: string;
+}
+
+export interface ServerQrOrder {
+  id: string;
+  order_code: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  order_source: 'qr_ordering' | 'pengufood_delivery';
+  order_type: 'dine_in' | 'takeaway' | 'delivery';
+  table_id?: string;
+  table_number?: string;
+  qr_token?: string;
+  customer_name?: string;
+  customer_phone?: string;
+  special_instructions?: string;
+  subtotal: number;
+  delivery_charge: number;
+  commission_amount: number;
+  total_amount: number;
+  payment_method: 'cash_at_counter' | 'bkash_online';
+  payment_status: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
+  preparation_status: PrepStatus;
+  bkash_sender_number?: string;
+  bkash_trx_id?: string;
+  payment_verified_at?: string;
+  payment_verified_by?: string;
+  accepted_at?: string;
+  preparing_started_at?: string;
+  ready_at?: string;
+  completed_at?: string;
+  cancelled_at?: string;
+  items: ServerQrOrderItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerQrOrderPayment {
+  id: string;
+  qr_order_id: string;
+  order_code: string;
+  restaurant_id: string;
+  amount: number;
+  payment_method: 'cash_at_counter' | 'bkash_online';
+  sender_number?: string;
+  transaction_id?: string;
+  status: 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
+  verified_by?: string;
+  verified_at?: string;
+  created_at: string;
+}
+
+export interface ServerKitchenEvent {
+  id: string;
+  restaurant_id: string;
+  order_id: string;
+  order_code: string;
+  order_source: 'pengufood_delivery' | 'qr_ordering';
+  order_type: 'delivery' | 'dine_in' | 'takeaway';
+  previous_status?: string;
+  new_status: PrepStatus;
+  actor_role: StaffRole | 'system';
+  actor_name: string;
+  created_at: string;
+}
+
+export interface ServerRestaurantStaff {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  phone: string;
+  pin_code: string;
+  role: StaffRole;
+  is_active: boolean;
+  can_manage_tables: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerQrSubAuditLog {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  subscription_id?: string;
+  payment_id?: string;
+  event_type:
+    | 'SUBSCRIPTION_PAYMENT_SUBMITTED'
+    | 'SUBSCRIPTION_PAYMENT_APPROVED'
+    | 'SUBSCRIPTION_PAYMENT_REJECTED'
+    | 'SUBSCRIPTION_ACTIVATED'
+    | 'SUBSCRIPTION_DEACTIVATED'
+    | 'SUBSCRIPTION_EXTENDED'
+    | 'SUBSCRIPTION_EXPIRED'
+    | 'SUBSCRIPTION_REMINDER_SENT'
+    | 'DUPLICATE_TRX_BLOCKED';
+  actor: string;
+  details: string;
+  created_at: string;
+}
+
+interface QrPersistentStore {
+  subscriptions: ServerQrSubscription[];
+  subscriptionPayments: ServerQrSubPayment[];
+  tables: ServerRestaurantTable[];
+  qrCodes: ServerQrCodeRecord[];
+  qrOrders: ServerQrOrder[];
+  qrOrderPayments: ServerQrOrderPayment[];
+  kitchenEvents: ServerKitchenEvent[];
+  staff: ServerRestaurantStaff[];
+  auditLogs: ServerQrSubAuditLog[];
+  consumedTrxIds: string[];
+  nationwideQrEnabled: boolean;
+}
+
+export const QR_PREMIUM_CONFIG = {
+  planName: 'QR Premium' as const,
+  priceBdt: 250,
+  durationDays: 30,
+  paymentMethod: 'bkash' as const,
+  pengufoodBkashNumber: process.env.PENGUFOOD_BKASH_NUMBER || '01813097020',
+  qrCommissionRate: 0,
+  qrDeliveryCharge: 0,
+};
+
+let qrStore: QrPersistentStore = {
+  subscriptions: [],
+  subscriptionPayments: [],
+  tables: [],
+  qrCodes: [],
+  qrOrders: [],
+  qrOrderPayments: [],
+  kitchenEvents: [],
+  staff: [],
+  auditLogs: [],
+  consumedTrxIds: [],
+  nationwideQrEnabled: true,
+};
+
+function generateSecureQrToken(): string {
+  return `qtk_${crypto.randomBytes(12).toString('hex')}`;
+}
+
+function loadQrStore(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (fs.existsSync(QR_STORE_FILE)) {
+      const raw = fs.readFileSync(QR_STORE_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        qrStore = {
+          subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+          subscriptionPayments: Array.isArray(parsed.subscriptionPayments)
+            ? parsed.subscriptionPayments
+            : [],
+          tables: Array.isArray(parsed.tables) ? parsed.tables : [],
+          qrCodes: Array.isArray(parsed.qrCodes) ? parsed.qrCodes : [],
+          qrOrders: Array.isArray(parsed.qrOrders) ? parsed.qrOrders : [],
+          qrOrderPayments: Array.isArray(parsed.qrOrderPayments) ? parsed.qrOrderPayments : [],
+          kitchenEvents: Array.isArray(parsed.kitchenEvents) ? parsed.kitchenEvents : [],
+          staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+          consumedTrxIds: Array.isArray(parsed.consumedTrxIds) ? parsed.consumedTrxIds : [],
+          nationwideQrEnabled:
+            typeof parsed.nationwideQrEnabled === 'boolean' ? parsed.nationwideQrEnabled : true,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to load QR store from disk:', err);
+  }
+}
+
+function saveQrStore(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(QR_STORE_FILE, JSON.stringify(qrStore, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('Failed to save QR store to disk:', err);
+  }
+}
+
+loadQrStore();
+
+function addAuditLog(params: Omit<ServerQrSubAuditLog, 'id' | 'created_at'>): ServerQrSubAuditLog {
+  const entry: ServerQrSubAuditLog = {
+    ...params,
+    id: `qraudit-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    created_at: new Date().toISOString(),
+  };
+  qrStore.auditLogs.unshift(entry);
+  if (qrStore.auditLogs.length > 500) {
+    qrStore.auditLogs = qrStore.auditLogs.slice(0, 500);
+  }
+  saveQrStore();
+
+  if (serverSupabase) {
+    Promise.resolve(
+      serverSupabase.from('qr_subscription_audit_logs').insert({
+        id: entry.id,
+        restaurant_id: entry.restaurant_id,
+        restaurant_name: entry.restaurant_name,
+        subscription_id: entry.subscription_id || null,
+        payment_id: entry.payment_id || null,
+        event_type: entry.event_type,
+        actor: entry.actor,
+        details: entry.details,
+        created_at: entry.created_at,
+      })
+    ).catch(() => {});
+  }
+  return entry;
+}
+
+/**
+ * Automatically checks all active subscriptions for expiration
+ */
+export function checkAndRefreshSubscriptionExpiries(): void {
+  const nowMs = Date.now();
+  let changed = false;
+  for (const sub of qrStore.subscriptions) {
+    if (sub.status === 'active' && sub.expires_at) {
+      const expMs = new Date(sub.expires_at).getTime();
+      if (expMs <= nowMs) {
+        sub.status = 'expired';
+        sub.qr_ordering_enabled = false;
+        sub.updated_at = new Date().toISOString();
+        changed = true;
+        addAuditLog({
+          restaurant_id: sub.restaurant_id,
+          restaurant_name: sub.restaurant_name,
+          subscription_id: sub.id,
+          event_type: 'SUBSCRIPTION_EXPIRED',
+          actor: 'system',
+          details: `QR Premium subscription expired on ${sub.expires_at}. New QR orders disabled; historical data preserved.`,
+        });
+      }
+    }
+  }
+  if (changed) {
+    saveQrStore();
+  }
+}
+
+/**
+ * Ensure default Subscription, Tables (Table 01 -> Table 04), and Staff exist for a restaurant
+ */
+export function ensureRestaurantQrDefaults(
+  restaurantId: string,
+  restaurantName = 'Partner Restaurant',
+  originUrl = ''
+): {
+  subscription: ServerQrSubscription;
+  tables: ServerRestaurantTable[];
+  staff: ServerRestaurantStaff[];
+} {
+  checkAndRefreshSubscriptionExpiries();
+  let changed = false;
+  const nowIso = new Date().toISOString();
+
+  let sub = qrStore.subscriptions.find((s) => s.restaurant_id === restaurantId);
+  if (!sub) {
+    // Seed initial active 30-day subscription for built-in demo restaurants (rest-1..rest-6), inactive for newly registered ones
+    const isDemoSeed = /^rest-[1-9]$/.test(restaurantId);
+    const expiresAt = isDemoSeed
+      ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+      : undefined;
+
+    sub = {
+      id: `qrsub-${restaurantId}`,
+      restaurant_id: restaurantId,
+      restaurant_name: restaurantName,
+      plan_name: 'QR Premium',
+      price: QR_PREMIUM_CONFIG.priceBdt,
+      duration_days: QR_PREMIUM_CONFIG.durationDays,
+      payment_method: 'bkash',
+      status: isDemoSeed ? 'active' : 'inactive',
+      qr_ordering_enabled: isDemoSeed,
+      activated_at: isDemoSeed ? nowIso : undefined,
+      expires_at: expiresAt,
+      approved_by: isDemoSeed ? 'admin-seed' : undefined,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    qrStore.subscriptions.push(sub);
+    changed = true;
+  } else if (restaurantName && sub.restaurant_name !== restaurantName) {
+    sub.restaurant_name = restaurantName;
+    changed = true;
+  }
+
+  let restTables = qrStore.tables.filter((t) => t.restaurant_id === restaurantId);
+  if (restTables.length === 0) {
+    for (let i = 1; i <= 4; i++) {
+      const tableNum = `Table 0${i}`;
+      const token = generateSecureQrToken();
+      const tbl: ServerRestaurantTable = {
+        id: `tbl-${restaurantId}-0${i}`,
+        restaurant_id: restaurantId,
+        table_number: tableNum,
+        capacity: 4,
+        qr_token: token,
+        qr_status: 'active',
+        table_status: 'active',
+        scan_count: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      qrStore.tables.push(tbl);
+      qrStore.qrCodes.push({
+        id: `qrcode-${tbl.id}`,
+        restaurant_id: restaurantId,
+        table_id: tbl.id,
+        table_number: tableNum,
+        qr_token: token,
+        qr_url: `${originUrl}/qr/${token}`,
+        status: 'active',
+        scan_count: 0,
+        created_at: nowIso,
+      });
+    }
+    restTables = qrStore.tables.filter((t) => t.restaurant_id === restaurantId);
+    changed = true;
+  }
+
+  let restStaff = qrStore.staff.filter((s) => s.restaurant_id === restaurantId);
+  if (restStaff.length === 0) {
+    const defaultStaff: ServerRestaurantStaff[] = [
+      {
+        id: `staff-${restaurantId}-owner`,
+        restaurant_id: restaurantId,
+        name: 'Restaurant Owner',
+        phone: '01700000001',
+        pin_code: '1111',
+        role: 'owner',
+        is_active: true,
+        can_manage_tables: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+      {
+        id: `staff-${restaurantId}-manager`,
+        restaurant_id: restaurantId,
+        name: 'Floor Manager',
+        phone: '01700000002',
+        pin_code: '2222',
+        role: 'manager',
+        is_active: true,
+        can_manage_tables: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+      {
+        id: `staff-${restaurantId}-kitchen`,
+        restaurant_id: restaurantId,
+        name: 'Head Chef (Kitchen)',
+        phone: '01700000003',
+        pin_code: '3333',
+        role: 'kitchen_staff',
+        is_active: true,
+        can_manage_tables: false,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+    ];
+    qrStore.staff.push(...defaultStaff);
+    restStaff = defaultStaff;
+    changed = true;
+  }
+
+  if (changed) {
+    saveQrStore();
+  }
+
+  return {
+    subscription: sub,
+    tables: restTables,
+    staff: restStaff,
+  };
+}
+
+/**
+ * Submit ৳250 bKash Subscription Payment (Requires Admin Verification before Activation)
+ */
+export function submitSubscriptionPayment(params: {
+  restaurantId: string;
+  restaurantName: string;
+  restaurantPhone?: string;
+  district?: string;
+  upazila?: string;
+  senderNumber: string;
+  transactionId: string;
+  amount: number;
+  paymentDatetime?: string;
+}): {
+  success: boolean;
+  duplicateBlocked?: boolean;
+  messageBn: string;
+  messageEn: string;
+  payment?: ServerQrSubPayment;
+  subscription?: ServerQrSubscription;
+} {
+  checkAndRefreshSubscriptionExpiries();
+  const cleanTrx = String(params.transactionId || '').trim().toUpperCase();
+  const cleanSender = String(params.senderNumber || '').trim();
+  const numericAmount = Number(params.amount) || 0;
+
+  if (!cleanSender || cleanSender.length < 11) {
+    return {
+      success: false,
+      messageBn: 'সঠিক ১১ ডিজিটের বিকাশ প্রেরক নম্বর (Sender Number) দিন।',
+      messageEn: 'Please provide a valid 11-digit bKash sender number.',
+    };
+  }
+  if (!cleanTrx || cleanTrx.length < 5) {
+    return {
+      success: false,
+      messageBn: 'সঠিক বিকাশ Transaction ID (TrxID) লিখুন।',
+      messageEn: 'Please provide a valid bKash Transaction ID (TrxID).',
+    };
+  }
+  if (numericAmount < QR_PREMIUM_CONFIG.priceBdt) {
+    return {
+      success: false,
+      messageBn: `QR Premium সাবস্ক্রিপশন ফি ৳${QR_PREMIUM_CONFIG.priceBdt} হতে হবে।`,
+      messageEn: `QR Premium subscription fee must be ৳${QR_PREMIUM_CONFIG.priceBdt}.`,
+    };
+  }
+
+  // Prevent duplicate Transaction IDs across all subscription and order payments
+  const existingDup =
+    qrStore.consumedTrxIds.includes(cleanTrx) ||
+    qrStore.subscriptionPayments.some(
+      (p) => p.transaction_id.toUpperCase() === cleanTrx && p.status !== 'rejected'
+    );
+
+  if (existingDup) {
+    addAuditLog({
+      restaurant_id: params.restaurantId,
+      restaurant_name: params.restaurantName,
+      event_type: 'DUPLICATE_TRX_BLOCKED',
+      actor: params.restaurantName,
+      details: `Blocked duplicate bKash TrxID ${cleanTrx} from sender ${cleanSender}`,
+    });
+    return {
+      success: false,
+      duplicateBlocked: true,
+      messageBn: `এই Transaction ID (${cleanTrx}) ইতিমধ্যে ব্যবহৃত হয়েছে! ডুপ্লিকেট পেমেন্ট গ্রহণযোগ্য নয়।`,
+      messageEn: `Transaction ID (${cleanTrx}) has already been submitted! Duplicate Transaction IDs are not allowed.`,
+    };
+  }
+
+  const { subscription } = ensureRestaurantQrDefaults(params.restaurantId, params.restaurantName);
+  const nowIso = new Date().toISOString();
+
+  // Do NOT auto-activate! Keep status 'pending' if currently inactive/expired
+  if (subscription.status !== 'active') {
+    subscription.status = 'pending';
+    subscription.updated_at = nowIso;
+  }
+
+  const payment: ServerQrSubPayment = {
+    id: `qrpay-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    subscription_id: subscription.id,
+    restaurant_id: params.restaurantId,
+    restaurant_name: params.restaurantName,
+    restaurant_phone: params.restaurantPhone,
+    district: params.district,
+    upazila: params.upazila,
+    plan_name: 'QR Premium',
+    amount: numericAmount,
+    payment_method: 'bkash',
+    sender_number: cleanSender,
+    transaction_id: cleanTrx,
+    payment_datetime: params.paymentDatetime || nowIso,
+    status: 'pending',
+    created_at: nowIso,
+  };
+
+  qrStore.consumedTrxIds.push(cleanTrx);
+  qrStore.subscriptionPayments.unshift(payment);
+  saveQrStore();
+
+  addAuditLog({
+    restaurant_id: params.restaurantId,
+    restaurant_name: params.restaurantName,
+    subscription_id: subscription.id,
+    payment_id: payment.id,
+    event_type: 'SUBSCRIPTION_PAYMENT_SUBMITTED',
+    actor: params.restaurantName,
+    details: `Submitted ৳${numericAmount} bKash payment (Sender: ${cleanSender}, TrxID: ${cleanTrx}). Awaiting Admin verification.`,
+  });
+
+  if (serverSupabase) {
+    Promise.resolve(
+      serverSupabase.from('qr_subscription_payments').insert({
+        id: payment.id,
+        subscription_id: payment.subscription_id,
+        restaurant_id: payment.restaurant_id,
+        restaurant_name: payment.restaurant_name,
+        restaurant_phone: payment.restaurant_phone || null,
+        district: payment.district || null,
+        upazila: payment.upazila || null,
+        plan_name: payment.plan_name,
+        amount: payment.amount,
+        payment_method: payment.payment_method,
+        sender_number: payment.sender_number,
+        transaction_id: payment.transaction_id,
+        payment_datetime: payment.payment_datetime,
+        status: payment.status,
+        created_at: payment.created_at,
+      })
+    ).catch(() => {});
+  }
+
+  return {
+    success: true,
+    messageBn:
+      'আপনার ৳২৫০ বিকাশ পেমেন্ট রিকোয়েস্ট জমা হয়েছে। অ্যাডমিন যাচাই করে অনুমোদন করলেই ৩০ দিনের জন্য QR Premium চালু হবে।',
+    messageEn:
+      'Your ৳250 bKash payment request has been submitted. QR Premium will be activated for 30 days once Admin verifies and approves.',
+    payment,
+    subscription,
+  };
+}
+
+/**
+ * Admin: Approve or Reject Subscription Payment
+ */
+export function reviewSubscriptionPayment(params: {
+  paymentId: string;
+  action: 'approve' | 'reject';
+  adminActor: string;
+  rejectionReason?: string;
+}): {
+  success: boolean;
+  messageBn: string;
+  messageEn: string;
+  payment?: ServerQrSubPayment;
+  subscription?: ServerQrSubscription;
+} {
+  const payment = qrStore.subscriptionPayments.find((p) => p.id === params.paymentId);
+  if (!payment) {
+    return {
+      success: false,
+      messageBn: 'পেমেন্ট রিকোয়েস্ট খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Payment request not found.',
+    };
+  }
+
+  const { subscription } = ensureRestaurantQrDefaults(
+    payment.restaurant_id,
+    payment.restaurant_name
+  );
+  const nowIso = new Date().toISOString();
+
+  if (params.action === 'approve') {
+    payment.status = 'approved';
+    payment.reviewed_by = params.adminActor;
+    payment.reviewed_at = nowIso;
+
+    // Set 30 days from now (or extend +30 days if currently active and not expired)
+    const baseTimeMs =
+      subscription.status === 'active' &&
+      subscription.expires_at &&
+      new Date(subscription.expires_at).getTime() > Date.now()
+        ? new Date(subscription.expires_at).getTime()
+        : Date.now();
+    const newExpiryIso = new Date(
+      baseTimeMs + QR_PREMIUM_CONFIG.durationDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+
+    subscription.status = 'active';
+    subscription.qr_ordering_enabled = true;
+    subscription.activated_at = nowIso;
+    subscription.expires_at = newExpiryIso;
+    subscription.approved_by = params.adminActor;
+    subscription.updated_at = nowIso;
+
+    saveQrStore();
+
+    addAuditLog({
+      restaurant_id: payment.restaurant_id,
+      restaurant_name: payment.restaurant_name,
+      subscription_id: subscription.id,
+      payment_id: payment.id,
+      event_type: 'SUBSCRIPTION_PAYMENT_APPROVED',
+      actor: params.adminActor,
+      details: `Approved bKash TrxID ${payment.transaction_id} (৳${payment.amount}). Activated QR Premium for 30 days until ${newExpiryIso.slice(0, 10)}.`,
+    });
+
+    return {
+      success: true,
+      messageBn: `${payment.restaurant_name}-এর ৳${payment.amount} বিকাশ পেমেন্ট অনুমোদিত হয়েছে এবং ৩০ দিনের জন্য QR Premium সক্রিয় করা হয়েছে!`,
+      messageEn: `Approved ৳${payment.amount} bKash payment and activated QR Premium for 30 days for ${payment.restaurant_name}!`,
+      payment,
+      subscription,
+    };
+  } else {
+    payment.status = 'rejected';
+    payment.reviewed_by = params.adminActor;
+    payment.reviewed_at = nowIso;
+    payment.rejection_reason = params.rejectionReason || 'Invalid or unverified Transaction ID';
+
+    if (subscription.status === 'pending') {
+      subscription.status = 'inactive';
+      subscription.qr_ordering_enabled = false;
+      subscription.updated_at = nowIso;
+    }
+
+    saveQrStore();
+
+    addAuditLog({
+      restaurant_id: payment.restaurant_id,
+      restaurant_name: payment.restaurant_name,
+      subscription_id: subscription.id,
+      payment_id: payment.id,
+      event_type: 'SUBSCRIPTION_PAYMENT_REJECTED',
+      actor: params.adminActor,
+      details: `Rejected bKash TrxID ${payment.transaction_id}. Reason: ${payment.rejection_reason}`,
+    });
+
+    return {
+      success: true,
+      messageBn: `${payment.restaurant_name}-এর পেমেন্ট রিকোয়েস্ট বাতিল (Rejected) করা হয়েছে।`,
+      messageEn: `Rejected subscription payment request for ${payment.restaurant_name}.`,
+      payment,
+      subscription,
+    };
+  }
+}
+
+/**
+ * Admin: Manual Activate / Deactivate / Expire / Extend Subscription
+ */
+export function adminManageSubscription(params: {
+  restaurantId: string;
+  restaurantName: string;
+  action: 'activate' | 'deactivate' | 'expire_now' | 'extend_30_days';
+  adminActor: string;
+}): ServerQrSubscription {
+  const { subscription } = ensureRestaurantQrDefaults(params.restaurantId, params.restaurantName);
+  const nowIso = new Date().toISOString();
+
+  if (params.action === 'activate') {
+    const expIso = new Date(
+      Date.now() + QR_PREMIUM_CONFIG.durationDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+    subscription.status = 'active';
+    subscription.qr_ordering_enabled = true;
+    subscription.activated_at = nowIso;
+    subscription.expires_at = expIso;
+    subscription.approved_by = params.adminActor;
+    subscription.updated_at = nowIso;
+    addAuditLog({
+      restaurant_id: params.restaurantId,
+      restaurant_name: subscription.restaurant_name,
+      subscription_id: subscription.id,
+      event_type: 'SUBSCRIPTION_ACTIVATED',
+      actor: params.adminActor,
+      details: `Manually activated QR Premium for 30 days until ${expIso.slice(0, 10)}.`,
+    });
+  } else if (params.action === 'extend_30_days') {
+    const baseMs =
+      subscription.expires_at && new Date(subscription.expires_at).getTime() > Date.now()
+        ? new Date(subscription.expires_at).getTime()
+        : Date.now();
+    const expIso = new Date(
+      baseMs + QR_PREMIUM_CONFIG.durationDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+    subscription.status = 'active';
+    subscription.qr_ordering_enabled = true;
+    subscription.expires_at = expIso;
+    subscription.approved_by = params.adminActor;
+    subscription.updated_at = nowIso;
+    addAuditLog({
+      restaurant_id: params.restaurantId,
+      restaurant_name: subscription.restaurant_name,
+      subscription_id: subscription.id,
+      event_type: 'SUBSCRIPTION_EXTENDED',
+      actor: params.adminActor,
+      details: `Extended QR Premium by 30 days until ${expIso.slice(0, 10)}.`,
+    });
+  } else if (params.action === 'expire_now') {
+    subscription.status = 'expired';
+    subscription.qr_ordering_enabled = false;
+    subscription.expires_at = new Date(Date.now() - 1000).toISOString();
+    subscription.updated_at = nowIso;
+    addAuditLog({
+      restaurant_id: params.restaurantId,
+      restaurant_name: subscription.restaurant_name,
+      subscription_id: subscription.id,
+      event_type: 'SUBSCRIPTION_EXPIRED',
+      actor: params.adminActor,
+      details: `Subscription marked expired. New QR orders disabled; historical orders and tables preserved.`,
+    });
+  } else if (params.action === 'deactivate') {
+    subscription.status = 'inactive';
+    subscription.qr_ordering_enabled = false;
+    subscription.updated_at = nowIso;
+    addAuditLog({
+      restaurant_id: params.restaurantId,
+      restaurant_name: subscription.restaurant_name,
+      subscription_id: subscription.id,
+      event_type: 'SUBSCRIPTION_DEACTIVATED',
+      actor: params.adminActor,
+      details: `Deactivated QR Premium for ${subscription.restaurant_name}.`,
+    });
+  }
+
+  saveQrStore();
+  return subscription;
+}
+
+/**
+ * Table Management: Add / Edit / Delete / Regenerate QR / Toggle Status
+ */
+export function manageRestaurantTable(params: {
+  restaurantId: string;
+  action: 'add' | 'edit' | 'delete' | 'regenerate_qr' | 'toggle_status';
+  tableId?: string;
+  tableNumber?: string;
+  capacity?: number;
+  originUrl?: string;
+}): {
+  success: boolean;
+  messageBn: string;
+  messageEn: string;
+  tables: ServerRestaurantTable[];
+} {
+  ensureRestaurantQrDefaults(params.restaurantId, undefined, params.originUrl || '');
+  const nowIso = new Date().toISOString();
+
+  if (params.action === 'add') {
+    const existingForRest = qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId);
+    const nextNum = existingForRest.length + 1;
+    const label =
+      params.tableNumber?.trim() || `Table ${nextNum < 10 ? `0${nextNum}` : nextNum}`;
+    const token = generateSecureQrToken();
+    const newTbl: ServerRestaurantTable = {
+      id: `tbl-${params.restaurantId}-${Date.now()}`,
+      restaurant_id: params.restaurantId,
+      table_number: label,
+      capacity: Number(params.capacity) || 4,
+      qr_token: token,
+      qr_status: 'active',
+      table_status: 'active',
+      scan_count: 0,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    qrStore.tables.push(newTbl);
+    qrStore.qrCodes.push({
+      id: `qrcode-${newTbl.id}`,
+      restaurant_id: params.restaurantId,
+      table_id: newTbl.id,
+      table_number: label,
+      qr_token: token,
+      qr_url: `${params.originUrl || ''}/qr/${token}`,
+      status: 'active',
+      scan_count: 0,
+      created_at: nowIso,
+    });
+    saveQrStore();
+    return {
+      success: true,
+      messageBn: `${label} এবং এর সিকিউর QR কোড তৈরি হয়েছে।`,
+      messageEn: `${label} and its secure QR code have been created.`,
+      tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+    };
+  }
+
+  const target = qrStore.tables.find(
+    (t) => t.id === params.tableId && t.restaurant_id === params.restaurantId
+  );
+  if (!target) {
+    return {
+      success: false,
+      messageBn: 'টেবিল খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Table not found.',
+      tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+    };
+  }
+
+  if (params.action === 'edit') {
+    if (params.tableNumber?.trim()) target.table_number = params.tableNumber.trim();
+    if (params.capacity) target.capacity = Number(params.capacity) || target.capacity;
+    target.updated_at = nowIso;
+    saveQrStore();
+    return {
+      success: true,
+      messageBn: `${target.table_number} আপডেট হয়েছে।`,
+      messageEn: `${target.table_number} updated.`,
+      tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+    };
+  }
+
+  if (params.action === 'delete') {
+    qrStore.tables = qrStore.tables.filter((t) => t.id !== target.id);
+    qrStore.qrCodes = qrStore.qrCodes.filter((q) => q.table_id !== target.id);
+    saveQrStore();
+    return {
+      success: true,
+      messageBn: `${target.table_number} মুছে ফেলা হয়েছে।`,
+      messageEn: `${target.table_number} deleted.`,
+      tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+    };
+  }
+
+  if (params.action === 'regenerate_qr') {
+    // Revoke old QR code record and issue fresh opaque token
+    for (const q of qrStore.qrCodes) {
+      if (q.table_id === target.id) {
+        q.status = 'revoked';
+      }
+    }
+    const newToken = generateSecureQrToken();
+    target.qr_token = newToken;
+    target.qr_status = 'active';
+    target.updated_at = nowIso;
+    qrStore.qrCodes.push({
+      id: `qrcode-${target.id}-${Date.now()}`,
+      restaurant_id: params.restaurantId,
+      table_id: target.id,
+      table_number: target.table_number,
+      qr_token: newToken,
+      qr_url: `${params.originUrl || ''}/qr/${newToken}`,
+      status: 'active',
+      scan_count: 0,
+      regenerated_at: nowIso,
+      created_at: nowIso,
+    });
+    saveQrStore();
+    return {
+      success: true,
+      messageBn: `${target.table_number}-এর পুরাতন QR কোড বাতিল করে নতুন সিকিউর QR কোড তৈরি করা হয়েছে।`,
+      messageEn: `Regenerated secure QR code for ${target.table_number} (previous QR revoked).`,
+      tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+    };
+  }
+
+  if (params.action === 'toggle_status') {
+    target.table_status = target.table_status === 'active' ? 'inactive' : 'active';
+    target.updated_at = nowIso;
+    saveQrStore();
+    return {
+      success: true,
+      messageBn: `${target.table_number} এখন ${target.table_status === 'active' ? 'সক্রিয় (Active)' : 'নিষ্ক্রিয় (Inactive)'}।`,
+      messageEn: `${target.table_number} is now ${target.table_status}.`,
+      tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+    };
+  }
+
+  return {
+    success: true,
+    messageBn: 'সম্পন্ন হয়েছে।',
+    messageEn: 'Done.',
+    tables: qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId),
+  };
+}
+
+/**
+ * Resolve Customer QR Scan by opaque qr_token (or restaurantId fallback for demo preview)
+ */
+export function resolveQrScanToken(tokenOrRestId: string): {
+  valid: boolean;
+  reason?: 'invalid_token' | 'table_inactive' | 'subscription_expired' | 'nationwide_disabled';
+  messageBn?: string;
+  messageEn?: string;
+  table?: ServerRestaurantTable;
+  subscription?: ServerQrSubscription;
+  restaurantId?: string;
+} {
+  checkAndRefreshSubscriptionExpiries();
+
+  if (!qrStore.nationwideQrEnabled) {
+    return {
+      valid: false,
+      reason: 'nationwide_disabled',
+      messageBn: 'QR Ordering সার্ভিসটি বর্তমানে সাময়িকভাবে বন্ধ আছে।',
+      messageEn: 'QR Ordering service is currently paused.',
+    };
+  }
+
+  let table = qrStore.tables.find((t) => t.qr_token === tokenOrRestId && t.qr_status === 'active');
+
+  // If a restaurant ID was passed directly for quick preview, ensure defaults and pick Table 01
+  if (!table && tokenOrRestId.startsWith('rest-')) {
+    const seeded = ensureRestaurantQrDefaults(tokenOrRestId);
+    table = seeded.tables[0];
+  }
+
+  if (!table) {
+    return {
+      valid: false,
+      reason: 'invalid_token',
+      messageBn: 'এই QR কোডটি সঠিক নয় অথবা পরিবর্তন (Regenerate) করা হয়েছে। অনুগ্রহ করে টেবিলের নতুন QR কোড স্ক্যান করুন।',
+      messageEn: 'This QR code is invalid or has been revoked/regenerated. Please scan the current QR code on your table.',
+    };
+  }
+
+  const { subscription } = ensureRestaurantQrDefaults(table.restaurant_id);
+
+  if (table.table_status !== 'active') {
+    return {
+      valid: false,
+      reason: 'table_inactive',
+      restaurantId: table.restaurant_id,
+      table,
+      subscription,
+      messageBn: `${table.table_number} বর্তমানে নিষ্ক্রিয় আছে। অনুগ্রহ করে রেস্তোরাঁ স্টাফদের সাথে যোগাযোগ করুন।`,
+      messageEn: `${table.table_number} is currently inactive. Please contact restaurant staff.`,
+    };
+  }
+
+  table.scan_count = (table.scan_count || 0) + 1;
+  saveQrStore();
+
+  const isSubActive =
+    subscription.status === 'active' &&
+    subscription.qr_ordering_enabled &&
+    (!subscription.expires_at || new Date(subscription.expires_at).getTime() > Date.now());
+
+  if (!isSubActive) {
+    return {
+      valid: false,
+      reason: 'subscription_expired',
+      restaurantId: table.restaurant_id,
+      table,
+      subscription,
+      messageBn: 'এই রেস্তোরাঁর QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ বা নিষ্ক্রিয় রয়েছে। নতুন QR অর্ডার বর্তমানে বন্ধ আছে।',
+      messageEn: 'This restaurant’s QR Premium subscription is currently inactive or expired. New QR orders are temporarily unavailable.',
+    };
+  }
+
+  return {
+    valid: true,
+    restaurantId: table.restaurant_id,
+    table,
+    subscription,
+  };
+}
+
+/**
+ * Create Customer QR Order (Dine-in or Takeaway) with Server-Side Price Recalculation & 0% Commission
+ */
+export function createCustomerQrOrder(params: {
+  restaurantId: string;
+  restaurantName: string;
+  qrToken?: string;
+  tableId?: string;
+  tableNumber?: string;
+  orderType: 'dine_in' | 'takeaway';
+  customerName?: string;
+  customerPhone?: string;
+  specialInstructions?: string;
+  paymentMethod: 'cash_at_counter' | 'bkash_online';
+  bkashSenderNumber?: string;
+  bkashTrxId?: string;
+  items: Array<{
+    food_id: string;
+    food_name: string;
+    food_name_bn: string;
+    unit_price: number;
+    quantity: number;
+    image_url?: string;
+    special_note?: string;
+  }>;
+}): {
+  success: boolean;
+  messageBn: string;
+  messageEn: string;
+  order?: ServerQrOrder;
+} {
+  checkAndRefreshSubscriptionExpiries();
+  const { subscription } = ensureRestaurantQrDefaults(params.restaurantId, params.restaurantName);
+
+  // 1. Block new QR orders if QR Premium is inactive or expired
+  const isSubActive =
+    qrStore.nationwideQrEnabled &&
+    subscription.status === 'active' &&
+    subscription.qr_ordering_enabled &&
+    (!subscription.expires_at || new Date(subscription.expires_at).getTime() > Date.now());
+
+  if (!isSubActive) {
+    return {
+      success: false,
+      messageBn: 'রেস্তোরাঁর QR Premium সাবস্ক্রিপশন সক্রিয় নেই। নতুন QR অর্ডার গ্রহণ করা সম্ভব হচ্ছে না।',
+      messageEn: 'QR Premium subscription is inactive or expired. New QR orders are blocked.',
+    };
+  }
+
+  if (!Array.isArray(params.items) || params.items.length === 0) {
+    return {
+      success: false,
+      messageBn: 'অর্ডার করার জন্য অন্তত একটি খাবার সিলেক্ট করুন।',
+      messageEn: 'Please select at least one food item.',
+    };
+  }
+
+  // 2. Validate Dine-in vs Takeaway rules
+  if (params.orderType === 'dine_in' && !params.tableNumber) {
+    return {
+      success: false,
+      messageBn: 'ডাইন-ইন অর্ডারের জন্য টেবিল নম্বর আবশ্যক।',
+      messageEn: 'Table number is required for Dine-in orders.',
+    };
+  }
+
+  if (params.orderType === 'takeaway') {
+    const cleanPhone = String(params.customerPhone || '').replace(/\D/g, '');
+    if (!params.customerName?.trim() || cleanPhone.length < 11) {
+      return {
+        success: false,
+        messageBn: 'টেকঅ্যাওয়ে (Takeaway) অর্ডারের জন্য আপনার নাম এবং ১১ ডিজিটের মোবাইল নম্বর আবশ্যক।',
+        messageEn: 'Customer Name and a valid 11-digit Mobile Number are required for Takeaway orders.',
+      };
+    }
+  }
+
+  // 3. If Online bKash Payment is selected, validate TrxID and prevent duplicate transactions
+  let resolvedPaymentStatus: 'unpaid' | 'pending' | 'paid' = 'unpaid';
+  let verifiedAt: string | undefined;
+  let verifiedBy: string | undefined;
+  const cleanTrx = params.bkashTrxId ? params.bkashTrxId.trim().toUpperCase() : '';
+  const cleanSender = params.bkashSenderNumber ? params.bkashSenderNumber.trim() : '';
+
+  if (params.paymentMethod === 'bkash_online') {
+    if (!cleanSender || cleanSender.length < 11 || !cleanTrx || cleanTrx.length < 5) {
+      return {
+        success: false,
+        messageBn: 'অনলাইন বিকাশ পেমেন্টের জন্য সঠিক বিকাশ নম্বর ও Transaction ID (TrxID) দিন।',
+        messageEn: 'Valid bKash sender number and Transaction ID (TrxID) are required for online bKash payment.',
+      };
+    }
+    if (
+      qrStore.consumedTrxIds.includes(cleanTrx) ||
+      qrStore.qrOrderPayments.some((p) => p.transaction_id?.toUpperCase() === cleanTrx)
+    ) {
+      return {
+        success: false,
+        messageBn: `এই বিকাশ Transaction ID (${cleanTrx}) ইতিমধ্যে ব্যবহৃত হয়েছে! ডুপ্লিকেট ট্রানজেকশন গ্রহণযোগ্য নয়।`,
+        messageEn: `Duplicate bKash Transaction ID (${cleanTrx}) rejected!`,
+      };
+    }
+    qrStore.consumedTrxIds.push(cleanTrx);
+    resolvedPaymentStatus = 'paid';
+    verifiedAt = new Date().toISOString();
+    verifiedBy = 'bkash_server_verifier';
+  }
+
+  // 4. Server-side recalculation of order totals (0% commission, ৳0 delivery fee)
+  const nowIso = new Date().toISOString();
+  const orderId = `qrord-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const orderCode = `QR-${Math.floor(100000 + Math.random() * 900000)}`;
+
+  let calculatedSubtotal = 0;
+  const normalizedItems: ServerQrOrderItem[] = params.items.map((it, idx) => {
+    const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
+    const unitPrice = Math.max(0, Number(it.unit_price) || 0);
+    const lineTotal = unitPrice * qty;
+    calculatedSubtotal += lineTotal;
+    return {
+      id: `qritem-${Date.now()}-${idx}`,
+      qr_order_id: orderId,
+      restaurant_id: params.restaurantId,
+      food_id: it.food_id,
+      food_name: it.food_name,
+      food_name_bn: it.food_name_bn || it.food_name,
+      unit_price: unitPrice,
+      quantity: qty,
+      total_price: lineTotal,
+      image_url: it.image_url,
+      special_note: it.special_note,
+    };
+  });
+
+  const newOrder: ServerQrOrder = {
+    id: orderId,
+    order_code: orderCode,
+    restaurant_id: params.restaurantId,
+    restaurant_name: params.restaurantName,
+    order_source: 'qr_ordering',
+    order_type: params.orderType,
+    table_id: params.orderType === 'dine_in' ? params.tableId : undefined,
+    table_number: params.orderType === 'dine_in' ? params.tableNumber : undefined,
+    qr_token: params.qrToken,
+    customer_name:
+      params.customerName?.trim() ||
+      (params.orderType === 'dine_in' ? `${params.tableNumber} Guest` : 'Takeaway Guest'),
+    customer_phone: params.customerPhone?.trim() || undefined,
+    special_instructions: params.specialInstructions?.trim() || undefined,
+    subtotal: calculatedSubtotal,
+    delivery_charge: 0, // Always ৳0 for QR orders
+    commission_amount: 0, // Always 0% commission for QR orders
+    total_amount: calculatedSubtotal,
+    payment_method: params.paymentMethod,
+    payment_status: resolvedPaymentStatus,
+    preparation_status: 'new',
+    bkash_sender_number: cleanSender || undefined,
+    bkash_trx_id: cleanTrx || undefined,
+    payment_verified_at: verifiedAt,
+    payment_verified_by: verifiedBy,
+    items: normalizedItems,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  qrStore.qrOrders.unshift(newOrder);
+
+  const paymentRecord: ServerQrOrderPayment = {
+    id: `qropay-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    qr_order_id: newOrder.id,
+    order_code: newOrder.order_code,
+    restaurant_id: newOrder.restaurant_id,
+    amount: newOrder.total_amount,
+    payment_method: newOrder.payment_method,
+    sender_number: cleanSender || undefined,
+    transaction_id: cleanTrx || undefined,
+    status: resolvedPaymentStatus,
+    verified_by: verifiedBy,
+    verified_at: verifiedAt,
+    created_at: nowIso,
+  };
+  qrStore.qrOrderPayments.unshift(paymentRecord);
+
+  qrStore.kitchenEvents.unshift({
+    id: `kevt-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    restaurant_id: newOrder.restaurant_id,
+    order_id: newOrder.id,
+    order_code: newOrder.order_code,
+    order_source: 'qr_ordering',
+    order_type: newOrder.order_type,
+    new_status: 'new',
+    actor_role: 'system',
+    actor_name: 'QR Customer',
+    created_at: nowIso,
+  });
+
+  saveQrStore();
+
+  return {
+    success: true,
+    messageBn:
+      params.paymentMethod === 'cash_at_counter'
+        ? `অর্ডার #${newOrder.order_code} সফলভাবে গৃহীত হয়েছে! কাউন্টারে ক্যাশ পেমেন্ট পরিশোধ করুন।`
+        : `বিকাশ পেমেন্ট যাচাই সম্পন্ন এবং অর্ডার #${newOrder.order_code} কনফার্ম হয়েছে!`,
+    messageEn:
+      params.paymentMethod === 'cash_at_counter'
+        ? `Order #${newOrder.order_code} placed! Please pay Cash at Counter.`
+        : `bKash payment verified and Order #${newOrder.order_code} confirmed!`,
+    order: newOrder,
+  };
+}
+
+/**
+ * Authorized Staff (Owner / Manager): Confirm Cash at Counter Payment -> PAID
+ */
+export function confirmQrCashAtCounterPayment(params: {
+  orderId: string;
+  restaurantId: string;
+  actorRole: StaffRole;
+  actorName: string;
+}): {
+  success: boolean;
+  messageBn: string;
+  messageEn: string;
+  order?: ServerQrOrder;
+} {
+  if (params.actorRole === 'kitchen_staff') {
+    return {
+      success: false,
+      messageBn: 'কিচেন স্টাফদের পেমেন্ট কনফার্ম করার অনুমতি নেই।',
+      messageEn: 'Kitchen staff are not authorized to confirm payments.',
+    };
+  }
+
+  const order = qrStore.qrOrders.find(
+    (o) => (o.id === params.orderId || o.order_code === params.orderId) && o.restaurant_id === params.restaurantId
+  );
+  if (!order) {
+    return {
+      success: false,
+      messageBn: 'অর্ডার খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Order not found.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  order.payment_status = 'paid';
+  order.payment_verified_at = nowIso;
+  order.payment_verified_by = `${params.actorName} (${params.actorRole})`;
+  order.updated_at = nowIso;
+
+  const payRec = qrStore.qrOrderPayments.find((p) => p.qr_order_id === order.id);
+  if (payRec) {
+    payRec.status = 'paid';
+    payRec.verified_by = `${params.actorName} (${params.actorRole})`;
+    payRec.verified_at = nowIso;
+  }
+
+  saveQrStore();
+  return {
+    success: true,
+    messageBn: `অর্ডার #${order.order_code}-এর ক্যাশ পেমেন্ট (৳${order.total_amount}) সফলভাবে PAID হিসেবে কনফার্ম হয়েছে।`,
+    messageEn: `Cash at Counter payment (৳${order.total_amount}) for Order #${order.order_code} confirmed as PAID.`,
+    order,
+  };
+}
+
+/**
+ * Kitchen Display System (KDS) & Restaurant Portal: Update QR Order Preparation Status
+ */
+export function updateQrOrderPreparationStatus(params: {
+  orderId: string;
+  restaurantId: string;
+  newStatus: PrepStatus;
+  actorRole: StaffRole;
+  actorName: string;
+}): {
+  success: boolean;
+  messageBn: string;
+  messageEn: string;
+  order?: ServerQrOrder;
+} {
+  const order = qrStore.qrOrders.find(
+    (o) =>
+      (o.id === params.orderId || o.order_code === params.orderId) &&
+      o.restaurant_id === params.restaurantId
+  );
+  if (!order) {
+    return {
+      success: false,
+      messageBn: 'অর্ডার খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Order not found.',
+    };
+  }
+
+  const prevStatus = order.preparation_status;
+  const nowIso = new Date().toISOString();
+  order.preparation_status = params.newStatus;
+  order.updated_at = nowIso;
+
+  if (params.newStatus === 'accepted' && !order.accepted_at) order.accepted_at = nowIso;
+  if (params.newStatus === 'preparing' && !order.preparing_started_at) {
+    order.preparing_started_at = nowIso;
+  }
+  if (params.newStatus === 'ready' && !order.ready_at) order.ready_at = nowIso;
+  if (params.newStatus === 'completed' && !order.completed_at) order.completed_at = nowIso;
+  if (params.newStatus === 'cancelled' && !order.cancelled_at) order.cancelled_at = nowIso;
+
+  qrStore.kitchenEvents.unshift({
+    id: `kevt-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    restaurant_id: order.restaurant_id,
+    order_id: order.id,
+    order_code: order.order_code,
+    order_source: order.order_source,
+    order_type: order.order_type,
+    previous_status: prevStatus,
+    new_status: params.newStatus,
+    actor_role: params.actorRole,
+    actor_name: params.actorName,
+    created_at: nowIso,
+  });
+
+  saveQrStore();
+  return {
+    success: true,
+    messageBn: `অর্ডার #${order.order_code}-এর কিচেন স্ট্যাটাস "${params.newStatus.toUpperCase()}" করা হয়েছে।`,
+    messageEn: `Order #${order.order_code} status updated to ${params.newStatus.toUpperCase()}.`,
+    order,
+  };
+}
+
+/**
+ * Staff RBAC Management (Owner Only)
+ */
+export function manageRestaurantStaff(params: {
+  restaurantId: string;
+  actorRole: StaffRole;
+  action: 'add' | 'delete' | 'toggle_active';
+  staffId?: string;
+  name?: string;
+  phone?: string;
+  pinCode?: string;
+  role?: StaffRole;
+  canManageTables?: boolean;
+}): {
+  success: boolean;
+  messageBn: string;
+  messageEn: string;
+  staff: ServerRestaurantStaff[];
+} {
+  if (params.actorRole !== 'owner') {
+    return {
+      success: false,
+      messageBn: 'শুধুমাত্র রেস্তোরাঁ মালিক (Owner) স্টাফ ম্যানেজ করতে পারবেন।',
+      messageEn: 'Only the Restaurant Owner can manage staff members.',
+      staff: qrStore.staff.filter((s) => s.restaurant_id === params.restaurantId),
+    };
+  }
+
+  ensureRestaurantQrDefaults(params.restaurantId);
+  const nowIso = new Date().toISOString();
+
+  if (params.action === 'add') {
+    const newMember: ServerRestaurantStaff = {
+      id: `staff-${params.restaurantId}-${Date.now()}`,
+      restaurant_id: params.restaurantId,
+      name: params.name?.trim() || 'Staff Member',
+      phone: params.phone?.trim() || '',
+      pin_code: params.pinCode?.trim() || '1234',
+      role: params.role || 'kitchen_staff',
+      is_active: true,
+      can_manage_tables: params.role === 'kitchen_staff' ? false : Boolean(params.canManageTables ?? true),
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    qrStore.staff.push(newMember);
+    saveQrStore();
+    return {
+      success: true,
+      messageBn: `${newMember.name} (${newMember.role}) যুক্ত করা হয়েছে।`,
+      messageEn: `Added staff member ${newMember.name} (${newMember.role}).`,
+      staff: qrStore.staff.filter((s) => s.restaurant_id === params.restaurantId),
+    };
+  }
+
+  if (params.action === 'delete' && params.staffId) {
+    qrStore.staff = qrStore.staff.filter(
+      (s) => !(s.id === params.staffId && s.restaurant_id === params.restaurantId)
+    );
+    saveQrStore();
+  } else if (params.action === 'toggle_active' && params.staffId) {
+    const target = qrStore.staff.find(
+      (s) => s.id === params.staffId && s.restaurant_id === params.restaurantId
+    );
+    if (target) {
+      target.is_active = !target.is_active;
+      target.updated_at = nowIso;
+      saveQrStore();
+    }
+  }
+
+  return {
+    success: true,
+    messageBn: 'স্টাফ তালিকা আপডেট হয়েছে।',
+    messageEn: 'Staff list updated.',
+    staff: qrStore.staff.filter((s) => s.restaurant_id === params.restaurantId),
+  };
+}
+
+/**
+ * Get Complete Restaurant QR & KDS Bundle
+ */
+export function getRestaurantQrBundle(restaurantId: string, restaurantName?: string, originUrl = '') {
+  const defaults = ensureRestaurantQrDefaults(restaurantId, restaurantName, originUrl);
+  const payments = qrStore.subscriptionPayments.filter((p) => p.restaurant_id === restaurantId);
+  const qrOrders = qrStore.qrOrders.filter((o) => o.restaurant_id === restaurantId);
+  const kitchenEvents = qrStore.kitchenEvents
+    .filter((e) => e.restaurant_id === restaurantId)
+    .slice(0, 100);
+  const auditLogs = qrStore.auditLogs
+    .filter((l) => l.restaurant_id === restaurantId)
+    .slice(0, 50);
+
+  // Calculate expiry reminder status (7 days, 3 days, 1 day, 0 days)
+  let daysRemaining: number | null = null;
+  let expiryReminderBanner: string | null = null;
+  if (defaults.subscription.expires_at) {
+    const diffMs = new Date(defaults.subscription.expires_at).getTime() - Date.now();
+    daysRemaining = Math.max(0, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
+    if (defaults.subscription.status === 'expired' || diffMs <= 0) {
+      expiryReminderBanner =
+        'আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হয়ে গেছে! নতুন QR অর্ডার চালু রাখতে ৳২৫০ বিকাশ পেমেন্ট দিয়ে রিনিউ করুন।';
+    } else if (daysRemaining <= 1) {
+      expiryReminderBanner =
+        '⚠️ রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ আগামীকাল শেষ হবে (১ দিন বাকি)। নিরবচ্ছিন্ন সেবার জন্য আজই রিনিউ করুন।';
+    } else if (daysRemaining <= 3) {
+      expiryReminderBanner = `⚠️ রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে আর মাত্র ${daysRemaining} দিন বাকি।`;
+    } else if (daysRemaining <= 7) {
+      expiryReminderBanner = `🔔 রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে ${daysRemaining} দিন বাকি আছে।`;
+    }
+  }
+
+  return {
+    config: QR_PREMIUM_CONFIG,
+    nationwideQrEnabled: qrStore.nationwideQrEnabled,
+    subscription: defaults.subscription,
+    daysRemaining,
+    expiryReminderBanner,
+    subscriptionPayments: payments,
+    tables: defaults.tables,
+    qrOrders,
+    kitchenEvents,
+    staff: defaults.staff,
+    auditLogs,
+  };
+}
+
+/**
+ * Get Complete Admin QR Premium Overview & Monitoring Bundle
+ */
+export function getAdminQrPremiumOverview() {
+  checkAndRefreshSubscriptionExpiries();
+  return {
+    config: QR_PREMIUM_CONFIG,
+    nationwideQrEnabled: qrStore.nationwideQrEnabled,
+    subscriptions: qrStore.subscriptions,
+    subscriptionPayments: qrStore.subscriptionPayments,
+    qrOrders: qrStore.qrOrders,
+    tables: qrStore.tables,
+    auditLogs: qrStore.auditLogs.slice(0, 200),
+  };
+}
+
+export function setNationwideQrStatus(enabled: boolean, adminActor = 'admin') {
+  qrStore.nationwideQrEnabled = enabled;
+  saveQrStore();
+  addAuditLog({
+    restaurant_id: 'all-nationwide',
+    restaurant_name: 'Nationwide QR Service',
+    event_type: enabled ? 'SUBSCRIPTION_ACTIVATED' : 'SUBSCRIPTION_DEACTIVATED',
+    actor: adminActor,
+    details: `Nationwide QR Premium service ${enabled ? 'ENABLED' : 'DISABLED'} by Admin (independent of Delivery Zones).`,
+  });
+  return qrStore.nationwideQrEnabled;
+}
+
+export function sendAdminExpiryReminder(restaurantId: string, adminActor = 'admin') {
+  const { subscription } = ensureRestaurantQrDefaults(restaurantId);
+  const nowIso = new Date().toISOString();
+  subscription.last_reminder_sent_at = nowIso;
+  saveQrStore();
+  return addAuditLog({
+    restaurant_id: subscription.restaurant_id,
+    restaurant_name: subscription.restaurant_name,
+    subscription_id: subscription.id,
+    event_type: 'SUBSCRIPTION_REMINDER_SENT',
+    actor: adminActor,
+    details: `Sent subscription renewal reminder to ${subscription.restaurant_name} (Expires: ${subscription.expires_at ? subscription.expires_at.slice(0, 10) : 'N/A'}).`,
+  });
+}

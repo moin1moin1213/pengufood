@@ -106,6 +106,9 @@ export interface Restaurant {
   id: string;
   location_id?: string; // Multi-location partitioning ID (e.g. 'city-mathbaria', 'city-barishal', 'city-dhaka')
   city_id?: string; // Multi-city support (synced with location_id)
+  district?: string; // Nationwide Bangladesh district (e.g. Dhaka, Chittagong, Pirojpur, Barishal)
+  upazila?: string; // Nationwide upazila / thana
+  category_name?: string; // Restaurant category (e.g. Biryani & Kacchi, Fast Food, Cafe, Chinese)
   name: string;
   name_bn: string;
   image_url: string;
@@ -131,6 +134,13 @@ export interface Restaurant {
   payout_config?: PayoutMethodConfig;
   settled_amount?: number;
   card_design?: RestaurantCardDesign;
+  // QR Premium & Nationwide SaaS Configuration
+  restaurant_category?: string;
+  qr_premium_enabled?: boolean;
+  qr_subscription_status?: 'inactive' | 'pending' | 'active' | 'expired';
+  qr_subscription_expires_at?: string;
+  bkash_merchant_number?: string;
+  service_mode?: 'delivery_and_qr' | 'qr_only' | 'delivery_only';
   created_at: string;
   updated_at?: string;
 }
@@ -458,4 +468,202 @@ export interface CartItem {
 }
 
 export type Language = 'bn' | 'en';
+
+// ============================================================================
+// PENGUFOOD V2.0 — QR PREMIUM, TABLE MANAGEMENT, KDS & STAFF RBAC TYPES
+// ============================================================================
+
+export type QrSubscriptionStatus = 'inactive' | 'pending' | 'active' | 'expired';
+export type QrSubscriptionPaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface QrSubscription {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  plan_name: 'QR Premium';
+  price: number; // ৳250
+  duration_days: number; // 30 Days
+  payment_method: 'bkash';
+  status: QrSubscriptionStatus;
+  qr_ordering_enabled: boolean;
+  activated_at?: string;
+  expires_at?: string;
+  approved_by?: string;
+  last_reminder_sent_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QrSubscriptionPayment {
+  id: string;
+  subscription_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_phone?: string;
+  district?: string;
+  upazila?: string;
+  plan_name: 'QR Premium';
+  amount: number; // ৳250
+  payment_method: 'bkash';
+  sender_number: string;
+  transaction_id: string;
+  payment_datetime: string;
+  status: QrSubscriptionPaymentStatus;
+  reviewed_by?: string;
+  reviewed_at?: string;
+  rejection_reason?: string;
+  created_at: string;
+}
+
+export interface RestaurantTable {
+  id: string;
+  restaurant_id: string;
+  table_number: string; // e.g. 'Table 01', 'Table 02'
+  capacity: number;
+  qr_token: string; // Secure opaque token (does not expose DB IDs)
+  qr_status: 'active' | 'revoked';
+  table_status: 'active' | 'inactive';
+  scan_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RestaurantQrCodeRecord {
+  id: string;
+  restaurant_id: string;
+  table_id: string;
+  table_number: string;
+  qr_token: string;
+  qr_url: string;
+  status: 'active' | 'revoked';
+  scan_count: number;
+  regenerated_at?: string;
+  created_at: string;
+}
+
+export type QrOrderSource = 'qr_ordering' | 'pengufood_delivery';
+export type QrOrderMode = 'dine_in' | 'takeaway' | 'delivery';
+export type QrOrderPaymentMethod = 'cash_at_counter' | 'bkash_online';
+export type QrOrderPaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed' | 'refunded';
+export type KitchenPreparationStatus =
+  | 'new'
+  | 'accepted'
+  | 'preparing'
+  | 'ready'
+  | 'completed'
+  | 'cancelled';
+
+export interface QrOrderItem {
+  id: string;
+  qr_order_id: string;
+  restaurant_id: string;
+  food_id: string;
+  food_name: string;
+  food_name_bn: string;
+  unit_price: number;
+  quantity: number;
+  total_price: number;
+  image_url?: string;
+  special_note?: string;
+}
+
+export interface QrOrder {
+  id: string;
+  order_code: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  order_source: QrOrderSource;
+  order_type: QrOrderMode;
+  table_id?: string;
+  table_number?: string;
+  qr_token?: string;
+  customer_name?: string;
+  customer_phone?: string;
+  special_instructions?: string;
+  subtotal: number;
+  delivery_charge: number; // Always 0 for QR Dine-in & Takeaway
+  commission_amount: number; // Always 0 for QR Dine-in & Takeaway (0% commission)
+  total_amount: number;
+  payment_method: QrOrderPaymentMethod;
+  payment_status: QrOrderPaymentStatus;
+  preparation_status: KitchenPreparationStatus;
+  bkash_sender_number?: string;
+  bkash_trx_id?: string;
+  payment_verified_at?: string;
+  payment_verified_by?: string;
+  accepted_at?: string;
+  preparing_started_at?: string;
+  ready_at?: string;
+  completed_at?: string;
+  cancelled_at?: string;
+  items: QrOrderItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QrOrderPaymentRecord {
+  id: string;
+  qr_order_id: string;
+  order_code: string;
+  restaurant_id: string;
+  amount: number;
+  payment_method: QrOrderPaymentMethod;
+  sender_number?: string;
+  transaction_id?: string;
+  status: QrOrderPaymentStatus;
+  verified_by?: string;
+  verified_at?: string;
+  created_at: string;
+}
+
+export interface KitchenOrderEvent {
+  id: string;
+  restaurant_id: string;
+  order_id: string;
+  order_code: string;
+  order_source: QrOrderSource;
+  order_type: QrOrderMode;
+  previous_status?: string;
+  new_status: KitchenPreparationStatus;
+  actor_role: RestaurantStaffRole | 'system';
+  actor_name: string;
+  created_at: string;
+}
+
+export type RestaurantStaffRole = 'owner' | 'manager' | 'kitchen_staff';
+
+export interface RestaurantStaffMember {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  phone: string;
+  pin_code: string;
+  role: RestaurantStaffRole;
+  is_active: boolean;
+  can_manage_tables?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QrSubscriptionAuditLog {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  subscription_id?: string;
+  payment_id?: string;
+  event_type:
+    | 'SUBSCRIPTION_PAYMENT_SUBMITTED'
+    | 'SUBSCRIPTION_PAYMENT_APPROVED'
+    | 'SUBSCRIPTION_PAYMENT_REJECTED'
+    | 'SUBSCRIPTION_ACTIVATED'
+    | 'SUBSCRIPTION_DEACTIVATED'
+    | 'SUBSCRIPTION_EXTENDED'
+    | 'SUBSCRIPTION_EXPIRED'
+    | 'SUBSCRIPTION_REMINDER_SENT'
+    | 'DUPLICATE_TRX_BLOCKED';
+  actor: string;
+  details: string;
+  created_at: string;
+}
+
 

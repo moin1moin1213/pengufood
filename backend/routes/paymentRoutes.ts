@@ -60,7 +60,7 @@ paymentRouter.get('/slots', (req: Request, res: Response) => {
  * - Pre-order delivery slot reservation with capacity limits.
  * - Duplicate payment prevention if order is already paid.
  */
-paymentRouter.post('/zinipay/create', async (req: Request, res: Response) => {
+paymentRouter.post(['/zinipay/create', '/create'], async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const orderId = String(body.orderId || body.order_id || '').trim();
@@ -193,7 +193,7 @@ paymentRouter.get('/invoice/:invoiceId', (req: Request, res: Response) => {
  * Never trusts frontend redirect URLs alone—verifies invoice ID, order ID, amount, and currency (BDT),
  * prevents duplicate payments & reused TrxIDs, and transitions pre-orders to 'confirmed' ONLY when verified paid.
  */
-paymentRouter.post('/zinipay/verify', async (req: Request, res: Response) => {
+paymentRouter.post(['/zinipay/verify', '/verify'], async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const invoiceId = body.invoiceId || body.invoice_id ? String(body.invoiceId || body.invoice_id).trim() : undefined;
@@ -263,7 +263,7 @@ paymentRouter.post('/zinipay/verify', async (req: Request, res: Response) => {
  * Validates webhook signature/header if ZINIPAY_WEBHOOK_SECRET is configured,
  * logs the webhook event, and performs server-side verification & idempotent order confirmation.
  */
-paymentRouter.post('/zinipay/webhook', async (req: Request, res: Response) => {
+paymentRouter.post(['/zinipay/webhook', '/webhook'], async (req: Request, res: Response) => {
   try {
     const payload = req.body || {};
     const signatureHeader = String(
@@ -317,9 +317,13 @@ paymentRouter.post('/zinipay/webhook', async (req: Request, res: Response) => {
     });
 
     const outcome: 'paid' | 'failed' | 'pending' =
-      rawStatus === 'COMPLETED' || rawStatus === 'PAID' || rawStatus === 'SUCCESS'
+      rawStatus === 'COMPLETED' ||
+      rawStatus === 'PAID' ||
+      rawStatus === 'SUCCESS' ||
+      rawStatus === 'TRUE' ||
+      payload.status === true
         ? 'paid'
-        : rawStatus === 'FAILED' || rawStatus === 'CANCELLED'
+        : rawStatus === 'FAILED' || rawStatus === 'CANCELLED' || rawStatus === 'FALSE'
         ? 'failed'
         : 'pending';
 
@@ -363,7 +367,7 @@ paymentRouter.post('/zinipay/webhook', async (req: Request, res: Response) => {
  * 6. POST /api/payments/zinipay/refund
  * Admin endpoint to refund a transaction and update both transaction & order payment_status to 'refunded'.
  */
-paymentRouter.post('/zinipay/refund', async (req: Request, res: Response) => {
+paymentRouter.post(['/zinipay/refund', '/refund'], async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const invoiceId = body.invoiceId || body.invoice_id;

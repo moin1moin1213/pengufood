@@ -9,6 +9,7 @@ import {
   MapPin,
   Megaphone,
   Package,
+  QrCode,
   Settings,
   Store as StoreIcon,
   Truck,
@@ -101,6 +102,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: StoreIcon,
       badge: null,
       badgeColor: '',
+    },
+    {
+      id: 'qr-premium',
+      label: lang === 'bn' ? 'QR প্রিমিয়াম (SaaS)' : 'QR Premium (SaaS)',
+      route: '/admin/qr-premium',
+      icon: QrCode,
+      badge: 'NEW',
+      badgeColor: 'bg-emerald-600',
     },
     {
       id: 'riders',

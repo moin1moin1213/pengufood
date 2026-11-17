@@ -104,6 +104,9 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
   const [password, setPassword] = useState('');
   const [showRegPass, setShowRegPass] = useState(false);
   const [cityId, setCityId] = useState(cities[0]?.id || 'city-mathbaria');
+  const [district, setDistrict] = useState('Pirojpur');
+  const [upazila, setUpazila] = useState('Mathbaria');
+  const [restaurantCategory, setRestaurantCategory] = useState('Biryani & Restaurant');
   const [address, setAddress] = useState('');
   const [addressBn, setAddressBn] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('২৫-৩৫ মিনিট');
@@ -582,12 +585,16 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
       });
 
       if (res.success && res.restaurant) {
-        // Enforce default status of pending in session
-        const pendingRest = {
+        // Enforce default status of pending in session and persist nationwide fields
+        const pendingRest: Restaurant = {
           ...res.restaurant,
+          district: district.trim() || 'Pirojpur',
+          upazila: upazila.trim() || 'Mathbaria',
+          restaurant_category: restaurantCategory.trim() || 'Restaurant',
           approval_status: 'pending' as const,
           is_active: false,
         };
+        Store.saveRestaurant(pendingRest);
 
         if (typeof window !== 'undefined') {
           localStorage.setItem(RESTAURANT_SESSION_KEY, JSON.stringify(pendingRest));
@@ -1317,7 +1324,7 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {lang === 'bn' ? 'শহর / উপজেলা' : 'City / Location'} *
+                    {lang === 'bn' ? 'ডেলিভারি জোন / শহর' : 'Delivery Zone / City'} *
                   </label>
                   <select
                     value={cityId}
@@ -1330,6 +1337,58 @@ export const RestaurantAuthPage: React.FC<RestaurantAuthPageProps> = ({
                         {lang === 'bn' ? c.district_bn : c.district})
                       </option>
                     ))}
+                    <option value="nationwide-qr">
+                      {lang === 'bn'
+                        ? 'সারাদেশ (ডেলিভারি জোনের বাইরে - QR Premium)'
+                        : 'Nationwide Bangladesh (Outside Delivery Zone - QR Premium)'}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Nationwide District, Upazila & Restaurant Category (For QR Premium across Bangladesh) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-3.5 rounded-2xl bg-orange-50/50 border border-orange-200/70">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'জেলা (District) *' : 'District *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    placeholder={lang === 'bn' ? 'যেমন: পিরোজপুর / ঢাকা' : 'e.g. Pirojpur / Dhaka'}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'উপজেলা / থানা (Upazila) *' : 'Upazila / Thana *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={upazila}
+                    onChange={(e) => setUpazila(e.target.value)}
+                    placeholder={lang === 'bn' ? 'যেমন: মঠবাড়িয়া / ধানমন্ডি' : 'e.g. Mathbaria'}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'রেস্তোরাঁ ক্যাটাগরি *' : 'Restaurant Category *'}
+                  </label>
+                  <select
+                    value={restaurantCategory}
+                    onChange={(e) => setRestaurantCategory(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  >
+                    <option value="Biryani & Kacchi">Biryani & Kacchi</option>
+                    <option value="Fast Food & Burger">Fast Food & Burger</option>
+                    <option value="Chinese & Thai">Chinese & Thai</option>
+                    <option value="Cafe & Bakery">Cafe & Bakery</option>
+                    <option value="Bangla Traditional">Bangla Traditional</option>
+                    <option value="Multi-Cuisine Restaurant">Multi-Cuisine Restaurant</option>
                   </select>
                 </div>
               </div>

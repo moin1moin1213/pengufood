@@ -4,6 +4,7 @@ import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
 import { customerAuthRouter } from './routes/customerAuthRoutes.ts';
 import { hubRouter } from './routes/hubRoutes.ts';
 import { paymentRouter } from './routes/paymentRoutes.ts';
+import { qrPremiumRouter } from './routes/qrPremiumRoutes.ts';
 import { seoMediaRouter } from './routes/seoMediaRoutes.ts';
 import { supabaseProxyRouter } from './routes/supabaseProxyRoutes.ts';
 import { supportRouter } from './routes/supportRoutes.ts';
@@ -33,8 +34,12 @@ backendApiRouter.use('/customer', customerAuthRouter);
 // 2. Central 4-Website Synchronization Hub (/api/hub/*)
 backendApiRouter.use('/hub', hubRouter);
 
-// 2b. Unified ZiniPay Payment & Pre-order Reservation Routes (/api/payments/*)
+// 2b. Unified ZiniPay Payment & Pre-order Reservation Routes (/api/payments/* and /api/zinipay/*)
 backendApiRouter.use('/payments', paymentRouter);
+backendApiRouter.use('/zinipay', paymentRouter);
+
+// 2c. Nationwide QR Premium, Table Management, Customer QR Ordering & Kitchen Display System (/api/qr/*)
+backendApiRouter.use('/qr', qrPremiumRouter);
 
 // 3. Real-Time Live Support Chat Routes (/api/support/*)
 backendApiRouter.use('/support', supportRouter);

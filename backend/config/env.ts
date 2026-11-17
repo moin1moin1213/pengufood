@@ -34,11 +34,11 @@ export const ENV = {
   ).trim(),
   RTCOM_SENDER_ID: (process.env.RTCOM_SENDER_ID || '8809648906860').trim(),
 
-  // ZiniPay Payment Gateway Credentials (Strictly Server-Only)
+  // ZiniPay Payment Gateway Credentials (Strictly Server-Only, Sandbox v1.0 default key)
   ZINIPAY_API_KEY: (
     process.env.ZINIPAY_API_KEY ||
     process.env.ZINI_API_KEY ||
-    ''
+    'sandbox_test_8f4c9a2e7b31'
   ).trim(),
   ZINIPAY_BASE_URL: (
     process.env.ZINIPAY_BASE_URL || 'https://api.zinipay.com'
