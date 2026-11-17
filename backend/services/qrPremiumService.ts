@@ -14,7 +14,19 @@ const HUB_DB_FILE = path.join(DATA_DIR, 'pengufood_hub_state.json');
 
 export type QrSubStatus = 'inactive' | 'pending' | 'active' | 'expired';
 export type QrSubPayStatus = 'pending' | 'approved' | 'rejected';
-export type QrPlanId = '1_month' | '6_months' | '1_year';
+export type QrPlanId =
+  | 'tier1_1m'
+  | 'tier1_6m'
+  | 'tier1_1y'
+  | 'tier2_1m'
+  | 'tier2_6m'
+  | 'tier2_1y'
+  | 'tier3_1m'
+  | 'tier3_6m'
+  | 'tier3_1y'
+  | '1_month'
+  | '6_months'
+  | '1_year';
 export type StaffRole = 'owner' | 'manager' | 'kitchen_staff';
 export type PrepStatus = 'new' | 'accepted' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 
@@ -24,21 +36,43 @@ export interface QrPlanDefinition {
   nameBn: string;
   priceBdt: number;
   durationDays: number;
+  maxTables: number;
 }
 
 export const QR_PREMIUM_PLANS_MAP: Record<QrPlanId, QrPlanDefinition> = {
-  '1_month': { id: '1_month', nameEn: '1 Month', nameBn: '১ মাস', priceBdt: 250, durationDays: 30 },
-  '6_months': { id: '6_months', nameEn: '6 Months', nameBn: '৬ মাস', priceBdt: 1200, durationDays: 180 },
-  '1_year': { id: '1_year', nameEn: '1 Year', nameBn: '১ বছর', priceBdt: 2100, durationDays: 365 },
+  tier1_1m: { id: 'tier1_1m', nameEn: '1 Month (5 Tables)', nameBn: '১ মাস (৫ টেবিল)', priceBdt: 250, durationDays: 30, maxTables: 5 },
+  tier1_6m: { id: 'tier1_6m', nameEn: '6 Months (5 Tables)', nameBn: '৬ মাস (৫ টেবিল)', priceBdt: 1200, durationDays: 180, maxTables: 5 },
+  tier1_1y: { id: 'tier1_1y', nameEn: '1 Year (5 Tables)', nameBn: '১ বছর (৫ টেবিল)', priceBdt: 2100, durationDays: 365, maxTables: 5 },
+
+  tier2_1m: { id: 'tier2_1m', nameEn: '1 Month (10 Tables)', nameBn: '১ মাস (১০ টেবিল)', priceBdt: 350, durationDays: 30, maxTables: 10 },
+  tier2_6m: { id: 'tier2_6m', nameEn: '6 Months (10 Tables)', nameBn: '৬ মাস (১০ টেবিল)', priceBdt: 1800, durationDays: 180, maxTables: 10 },
+  tier2_1y: { id: 'tier2_1y', nameEn: '1 Year (10 Tables)', nameBn: '১ বছর (১০ টেবিল)', priceBdt: 3300, durationDays: 365, maxTables: 10 },
+
+  tier3_1m: { id: 'tier3_1m', nameEn: '1 Month (Unlimited)', nameBn: '১ মাস (আনলিমিটেড)', priceBdt: 500, durationDays: 30, maxTables: 999 },
+  tier3_6m: { id: 'tier3_6m', nameEn: '6 Months (Unlimited)', nameBn: '৬ মাস (আনলিমিটেড)', priceBdt: 2300, durationDays: 180, maxTables: 999 },
+  tier3_1y: { id: 'tier3_1y', nameEn: '1 Year (Unlimited)', nameBn: '১ বছর (আনলিমিটেড)', priceBdt: 4000, durationDays: 365, maxTables: 999 },
+
+  // Legacy aliases
+  '1_month': { id: '1_month', nameEn: '1 Month (5 Tables)', nameBn: '১ মাস (৫ টেবিল)', priceBdt: 250, durationDays: 30, maxTables: 5 },
+  '6_months': { id: '6_months', nameEn: '6 Months (5 Tables)', nameBn: '৬ মাস (৫ টেবিল)', priceBdt: 1200, durationDays: 180, maxTables: 5 },
+  '1_year': { id: '1_year', nameEn: '1 Year (5 Tables)', nameBn: '১ বছর (৫ টেবিল)', priceBdt: 2100, durationDays: 365, maxTables: 5 },
 };
 
 export function resolveQrPlanSpec(planId?: string, amount?: number): QrPlanDefinition {
-  if (planId === '6_months') return QR_PREMIUM_PLANS_MAP['6_months'];
-  if (planId === '1_year') return QR_PREMIUM_PLANS_MAP['1_year'];
-  if (planId === '1_month') return QR_PREMIUM_PLANS_MAP['1_month'];
-  if (amount && amount >= 2100) return QR_PREMIUM_PLANS_MAP['1_year'];
-  if (amount && amount >= 1200) return QR_PREMIUM_PLANS_MAP['6_months'];
-  return QR_PREMIUM_PLANS_MAP['1_month'];
+  if (planId && QR_PREMIUM_PLANS_MAP[planId as QrPlanId]) {
+    return QR_PREMIUM_PLANS_MAP[planId as QrPlanId];
+  }
+  if (amount) {
+    if (amount >= 4000) return QR_PREMIUM_PLANS_MAP['tier3_1y'];
+    if (amount >= 3300) return QR_PREMIUM_PLANS_MAP['tier2_1y'];
+    if (amount >= 2300) return QR_PREMIUM_PLANS_MAP['tier3_6m'];
+    if (amount >= 2100) return QR_PREMIUM_PLANS_MAP['tier1_1y'];
+    if (amount >= 1800) return QR_PREMIUM_PLANS_MAP['tier2_6m'];
+    if (amount >= 1200) return QR_PREMIUM_PLANS_MAP['tier1_6m'];
+    if (amount >= 500) return QR_PREMIUM_PLANS_MAP['tier3_1m'];
+    if (amount >= 350) return QR_PREMIUM_PLANS_MAP['tier2_1m'];
+  }
+  return QR_PREMIUM_PLANS_MAP['tier1_1m'];
 }
 
 export interface ServerQrSubscription {
@@ -1353,6 +1387,19 @@ export function manageRestaurantTable(params: {
 
   if (params.action === 'add') {
     const existingForRest = qrStore.tables.filter((t) => t.restaurant_id === params.restaurantId);
+    const sub = qrStore.subscriptions.find((s) => s.restaurant_id === params.restaurantId);
+    const plan = resolveQrPlanSpec(sub?.plan_id);
+    const maxAllowed = plan.maxTables || 5;
+
+    if (existingForRest.length >= maxAllowed) {
+      return {
+        success: false,
+        messageBn: `আপনার বর্তমান প্ল্যানে (${plan.nameBn}) সর্বোচ্চ ${maxAllowed}টি টেবিল যোগ করা যাবে। আরও টেবিল যোগ করতে উচ্চতর প্ল্যানে আপডেট করুন।`,
+        messageEn: `Your current plan (${plan.nameEn}) allows a maximum of ${maxAllowed} tables. Please upgrade your plan to add more tables.`,
+        tables: existingForRest,
+      };
+    }
+
     const nextNum = existingForRest.length + 1;
     const label =
       params.tableNumber?.trim() || `Table ${nextNum < 10 ? `0${nextNum}` : nextNum}`;

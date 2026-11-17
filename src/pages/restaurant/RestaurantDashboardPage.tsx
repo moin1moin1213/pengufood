@@ -1,3 +1,4 @@
+import { sendRtcomOtpSms, verifyRtcomOtpCode } from '../../services/rtcomSms';
 import {
   AlertCircle,
   Armchair,
@@ -343,6 +344,18 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   const [payoutAdminNote, setPayoutAdminNote] = useState('');
   const [payoutErrorMsg, setPayoutErrorMsg] = useState('');
   const [isSubmittingPayout, setIsSubmittingPayout] = useState(false);
+
+  // OTP Verification state for Payout Withdraw & Phone Number Change
+  const [payoutOtpStep, setPayoutOtpStep] = useState<'input' | 'verify'>('input');
+  const [payoutOtpCode, setPayoutOtpCode] = useState('');
+  const [payoutOtpToken, setPayoutOtpToken] = useState('');
+  const [isSendingPayoutOtp, setIsSendingPayoutOtp] = useState(false);
+
+  const [phoneChangeOtpStep, setPhoneChangeOtpStep] = useState<'normal' | 'verify'>('normal');
+  const [phoneChangeOtpCode, setPhoneChangeOtpCode] = useState('');
+  const [phoneChangeOtpToken, setPhoneChangeOtpToken] = useState('');
+  const [isSendingPhoneOtp, setIsSendingPhoneOtp] = useState(false);
+  const [pendingProfileForm, setPendingProfileForm] = useState<any>(null);
 
   // Payout transaction history filters & search
   const [payoutTxFilter, setPayoutTxFilter] = useState<'all' | 'sales' | 'payouts' | 'pending'>('all');
@@ -1108,40 +1121,74 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     setIsPayoutModalOpen(true);
   };
 
-  // Submit Payout Request
-  const handleSubmitPayoutRequest = (e: React.FormEvent) => {
+  // Step 1: Send OTP to account phone for Payout Withdraw
+  const handleSendPayoutOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setPayoutErrorMsg('');
 
     if (!restaurant) return;
-
     const amountNum = parseFloat(payoutAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
       setPayoutErrorMsg('সঠিক টাকার পরিমাণ লিখুন।');
       return;
     }
-
     if (amountNum < 100) {
       setPayoutErrorMsg('ন্যূনতম উত্তোলনের পরিমাণ ১০০ টাকা।');
       return;
     }
-
     if (amountNum > payoutFinancials.currentBalanceAwaitingPayout) {
-      setPayoutErrorMsg(
-        `আপনার বর্তমান উত্তোলনযোগ্য ব্যালেন্স ${formatPrice(
-          payoutFinancials.currentBalanceAwaitingPayout
-        )} টাকা। এর বেশি উত্তোলন করা সম্ভব নয়।`
-      );
+      setPayoutErrorMsg('উত্তোলনযোগ্য ব্যালেন্সের বেশি টাকা উত্তোলন করা সম্ভব নয়।');
       return;
     }
-
     if (!payoutAccountNumber.trim()) {
       setPayoutErrorMsg('পেমেন্ট গ্রহণের মোবাইল/অ্যাকাউন্ট নম্বর দিন।');
       return;
     }
+    if (!restaurant.account_phone) {
+      setPayoutErrorMsg('রেস্টুরেন্টের অ্যাকাউন্ট ফোন নম্বর সেট করা নেই।');
+      return;
+    }
+
+    setIsSendingPayoutOtp(true);
+    const res = await sendRtcomOtpSms(restaurant.account_phone, 'register');
+    setIsSendingPayoutOtp(false);
+    if (!res.success || !res.otpToken) {
+      setPayoutErrorMsg(res.message || 'ওটিপি (OTP) পাঠানো যায়নি।');
+      return;
+    }
+    setPayoutOtpToken(res.otpToken);
+    setPayoutOtpStep('verify');
+    setActionSuccessMsg(`৬ ডিজিটের ওটিপি আপনার নিবন্ধিত নম্বরে (${restaurant.account_phone}) পাঠানো হয়েছে।`);
+    setTimeout(() => setActionSuccessMsg(''), 4000);
+  };
+
+  // Step 2: Verify OTP and Submit Payout Request
+  const handleVerifyAndSubmitPayout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPayoutErrorMsg('');
+    if (!restaurant?.account_phone) return;
+
+    if (payoutOtpCode.trim().length !== 6) {
+      setPayoutErrorMsg('সঠিক ৬ ডিজিটের ওটিপি কোডটি লিখুন।');
+      return;
+    }
 
     setIsSubmittingPayout(true);
+    const verifyRes = await verifyRtcomOtpCode({
+      phone: restaurant.account_phone,
+      otp: payoutOtpCode.trim(),
+      otpToken: payoutOtpToken,
+      purpose: 'register',
+    });
+
+    if (!verifyRes.success) {
+      setIsSubmittingPayout(false);
+      setPayoutErrorMsg(verifyRes.message || 'ভুল ওটিপি কোড!');
+      return;
+    }
+
     try {
+      const amountNum = parseFloat(payoutAmount);
       const details =
         payoutMethod === 'bank'
           ? `${payoutBankName || 'ব্যাংক'}, ব্রাঞ্চ: ${payoutBranchName || 'প্রধান'}, হিসেব: ${payoutAccountNumber}, নাম: ${payoutAccountName}`
@@ -1156,10 +1203,11 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       });
 
       setIsPayoutModalOpen(false);
+      setPayoutOtpStep('input');
+      setPayoutOtpCode('');
+      setPayoutOtpToken('');
       setActionSuccessMsg(
-        `${formatPrice(
-          amountNum
-        )} উত্তোলনের অনুরোধ সফলভাবে জমা দেওয়া হয়েছে। অ্যাডমিন যাচাই করে আপনার অ্যাকাউন্টে টাকা পাঠিয়ে দিবেন।`
+        `${formatPrice(amountNum)} উত্তোলনের অনুরোধ ওটিপি (OTP) যাচাইপূর্বক সফলভাবে জমা দেওয়া হয়েছে!`
       );
       setTimeout(() => setActionSuccessMsg(''), 5000);
     } finally {
@@ -1323,29 +1371,80 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     });
   };
 
-  // Save profile, logo, cover & custom card design updates
+  // Save profile, logo, cover & custom card design updates (with phone number change OTP verification)
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!restaurant) return;
-    setIsSavingProfile(true);
+    setProfileErrorMsg('');
 
+    const newPhone = profileForm.account_phone.trim();
+    if (newPhone && newPhone !== restaurant.account_phone) {
+      if (phoneChangeOtpStep === 'normal') {
+        setIsSendingPhoneOtp(true);
+        sendRtcomOtpSms(newPhone, 'register').then((res) => {
+          setIsSendingPhoneOtp(false);
+          if (!res.success || !res.otpToken) {
+            setProfileErrorMsg(res.message || 'নতুন ফোন নম্বরে ওটিপি পাঠানো যায়নি।');
+            return;
+          }
+          setPhoneChangeOtpToken(res.otpToken);
+          setPhoneChangeOtpStep('verify');
+          setPendingProfileForm(profileForm);
+          setProfileSuccessMsg('নতুন মোবাইল নম্বরে ৬ ডিজিটের ওটিপি (OTP) পাঠানো হয়েছে। ওটিপি দিয়ে পরিবর্তন নিশ্চিত করুন।');
+          setTimeout(() => setProfileSuccessMsg(''), 5000);
+        });
+        return;
+      }
+    }
+
+    executeSaveProfile(profileForm);
+  };
+
+  const handleVerifyPhoneChangeAndSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileErrorMsg('');
+    const formToSave = pendingProfileForm || profileForm;
+    const newPhone = formToSave.account_phone.trim();
+
+    verifyRtcomOtpCode({
+      phone: newPhone,
+      otp: phoneChangeOtpCode.trim(),
+      otpToken: phoneChangeOtpToken,
+      purpose: 'register',
+    }).then((res) => {
+      if (!res.success) {
+        setProfileErrorMsg(res.message || 'ভুল ওটিপি কোড!');
+        return;
+      }
+      setPhoneChangeOtpStep('normal');
+      setPhoneChangeOtpCode('');
+      setPhoneChangeOtpToken('');
+      setPendingProfileForm(null);
+      executeSaveProfile(formToSave);
+    });
+  };
+
+  const executeSaveProfile = (formVals: typeof profileForm) => {
+    if (!restaurant) return;
+    setIsSavingProfile(true);
     try {
       const updated: Restaurant = {
         ...restaurant,
-        name: profileForm.name.trim() || restaurant.name,
-        name_bn: profileForm.name_bn.trim() || restaurant.name_bn,
-        owner_name: profileForm.owner_name.trim() || restaurant.owner_name,
-        address: profileForm.address.trim() || restaurant.address,
-        address_bn: profileForm.address_bn.trim() || restaurant.address_bn,
-        delivery_time: profileForm.delivery_time.trim() || '২৫-৩৫ মিনিট',
-        min_order: Number(profileForm.min_order) || 100,
-        latitude: parseFloat(profileForm.latitude) || 22.2876,
-        longitude: parseFloat(profileForm.longitude) || 89.961,
-        account_phone: profileForm.account_phone.trim() || restaurant.account_phone,
-        alternative_phone: profileForm.alternative_phone.trim() || undefined,
-        contact_email: profileForm.contact_email.trim() || undefined,
-        image_url: profileForm.image_url.trim() || restaurant.image_url,
-        banner_url: profileForm.banner_url.trim() || undefined,
+        id: restaurant.id,
+        name: formVals.name.trim() || restaurant.name,
+        name_bn: formVals.name_bn.trim() || restaurant.name_bn,
+        owner_name: formVals.owner_name.trim() || restaurant.owner_name,
+        address: formVals.address.trim() || restaurant.address,
+        address_bn: formVals.address_bn.trim() || restaurant.address_bn,
+        delivery_time: formVals.delivery_time.trim() || '২৫-৩৫ মিনিট',
+        min_order: Number(formVals.min_order) || 100,
+        latitude: parseFloat(formVals.latitude) || 22.2876,
+        longitude: parseFloat(formVals.longitude) || 89.961,
+        account_phone: formVals.account_phone.trim() || restaurant.account_phone,
+        alternative_phone: formVals.alternative_phone.trim() || undefined,
+        contact_email: formVals.contact_email.trim() || undefined,
+        image_url: formVals.image_url.trim() || restaurant.image_url,
+        banner_url: formVals.banner_url.trim() || undefined,
         card_design: cardDesign,
       };
 
@@ -1355,7 +1454,7 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
         localStorage.setItem(RESTAURANT_SESSION_KEY, JSON.stringify(updated));
       }
       setProfileSuccessMsg(
-        '✅ রেস্তোরাঁর প্রোফাইল, লোগো, কভার ফটো ও কার্ড ডিজাইন সফলভাবে সংরক্ষিত হয়েছে!'
+        '✅ রেস্তোরাঁর প্রোফাইল ও অ্যাকাউন্ট ফোন নম্বর ওটিপি (OTP) দ্বারা সফলভাবে আপডেট হয়েছে!'
       );
       setTimeout(() => setProfileSuccessMsg(''), 4000);
     } finally {
@@ -4292,7 +4391,10 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
               </div>
             )}
 
-            <form onSubmit={handleSubmitPayoutRequest} className="space-y-4">
+            <form
+              onSubmit={payoutOtpStep === 'verify' ? handleVerifyAndSubmitPayout : handleSendPayoutOtp}
+              className="space-y-4"
+            >
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   উত্তোলনের পরিমাণ (৳) *

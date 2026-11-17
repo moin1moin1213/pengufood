@@ -74,14 +74,12 @@ const SCREEN_7_FEATURES_EN = [
   'Table-wise QR Code',
   'Dine-in & Takeaway',
   'No Commission',
-  'Nationwide Access',
 ];
 
 const SCREEN_7_FEATURES_BN = [
   'টেবিল-ভিত্তিক QR কোড',
   'ডাইন-ইন ও টেকঅ্যাওয়ে অর্ডার',
   '০% কমিশন (১০০% আয় আপনার)',
-  'সারা বাংলাদেশে ব্যবহারযোগ্য',
 ];
 
 export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps> = ({
@@ -105,7 +103,29 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
   const [showAllPayments, setShowAllPayments] = useState(false);
   const [openTableMenuId, setOpenTableMenuId] = useState<string | null>(null);
   const [showTableModal, setShowTableModal] = useState(false);
-  const [selectedPlanId, setSelectedPlanId] = useState<QrPremiumPlanId>('1_month');
+  const [selectedTableTier, setSelectedTableTier] = useState<'5t' | '10t' | 'unlimited'>('5t');
+  const [selectedDuration, setSelectedDuration] = useState<'1m' | '6m' | '1y'>('1m');
+
+  const computedPlanId = useMemo<QrPremiumPlanId>(() => {
+    if (selectedTableTier === '5t') {
+      if (selectedDuration === '6m') return 'tier1_6m';
+      if (selectedDuration === '1y') return 'tier1_1y';
+      return 'tier1_1m';
+    }
+    if (selectedTableTier === '10t') {
+      if (selectedDuration === '6m') return 'tier2_6m';
+      if (selectedDuration === '1y') return 'tier2_1y';
+      return 'tier2_1m';
+    }
+    // unlimited
+    if (selectedDuration === '6m') return 'tier3_6m';
+    if (selectedDuration === '1y') return 'tier3_1y';
+    return 'tier3_1m';
+  }, [selectedTableTier, selectedDuration]);
+
+  const selectedPlanSpec = useMemo(() => {
+    return QR_PREMIUM_PLANS.find((p) => p.id === computedPlanId) || QR_PREMIUM_PLANS[0];
+  }, [computedPlanId]);
 
   const [qrOrderFilter, setQrOrderFilter] = useState<'all' | 'dine_in' | 'takeaway'>('all');
   const [qrDataUrls, setQrDataUrls] = useState<Record<string, string>>({});
@@ -175,9 +195,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
     );
   }, [subscription?.plan_id]);
 
-  const selectedPlanSpec = useMemo(() => {
-    return QR_PREMIUM_PLANS.find((p) => p.id === selectedPlanId) || QR_PREMIUM_PLANS[0];
-  }, [selectedPlanId]);
+
 
   // Clear pending checkout once subscription payment is approved
   useEffect(() => {
@@ -1382,34 +1400,71 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
                 </p>
               </div>
 
-              {/* 3 Plan Selector Pills (1 Month ৳250 | 6 Months ৳1200 | 1 Year ৳2100) */}
-              <div className="bg-white/80 p-1 rounded-2xl grid grid-cols-3 gap-1 border border-orange-200/60">
-                {QR_PREMIUM_PLANS.map((plan) => {
-                  const active = selectedPlanId === plan.id;
-                  return (
-                    <button
-                      key={plan.id}
-                      type="button"
-                      onClick={() => setSelectedPlanId(plan.id)}
-                      className={`py-2 px-1.5 rounded-xl text-center transition-all cursor-pointer ${
-                        active
-                          ? 'bg-[#202124] text-white shadow-xs'
-                          : 'text-[#4B3626] hover:bg-white/60'
-                      }`}
-                    >
-                      <span className="block text-[11px] font-extrabold whitespace-nowrap">
-                        {lang === 'bn' ? plan.nameBn : plan.nameEn}
-                      </span>
-                      <span
-                        className={`block font-mono tabular-nums text-xs font-black ${
-                          active ? 'text-[#FFB169]' : 'text-[#D95B12]'
+              {/* Table Tier Selector */}
+              <div className="space-y-2">
+                <span className="block text-xs font-black text-[#202124]">
+                  {lang === 'bn' ? 'টেবিল লিমিট নির্বাচন করুন:' : 'Select Table Limit:'}
+                </span>
+                <div className="bg-white/80 p-1 rounded-2xl grid grid-cols-3 gap-1 border border-orange-200/60">
+                  {[
+                    { id: '5t' as const, labelBn: '৫ টেবিল', labelEn: '5 Tables', price: '৳250+' },
+                    { id: '10t' as const, labelBn: '১০ টেবিল', labelEn: '10 Tables', price: '৳350+' },
+                    { id: 'unlimited' as const, labelBn: 'আনলিমিটেড', labelEn: 'Unlimited', price: '৳500+' },
+                  ].map((tier) => {
+                    const active = selectedTableTier === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => setSelectedTableTier(tier.id)}
+                        className={`py-2 px-1.5 rounded-xl text-center transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#202124] text-white shadow-xs'
+                            : 'text-[#4B3626] hover:bg-white/60'
                         }`}
                       >
-                        ৳{plan.priceBdt}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span className="block text-[11px] font-extrabold whitespace-nowrap">
+                          {lang === 'bn' ? tier.labelBn : tier.labelEn}
+                        </span>
+                        <span className={`block font-mono tabular-nums text-[11px] font-bold ${active ? 'text-[#FFB169]' : 'text-[#D95B12]'}`}>
+                          {tier.price}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Duration Selector */}
+              <div className="space-y-2">
+                <span className="block text-xs font-black text-[#202124]">
+                  {lang === 'bn' ? 'সময়কাল নির্বাচন করুন:' : 'Select Duration:'}
+                </span>
+                <div className="bg-white/80 p-1 rounded-2xl grid grid-cols-3 gap-1 border border-orange-200/60">
+                  {[
+                    { id: '1m' as const, labelBn: '১ মাস', labelEn: '1 Month' },
+                    { id: '6m' as const, labelBn: '৬ মাস', labelEn: '6 Months' },
+                    { id: '1y' as const, labelBn: '১ বছর', labelEn: '1 Year' },
+                  ].map((dur) => {
+                    const active = selectedDuration === dur.id;
+                    return (
+                      <button
+                        key={dur.id}
+                        type="button"
+                        onClick={() => setSelectedDuration(dur.id)}
+                        className={`py-2 px-1.5 rounded-xl text-center transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#FF6B1A] text-white shadow-xs'
+                            : 'text-[#4B3626] hover:bg-white/60'
+                        }`}
+                      >
+                        <span className="block text-xs font-black whitespace-nowrap">
+                          {lang === 'bn' ? dur.labelBn : dur.labelEn}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Price + 4 Features + Pengu Mascot Split */}
@@ -1424,13 +1479,7 @@ export const RestaurantQrOrderingPanel: React.FC<RestaurantQrOrderingPanelProps>
                         / {selectedPlanSpec.durationDays} {lang === 'bn' ? 'দিন' : 'Days'}
                       </span>
                     </div>
-                    {(selectedPlanSpec.savingsTextBn || selectedPlanSpec.savingsTextEn) && (
-                      <span className="text-[11px] font-extrabold text-[#15803D]">
-                        {lang === 'bn'
-                          ? selectedPlanSpec.savingsTextBn
-                          : selectedPlanSpec.savingsTextEn}
-                      </span>
-                    )}
+
                   </div>
 
                   <ul className="space-y-2">

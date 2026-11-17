@@ -479,7 +479,19 @@ export type Language = 'bn' | 'en';
 
 export type QrSubscriptionStatus = 'inactive' | 'pending' | 'active' | 'expired';
 export type QrSubscriptionPaymentStatus = 'pending' | 'approved' | 'rejected';
-export type QrPremiumPlanId = '1_month' | '6_months' | '1_year';
+export type QrPremiumPlanId =
+  | 'tier1_1m'
+  | 'tier1_6m'
+  | 'tier1_1y'
+  | 'tier2_1m'
+  | 'tier2_6m'
+  | 'tier2_1y'
+  | 'tier3_1m'
+  | 'tier3_6m'
+  | 'tier3_1y'
+  | '1_month'
+  | '6_months'
+  | '1_year';
 
 export interface QrPremiumPlanSpec {
   id: QrPremiumPlanId;
@@ -487,41 +499,114 @@ export interface QrPremiumPlanSpec {
   nameBn: string;
   priceBdt: number;
   durationDays: number;
+  maxTables: number;
+  tableLimitLabelEn: string;
+  tableLimitLabelBn: string;
   badgeEn?: string;
   badgeBn?: string;
-  savingsTextEn?: string;
-  savingsTextBn?: string;
 }
 
 export const QR_PREMIUM_PLANS: QrPremiumPlanSpec[] = [
+  // Tier 1: 5 Tables
   {
-    id: '1_month',
-    nameEn: '1 Month',
-    nameBn: '১ মাস',
+    id: 'tier1_1m',
+    nameEn: '1 Month (5 Tables)',
+    nameBn: '১ মাস (৫ টেবিল)',
     priceBdt: 250,
     durationDays: 30,
+    maxTables: 5,
+    tableLimitLabelEn: 'Up to 5 Tables',
+    tableLimitLabelBn: 'সর্বোচ্চ ৫টি টেবিল',
   },
   {
-    id: '6_months',
-    nameEn: '6 Months',
-    nameBn: '৬ মাস',
+    id: 'tier1_6m',
+    nameEn: '6 Months (5 Tables)',
+    nameBn: '৬ মাস (৫ টেবিল)',
     priceBdt: 1200,
     durationDays: 180,
-    badgeEn: 'Popular',
-    badgeBn: 'জনপ্রিয়',
-    savingsTextEn: 'Save ৳300',
-    savingsTextBn: 'সাশ্রয় ৳৩০০',
+    maxTables: 5,
+    tableLimitLabelEn: 'Up to 5 Tables',
+    tableLimitLabelBn: 'সর্বোচ্চ ৫টি টেবিল',
   },
   {
-    id: '1_year',
-    nameEn: '1 Year',
-    nameBn: '১ বছর',
+    id: 'tier1_1y',
+    nameEn: '1 Year (5 Tables)',
+    nameBn: '১ বছর (৫ টেবিল)',
     priceBdt: 2100,
     durationDays: 365,
+    maxTables: 5,
+    tableLimitLabelEn: 'Up to 5 Tables',
+    tableLimitLabelBn: 'সর্বোচ্চ ৫টি টেবিল',
     badgeEn: 'Best Value',
     badgeBn: 'সেরা সাশ্রয়',
-    savingsTextEn: 'Save ৳900',
-    savingsTextBn: 'সাশ্রয় ৳৯০০',
+  },
+
+  // Tier 2: 10 Tables
+  {
+    id: 'tier2_1m',
+    nameEn: '1 Month (10 Tables)',
+    nameBn: '১ মাস (১০ টেবিল)',
+    priceBdt: 350,
+    durationDays: 30,
+    maxTables: 10,
+    tableLimitLabelEn: 'Up to 10 Tables',
+    tableLimitLabelBn: 'সর্বোচ্চ ১০টি টেবিল',
+  },
+  {
+    id: 'tier2_6m',
+    nameEn: '6 Months (10 Tables)',
+    nameBn: '৬ মাস (১০ টেবিল)',
+    priceBdt: 1800,
+    durationDays: 180,
+    maxTables: 10,
+    tableLimitLabelEn: 'Up to 10 Tables',
+    tableLimitLabelBn: 'সর্বোচ্চ ১০টি টেবিল',
+  },
+  {
+    id: 'tier2_1y',
+    nameEn: '1 Year (10 Tables)',
+    nameBn: '১ বছর (১০ টেবিল)',
+    priceBdt: 3300,
+    durationDays: 365,
+    maxTables: 10,
+    tableLimitLabelEn: 'Up to 10 Tables',
+    tableLimitLabelBn: 'সর্বোচ্চ ১০টি টেবিল',
+    badgeEn: 'Popular',
+    badgeBn: 'জনপ্রিয়',
+  },
+
+  // Tier 3: Unlimited Tables
+  {
+    id: 'tier3_1m',
+    nameEn: '1 Month (Unlimited)',
+    nameBn: '১ মাস (আনলিমিটেড)',
+    priceBdt: 500,
+    durationDays: 30,
+    maxTables: 999,
+    tableLimitLabelEn: 'Unlimited Tables',
+    tableLimitLabelBn: 'আনলিমিটেড টেবিল',
+  },
+  {
+    id: 'tier3_6m',
+    nameEn: '6 Months (Unlimited)',
+    nameBn: '৬ মাস (আনলিমিটেড)',
+    priceBdt: 2300,
+    durationDays: 180,
+    maxTables: 999,
+    tableLimitLabelEn: 'Unlimited Tables',
+    tableLimitLabelBn: 'আনলিমিটেড টেবিল',
+  },
+  {
+    id: 'tier3_1y',
+    nameEn: '1 Year (Unlimited)',
+    nameBn: '১ বছর (আনলিমিটেড)',
+    priceBdt: 4000,
+    durationDays: 365,
+    maxTables: 999,
+    tableLimitLabelEn: 'Unlimited Tables',
+    tableLimitLabelBn: 'আনলিমিটেড টেবিল',
+    badgeEn: 'VIP',
+    badgeBn: 'ভিআইপি',
   },
 ];
 

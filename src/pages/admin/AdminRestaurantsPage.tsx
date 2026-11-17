@@ -36,12 +36,14 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { requestDeviceLocation } from '../../services/geo';
 import { Store, subscribeToStore } from '../../services/store';
+import { QrPremiumClient } from '../../services/qrPremiumClient';
 import {
   Restaurant,
   RestaurantApprovalStatus,
   RestaurantCardBorder,
   RestaurantCardDesign,
   RestaurantCardLayout,
+  QrSubscription,
 } from '../../types';
 
 interface AdminRestaurantsPageProps {
@@ -68,7 +70,42 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   const [isBulkCommissionOpen, setIsBulkCommissionOpen] = useState(false);
   const [bulkCommissionInput, setBulkCommissionInput] = useState<string>('12');
   const [qrModalRestaurantId, setQrModalRestaurantId] = useState<string | null>(null);
+  const [subscriptions, setSubscriptions] = useState<QrSubscription[]>([]);
   const mobilePreviewSliderRef = useRef<HTMLDivElement | null>(null);
+
+  const loadSubscriptions = async () => {
+    const ov = await QrPremiumClient.fetchAdminOverview();
+    if (ov && ov.success && ov.subscriptions) {
+      setSubscriptions(ov.subscriptions);
+    }
+  };
+
+  useEffect(() => {
+    loadSubscriptions();
+    const handler = () => loadSubscriptions();
+    window.addEventListener('pengufood:qr-updated', handler);
+    return () => window.removeEventListener('pengufood:qr-updated', handler);
+  }, []);
+
+  const handleToggleRestaurantPremium = async (rest: Restaurant, isCurrentlyActive: boolean) => {
+    const action = isCurrentlyActive ? 'deactivate' : 'activate_1m';
+    const res = await QrPremiumClient.adminManageSubscription({
+      restaurantId: rest.id,
+      restaurantName: rest.name_bn || rest.name,
+      action,
+      adminActor: 'Admin Restaurants Page',
+    });
+    if (res.success) {
+      showToast(
+        `"${rest.name_bn || rest.name}" রেস্তোরাঁর প্রিমিয়াম স্ট্যাটাস সফলভাবে ${
+          isCurrentlyActive ? 'নিষ্ক্রিয়' : 'সক্রিয় (Override)'
+        } করা হয়েছে!`
+      );
+      loadSubscriptions();
+    } else {
+      showToast(res.messageBn || res.messageEn || 'স্ট্যাটাস পরিবর্তন করা যায়নি।');
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -765,26 +802,54 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                                 </button>
                               </div>
                             ) : (
-                              <div className="inline-flex items-center gap-1.5">
-                                <span
-                                  className={`text-[11px] font-bold ${
-                                    isRestRejected ? 'text-rose-600' : 'text-emerald-700'
-                                  }`}
-                                >
-                                  {isRestRejected ? 'স্থগিত' : 'অনুমোদিত'}
-                                </span>
-                                <span>·</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleActive(rest)}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                                    rest.is_active
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : 'bg-slate-100 text-slate-600 border-slate-200'
-                                  }`}
-                                >
-                                  {rest.is_active ? 'সচল' : 'বন্ধ'}
-                                </button>
+                              <div className="flex flex-col items-center gap-1">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span
+                                    className={`text-[11px] font-bold ${
+                                      isRestRejected ? 'text-rose-600' : 'text-emerald-700'
+                                    }`}
+                                  >
+                                    {isRestRejected ? 'স্থগিত' : 'অনুমোদিত'}
+                                  </span>
+                                  <span>·</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleActive(rest)}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                                      rest.is_active
+                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                                    }`}
+                                  >
+                                    {rest.is_active ? 'সচল' : 'বন্ধ'}
+                                  </button>
+                                </div>
+
+                                {(() => {
+                                  const sub = subscriptions.find(
+                                    (s) =>
+                                      s.restaurant_id === rest.id &&
+                                      s.status === 'active' &&
+                                      (!s.expires_at || new Date(s.expires_at).getTime() > Date.now())
+                                  );
+                                  return (
+                                    <div className="flex items-center gap-1 bg-amber-50/80 border border-amber-200/90 px-2 py-0.5 rounded-full">
+                                      <span className={`text-[10px] font-extrabold ${sub ? 'text-amber-800' : 'text-slate-400'}`}>
+                                        {sub ? '★ Premium' : 'Free'}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleRestaurantPremium(rest, Boolean(sub))}
+                                        className={`w-7 h-4 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+                                          sub ? 'bg-amber-500 justify-end' : 'bg-slate-300 justify-start'
+                                        }`}
+                                        title={sub ? 'Click to disable Premium' : 'Click to enable Premium (override)'}
+                                      >
+                                        <span className="bg-white w-3 h-3 rounded-full shadow-xs" />
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
                               </div>
                             )}
                           </td>
@@ -1090,17 +1155,45 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(rest)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer shrink-0 ${
-                      rest.is_active
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-slate-100 text-slate-600 border-slate-200'
-                    }`}
-                  >
-                    {rest.is_active ? 'Active' : 'Off'}
-                  </button>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(rest)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                        rest.is_active
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {rest.is_active ? 'Active' : 'Off'}
+                    </button>
+
+                    {(() => {
+                      const sub = subscriptions.find(
+                        (s) =>
+                          s.restaurant_id === rest.id &&
+                          s.status === 'active' &&
+                          (!s.expires_at || new Date(s.expires_at).getTime() > Date.now())
+                      );
+                      return (
+                        <div className="flex items-center gap-1 bg-amber-50/80 border border-amber-200/90 px-2 py-0.5 rounded-full">
+                          <span className={`text-[9px] font-extrabold ${sub ? 'text-amber-800' : 'text-slate-400'}`}>
+                            {sub ? '★ Premium' : 'Free'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRestaurantPremium(rest, Boolean(sub))}
+                            className={`w-6 h-3.5 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+                              sub ? 'bg-amber-500 justify-end' : 'bg-slate-300 justify-start'
+                            }`}
+                            title={sub ? 'Click to disable Premium' : 'Click to enable Premium (override)'}
+                          >
+                            <span className="bg-white w-2.5 h-2.5 rounded-full shadow-xs" />
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 {isRestPending && (
