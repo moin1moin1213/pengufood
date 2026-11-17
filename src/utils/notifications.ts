@@ -1,5 +1,5 @@
-const BRAND_ICON = '/icon-192.png';
-const BADGE_ICON = '/badge-96.png';
+const BRAND_ICON = '/icon-192.png?v=10';
+const BADGE_ICON = '/badge-pengu-96.png?v=10';
 const PUSH_SUBSCRIPTION_STORAGE_KEY = 'pengufood_push_subscription_v1';
 
 function toAbsoluteNotificationUrl(path: string): string {
@@ -43,6 +43,11 @@ export function registerPushServiceWorker(): Promise<ServiceWorkerRegistration |
   swRegistrationPromise = navigator.serviceWorker
     .register('/sw.js', { scope: '/' })
     .then(async (reg) => {
+      try {
+        await reg.update();
+      } catch {
+        // ignore update check errors
+      }
       try {
         await navigator.serviceWorker.ready;
       } catch {

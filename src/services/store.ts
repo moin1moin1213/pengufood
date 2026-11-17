@@ -269,12 +269,8 @@ function normalizeCustomerPhoneKey(phone?: string): string {
 
 function isOrderNotReceivedRecord(order: Partial<Order> | null | undefined): boolean {
   if (!order) return false;
-  if (order.customer_not_received === true) return true;
-  return (
-    order.status === 'cancelled' &&
-    order.cancel_reason !== 'restaurant_cancelled' &&
-    order.cancel_reason !== 'cleared_by_admin'
-  );
+  if (order.cancel_reason === 'cleared_by_admin') return false;
+  return order.customer_not_received === true;
 }
 
 function getCustomerUnreceivedOrdersFromList(

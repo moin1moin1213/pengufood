@@ -14,8 +14,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { PaymentClient } from '../../services/paymentClient';
+import { Store } from '../../services/store';
 import { PaymentTransaction, ZiniPayChannel } from '../../types';
 
 interface ZiniPayGatewayPageProps {
@@ -87,6 +89,7 @@ const ZINIPAY_CHANNELS: {
 
 export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPageProps) {
   const { lang, setLang } = useLanguage();
+  const { clearCart } = useCart();
   const isBn = lang === 'bn';
 
   const [loading, setLoading] = useState(true);
@@ -147,9 +150,34 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
       trxIdInput.trim().toUpperCase() ||
       `ZP${selectedChannel.slice(0, 2).toUpperCase()}${Date.now().toString().slice(-6)}`;
 
+    // If payment is about to be verified as 'paid' and the order is still in sessionStorage draft, create it in Store first so verifyPaymentServerSide can confirm it
+    let finalOrderCode = transaction.order_code;
+    if (outcome === 'paid' && !Store.getOrderById(transaction.order_code)) {
+      try {
+        const rawDraft = sessionStorage.getItem('pengufood_pending_online_order_v1');
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft);
+          if (parsedDraft?.draft) {
+            const createdOrder = Store.createOrder({
+              ...parsedDraft.draft,
+              payment_invoice_id: transaction.invoice_id,
+              payment_transaction_id: autoTrxId,
+              payment_gateway_method: selectedChannel,
+              payment_status: 'paid',
+              status: 'confirmed',
+              preorder_awaiting_payment: false,
+            });
+            finalOrderCode = createdOrder.order_code;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     const res = await PaymentClient.verifyPaymentServerSide({
       invoiceId: transaction.invoice_id,
-      orderCode: transaction.order_code,
+      orderCode: finalOrderCode,
       transactionId: autoTrxId,
       simulatedOutcome: outcome,
       selectedChannel,
@@ -179,6 +207,12 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
     }
 
     if (outcome === 'paid' && res.status === 'paid') {
+      try {
+        sessionStorage.removeItem('pengufood_pending_online_order_v1');
+      } catch {
+        // ignore
+      }
+      clearCart();
       setFeedbackBanner({
         type: 'success',
         text: isBn ? res.messageBn : res.messageEn,
@@ -186,24 +220,28 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
       setTimeout(() => {
         navigate(
           `/orders/${encodeURIComponent(
-            transaction.order_code
+            finalOrderCode
           )}?payment_callback=success&invoice_id=${encodeURIComponent(transaction.invoice_id)}`
         );
       }, 900);
       return;
     }
 
-    // Failed or Cancelled -> Redirect to Order Tracking with cancel/failed callback so customer can retry
+    // Failed or Cancelled -> If order already exists in Store, go to order page for retry; otherwise return to /checkout with cart intact
     setFeedbackBanner({
       type: 'error',
       text: isBn ? res.messageBn : res.messageEn,
     });
     setTimeout(() => {
-      navigate(
-        `/orders/${encodeURIComponent(
-          transaction.order_code
-        )}?payment_callback=cancel&invoice_id=${encodeURIComponent(transaction.invoice_id)}`
-      );
+      if (Store.getOrderById(finalOrderCode)) {
+        navigate(
+          `/orders/${encodeURIComponent(
+            finalOrderCode
+          )}?payment_callback=cancel&invoice_id=${encodeURIComponent(transaction.invoice_id)}`
+        );
+      } else {
+        navigate('/checkout');
+      }
     }, 1100);
   };
 
@@ -234,15 +272,17 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
               : 'This payment session has expired or the invoice ID is invalid.'}
           </p>
           <button
-            onClick={() => navigate('/orders')}
+            onClick={() => navigate('/checkout')}
             className="bg-slate-900 text-white px-6 py-3 rounded-xl font-bold text-sm hover:bg-slate-800 transition-colors"
           >
-            {isBn ? 'আমার অর্ডারসমূহে ফিরে যান' : 'Back to My Orders'}
+            {isBn ? 'চেকআউটে ফিরে যান' : 'Back to Checkout'}
           </button>
         </div>
       </div>
     );
   }
+
+  const orderExistsInStore = Boolean(Store.getOrderById(transaction.order_code));
 
   return (
     <div className="min-h-screen bg-slate-950/5 py-6 px-3 sm:px-6 pb-24">
@@ -250,11 +290,19 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
         {/* Top Bar */}
         <div className="flex items-center justify-between mb-4">
           <button
-            onClick={() => navigate(`/orders/${transaction.order_code}`)}
+            onClick={() =>
+              navigate(orderExistsInStore ? `/orders/${transaction.order_code}` : '/checkout')
+            }
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs"
           >
             <ArrowLeft className="w-4 h-4" />
-            {isBn ? 'অর্ডার পেজে ফিরুন' : 'Back to Order'}
+            {orderExistsInStore
+              ? isBn
+                ? 'অর্ডার পেজে ফিরুন'
+                : 'Back to Order'
+              : isBn
+              ? 'চেকআউটে ফিরুন'
+              : 'Back to Checkout'}
           </button>
 
           <button

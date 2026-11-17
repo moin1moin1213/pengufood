@@ -1,8 +1,8 @@
 /* PenguFood Service Worker for Mobile Phone Push Notifications & Offline Support */
 
-const ICON_URL = '/icon-192.png';
-const BADGE_URL = '/badge-96.png';
-const CACHE_NAME = 'pengufood-pwa-v8';
+const ICON_URL = '/icon-192.png?v=10';
+const BADGE_URL = '/badge-pengu-96.png?v=10';
+const CACHE_NAME = 'pengufood-pwa-v10';
 
 function resolveNotificationUrl(urlPath) {
   if (!urlPath) return undefined;
@@ -24,6 +24,9 @@ self.addEventListener('install', (event) => {
           '/manifest.json',
           ICON_URL,
           BADGE_URL,
+          '/badge-96.png',
+          '/badge-pengu-96.png',
+          '/icon-192.png',
           '/icon-512.png',
           '/icon-maskable-192.png',
           '/icon-maskable-512.png',

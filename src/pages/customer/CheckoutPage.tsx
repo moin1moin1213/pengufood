@@ -108,11 +108,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     if (countByPhoneOrUser > 0) return true;
     const guestSessionOrders = Store.getCustomerVisibleOrders(null);
     return guestSessionOrders.some(
-      (o) =>
-        o.customer_not_received === true ||
-        (o.status === 'cancelled' &&
-          o.cancel_reason !== 'restaurant_cancelled' &&
-          o.cancel_reason !== 'cleared_by_admin')
+      (o) => o.customer_not_received === true && o.cancel_reason !== 'cleared_by_admin'
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, currentUser?.phone, currentUser?.id, storeTick]);
@@ -122,6 +118,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
 
   const addressRef = useRef(address);
   addressRef.current = address;
+  const isRedirectingAfterSubmitRef = useRef(false);
 
   // Enforce strict rule: Pre-orders or customers with unreceived orders MUST use online payment (COD is hidden)
   useEffect(() => {
@@ -267,7 +264,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (items.length === 0) {
+  if (items.length === 0 && !isRedirectingAfterSubmitRef.current) {
     navigate('/cart');
     return null;
   }
@@ -363,8 +360,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       const autoSlotId = 'slot-shop-open';
       const autoSlotLabel = 'দোকান খুললেই ডেলিভারি';
 
-      // Note: Pre-orders start as status: 'pending' and payment_status: 'unpaid' (not confirmed until server-side verification)
-      const newOrder = Store.createOrder({
+      const orderDraftPayload = {
         order_type: orderType,
         city_id: selectedCity.id,
         city_name: cityNameLabel,
@@ -385,66 +381,89 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         discount_amount: discountAmount > 0 ? discountAmount : undefined,
         promo_code: appliedPromo?.code,
         total_amount: effectiveGrandTotal,
-        status: 'pending',
+        status: 'pending' as const,
         payment_method: effectivePaymentMethod,
-        payment_status: 'unpaid',
-        payment_provider: effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
-        payment_gateway_method:
-          effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+        payment_status: 'unpaid' as const,
+        payment_provider: (effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod') as
+          | 'zinipay'
+          | 'cod',
+        payment_gateway_method: (effectivePaymentMethod === 'zinipay'
+          ? 'zinipay'
+          : 'cod') as 'zinipay' | 'cod',
         preorder_date: orderType === 'preorder' ? autoPreorderDate : undefined,
         preorder_slot: orderType === 'preorder' ? autoSlotLabel : undefined,
         preorder_slot_id: orderType === 'preorder' ? autoSlotId : undefined,
         preorder_awaiting_payment: orderType === 'preorder',
         vehicle_preference: vehiclePreference,
         items: orderItems,
-      });
+      };
 
-      // Initiate server-side payment session (ZiniPay or COD ledger)
-      const paymentInit = await PaymentClient.initiateZiniPaySession({
+      // CASE A: ONLINE PAYMENT (ZiniPay) -> Open ZiniPay Payment Screen first! Do NOT auto-place order before payment!
+      if (effectivePaymentMethod === 'zinipay') {
+        const pendingOrderId = `ord-${Date.now()}`;
+        const pendingOrderCode = `PF-${Math.floor(1000 + Math.random() * 9000)}`;
+
+        const paymentInit = await PaymentClient.initiateZiniPaySession({
+          orderId: pendingOrderId,
+          orderCode: pendingOrderCode,
+          orderType,
+          paymentMethod: 'zinipay',
+          preferredChannel: 'zinipay',
+          amount: effectiveGrandTotal,
+          customerName: customerName.trim(),
+          customerPhone: cleanPhone,
+          preorderDate: orderType === 'preorder' ? autoPreorderDate : undefined,
+          preorderSlotId: orderType === 'preorder' ? autoSlotId : undefined,
+          preorderSlotLabel: orderType === 'preorder' ? autoSlotLabel : undefined,
+        });
+
+        if (!paymentInit.success || !paymentInit.invoiceId) {
+          setErrorMsg(
+            paymentInit.message ||
+              (lang === 'bn'
+                ? 'পেমেন্ট সেশন তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+                : 'Could not initiate payment session. Please try again.')
+          );
+          setIsSubmitting(false);
+          return;
+        }
+
+        // Store the draft in sessionStorage so ZiniPayGatewayPage creates & confirms the order only when payment succeeds
+        try {
+          sessionStorage.setItem(
+            'pengufood_pending_online_order_v1',
+            JSON.stringify({
+              pendingOrderId,
+              pendingOrderCode,
+              invoiceId: paymentInit.invoiceId,
+              draft: orderDraftPayload,
+            })
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+
+        isRedirectingAfterSubmitRef.current = true;
+        navigate(`/payment/zinipay/${encodeURIComponent(paymentInit.invoiceId)}`);
+        return;
+      }
+
+      // CASE B: CASH ON DELIVERY (COD) -> Create order immediately and navigate to tracking
+      const newOrder = Store.createOrder(orderDraftPayload);
+
+      await PaymentClient.initiateZiniPaySession({
         orderId: newOrder.id,
         orderCode: newOrder.order_code,
         orderType,
-        paymentMethod: effectivePaymentMethod,
-        preferredChannel:
-          effectivePaymentMethod === 'zinipay' ? 'zinipay' : 'cod',
+        paymentMethod: 'cod',
+        preferredChannel: 'cod',
         amount: effectiveGrandTotal,
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
-        preorderDate: orderType === 'preorder' ? autoPreorderDate : undefined,
-        preorderSlotId: orderType === 'preorder' ? autoSlotId : undefined,
-        preorderSlotLabel: orderType === 'preorder' ? autoSlotLabel : undefined,
       });
 
-      if (!paymentInit.success) {
-        setErrorMsg(
-          paymentInit.message ||
-            (lang === 'bn'
-              ? 'পেমেন্ট সেশন তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
-              : 'Could not initiate payment session. Please try again.')
-        );
-        setIsSubmitting(false);
-        return;
-      }
-
+      isRedirectingAfterSubmitRef.current = true;
       clearCart();
-
-      // If Online Payment via ZiniPay -> Redirect to ZiniPay payment URL (hosted or external)
-      if (effectivePaymentMethod === 'zinipay' && paymentInit.paymentUrl) {
-        if (
-          paymentInit.paymentUrl.startsWith('http') &&
-          typeof window !== 'undefined' &&
-          !paymentInit.paymentUrl.startsWith(window.location.origin)
-        ) {
-          window.location.href = paymentInit.paymentUrl;
-          return;
-        }
-        const localPath = paymentInit.paymentUrl.replace(
-          typeof window !== 'undefined' ? window.location.origin : '',
-          ''
-        );
-        navigate(localPath || `/payment/zinipay/${paymentInit.invoiceId}`);
-        return;
-      }
 
       // Regular COD Order -> Trigger WhatsApp & Confetti and navigate to order tracking
       const siteSettings = Store.getSiteSettings();
