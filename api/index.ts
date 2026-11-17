@@ -2886,7 +2886,7 @@ async function handleVercelVerifyPayment(params: {
   const allowAdminOverride = params.actor === 'admin' && Boolean(params.simulatedOutcome);
   let remoteData: Record<string, any> | null = null;
   const verifyTargetInvoiceId = tx?.invoice_id || params.invoiceId;
-  if (verifyTargetInvoiceId && !allowAdminOverride) {
+  if (verifyTargetInvoiceId && !allowAdminOverride && isVercelLiveZiniPayConfigured()) {
     try {
       const vRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/verify`, {
         method: 'POST',
