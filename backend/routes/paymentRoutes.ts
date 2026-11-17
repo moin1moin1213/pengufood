@@ -16,6 +16,10 @@ import {
   type ZiniPayMethodChannel,
 } from '../services/zinipayService.ts';
 import { updateHubOrderPaymentState } from './hubRoutes.ts';
+import {
+  hydrateQrStoreFromSupabase,
+  verifyQrSubscriptionZiniPay,
+} from '../services/qrPremiumService.ts';
 
 export const paymentRouter = Router();
 
@@ -378,6 +382,13 @@ paymentRouter.all(['/zinipay/webhook', '/webhook'], async (req: Request, res: Re
         failureReason: verifyRes.transaction.failure_reason,
         paidAmount: verifyRes.status === 'paid' ? verifyRes.transaction.amount : undefined,
         paidAt: verifyRes.transaction.verified_at,
+      });
+    } else if (invoiceId) {
+      await hydrateQrStoreFromSupabase();
+      await verifyQrSubscriptionZiniPay({
+        invoiceId,
+        restaurantId: payload.metadata?.restaurant_id ? String(payload.metadata.restaurant_id) : undefined,
+        actor: 'zinipay_webhook',
       });
     }
 

@@ -1,0 +1,321 @@
+{
+  "subscriptions": [
+    {
+      "id": "qrsub-rest-1",
+      "restaurant_id": "rest-1",
+      "restaurant_name": "Test Rest",
+      "plan_name": "QR Premium",
+      "price": 250,
+      "duration_days": 30,
+      "payment_method": "bkash",
+      "status": "active",
+      "qr_ordering_enabled": true,
+      "activated_at": "2026-11-17T16:43:13.048Z",
+      "expires_at": "2026-12-17T16:43:13.048Z",
+      "approved_by": "admin-seed",
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "qrsub-rest-recovered-01617960963",
+      "restaurant_id": "rest-recovered-01617960963",
+      "restaurant_name": "Partner Restaurant",
+      "plan_name": "QR Premium",
+      "price": 250,
+      "duration_days": 30,
+      "payment_method": "bkash",
+      "status": "inactive",
+      "qr_ordering_enabled": false,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    }
+  ],
+  "subscriptionPayments": [
+    {
+      "id": "qrpay-1794933794700-4c6867",
+      "subscription_id": "qrsub-rest-1",
+      "restaurant_id": "rest-1",
+      "restaurant_name": "Test Rest",
+      "plan_id": "6_months",
+      "plan_name": "QR Premium",
+      "duration_days": 180,
+      "amount": 1200,
+      "payment_method": "zinipay",
+      "invoice_id": "b0c95aa7-ecf3-4c5b-9050-a708a3e464f0",
+      "payment_url": "https://secure.zinipay.com/pengufood/payment/b0c95aa7-ecf3-4c5b-9050-a708a3e464f0",
+      "sender_number": "ZiniPay",
+      "transaction_id": "b0c95aa7-ecf3-4c5b-9050-a708a3e464f0",
+      "payment_datetime": "2026-11-17T16:43:14.700Z",
+      "status": "pending",
+      "created_at": "2026-11-17T16:43:14.700Z"
+    }
+  ],
+  "tables": [
+    {
+      "id": "tbl-rest-1-01",
+      "restaurant_id": "rest-1",
+      "table_number": "Table 01",
+      "capacity": 4,
+      "qr_token": "qtk_a84265c856dda3596e0ac95c",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "tbl-rest-1-02",
+      "restaurant_id": "rest-1",
+      "table_number": "Table 02",
+      "capacity": 4,
+      "qr_token": "qtk_e0fd5ec4d0153652526acb32",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "tbl-rest-1-03",
+      "restaurant_id": "rest-1",
+      "table_number": "Table 03",
+      "capacity": 4,
+      "qr_token": "qtk_009f73c9f0341ae99b53f0df",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "tbl-rest-1-04",
+      "restaurant_id": "rest-1",
+      "table_number": "Table 04",
+      "capacity": 4,
+      "qr_token": "qtk_152ce0e0181e24f32108a63d",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "tbl-rest-recovered-01617960963-01",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_number": "Table 01",
+      "capacity": 4,
+      "qr_token": "qtk_9f4d177d145c0c4d3272bef0",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 1,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "tbl-rest-recovered-01617960963-02",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_number": "Table 02",
+      "capacity": 4,
+      "qr_token": "qtk_132de88c8a29c2d027fa292e",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 1,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "tbl-rest-recovered-01617960963-03",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_number": "Table 03",
+      "capacity": 4,
+      "qr_token": "qtk_579cc9c8e251d86f5436f4e5",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "tbl-rest-recovered-01617960963-04",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_number": "Table 04",
+      "capacity": 4,
+      "qr_token": "qtk_397d2a711285fed94f67252d",
+      "qr_status": "active",
+      "table_status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    }
+  ],
+  "qrCodes": [
+    {
+      "id": "qrcode-tbl-rest-1-01",
+      "restaurant_id": "rest-1",
+      "table_id": "tbl-rest-1-01",
+      "table_number": "Table 01",
+      "qr_token": "qtk_a84265c856dda3596e0ac95c",
+      "qr_url": "http://localhost:3000/qr/qtk_a84265c856dda3596e0ac95c",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-1-02",
+      "restaurant_id": "rest-1",
+      "table_id": "tbl-rest-1-02",
+      "table_number": "Table 02",
+      "qr_token": "qtk_e0fd5ec4d0153652526acb32",
+      "qr_url": "http://localhost:3000/qr/qtk_e0fd5ec4d0153652526acb32",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-1-03",
+      "restaurant_id": "rest-1",
+      "table_id": "tbl-rest-1-03",
+      "table_number": "Table 03",
+      "qr_token": "qtk_009f73c9f0341ae99b53f0df",
+      "qr_url": "http://localhost:3000/qr/qtk_009f73c9f0341ae99b53f0df",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-1-04",
+      "restaurant_id": "rest-1",
+      "table_id": "tbl-rest-1-04",
+      "table_number": "Table 04",
+      "qr_token": "qtk_152ce0e0181e24f32108a63d",
+      "qr_url": "http://localhost:3000/qr/qtk_152ce0e0181e24f32108a63d",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-recovered-01617960963-01",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_id": "tbl-rest-recovered-01617960963-01",
+      "table_number": "Table 01",
+      "qr_token": "qtk_9f4d177d145c0c4d3272bef0",
+      "qr_url": "http://localhost:3000/qr/qtk_9f4d177d145c0c4d3272bef0",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-recovered-01617960963-02",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_id": "tbl-rest-recovered-01617960963-02",
+      "table_number": "Table 02",
+      "qr_token": "qtk_132de88c8a29c2d027fa292e",
+      "qr_url": "http://localhost:3000/qr/qtk_132de88c8a29c2d027fa292e",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-recovered-01617960963-03",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_id": "tbl-rest-recovered-01617960963-03",
+      "table_number": "Table 03",
+      "qr_token": "qtk_579cc9c8e251d86f5436f4e5",
+      "qr_url": "http://localhost:3000/qr/qtk_579cc9c8e251d86f5436f4e5",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "qrcode-tbl-rest-recovered-01617960963-04",
+      "restaurant_id": "rest-recovered-01617960963",
+      "table_id": "tbl-rest-recovered-01617960963-04",
+      "table_number": "Table 04",
+      "qr_token": "qtk_397d2a711285fed94f67252d",
+      "qr_url": "http://localhost:3000/qr/qtk_397d2a711285fed94f67252d",
+      "status": "active",
+      "scan_count": 0,
+      "created_at": "2026-11-17T16:43:46.691Z"
+    }
+  ],
+  "qrOrders": [],
+  "qrOrderPayments": [],
+  "kitchenEvents": [],
+  "staff": [
+    {
+      "id": "staff-rest-1-owner",
+      "restaurant_id": "rest-1",
+      "name": "Restaurant Owner",
+      "phone": "01700000001",
+      "pin_code": "1111",
+      "role": "owner",
+      "is_active": true,
+      "can_manage_tables": true,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "staff-rest-1-manager",
+      "restaurant_id": "rest-1",
+      "name": "Floor Manager",
+      "phone": "01700000002",
+      "pin_code": "2222",
+      "role": "manager",
+      "is_active": true,
+      "can_manage_tables": true,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "staff-rest-1-kitchen",
+      "restaurant_id": "rest-1",
+      "name": "Head Chef (Kitchen)",
+      "phone": "01700000003",
+      "pin_code": "3333",
+      "role": "kitchen_staff",
+      "is_active": true,
+      "can_manage_tables": false,
+      "created_at": "2026-11-17T16:43:13.048Z",
+      "updated_at": "2026-11-17T16:43:13.048Z"
+    },
+    {
+      "id": "staff-rest-recovered-01617960963-owner",
+      "restaurant_id": "rest-recovered-01617960963",
+      "name": "Restaurant Owner",
+      "phone": "01700000001",
+      "pin_code": "1111",
+      "role": "owner",
+      "is_active": true,
+      "can_manage_tables": true,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "staff-rest-recovered-01617960963-manager",
+      "restaurant_id": "rest-recovered-01617960963",
+      "name": "Floor Manager",
+      "phone": "01700000002",
+      "pin_code": "2222",
+      "role": "manager",
+      "is_active": true,
+      "can_manage_tables": true,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    },
+    {
+      "id": "staff-rest-recovered-01617960963-kitchen",
+      "restaurant_id": "rest-recovered-01617960963",
+      "name": "Head Chef (Kitchen)",
+      "phone": "01700000003",
+      "pin_code": "3333",
+      "role": "kitchen_staff",
+      "is_active": true,
+      "can_manage_tables": false,
+      "created_at": "2026-11-17T16:43:46.691Z",
+      "updated_at": "2026-11-17T16:43:46.691Z"
+    }
+  ],
+  "auditLogs": [],
+  "consumedTrxIds": [],
+  "nationwideQrEnabled": true
+}

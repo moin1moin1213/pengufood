@@ -479,15 +479,61 @@ export type Language = 'bn' | 'en';
 
 export type QrSubscriptionStatus = 'inactive' | 'pending' | 'active' | 'expired';
 export type QrSubscriptionPaymentStatus = 'pending' | 'approved' | 'rejected';
+export type QrPremiumPlanId = '1_month' | '6_months' | '1_year';
+
+export interface QrPremiumPlanSpec {
+  id: QrPremiumPlanId;
+  nameEn: string;
+  nameBn: string;
+  priceBdt: number;
+  durationDays: number;
+  badgeEn?: string;
+  badgeBn?: string;
+  savingsTextEn?: string;
+  savingsTextBn?: string;
+}
+
+export const QR_PREMIUM_PLANS: QrPremiumPlanSpec[] = [
+  {
+    id: '1_month',
+    nameEn: '1 Month',
+    nameBn: '১ মাস',
+    priceBdt: 250,
+    durationDays: 30,
+  },
+  {
+    id: '6_months',
+    nameEn: '6 Months',
+    nameBn: '৬ মাস',
+    priceBdt: 1200,
+    durationDays: 180,
+    badgeEn: 'Popular',
+    badgeBn: 'জনপ্রিয়',
+    savingsTextEn: 'Save ৳300',
+    savingsTextBn: 'সাশ্রয় ৳৩০০',
+  },
+  {
+    id: '1_year',
+    nameEn: '1 Year',
+    nameBn: '১ বছর',
+    priceBdt: 2100,
+    durationDays: 365,
+    badgeEn: 'Best Value',
+    badgeBn: 'সেরা সাশ্রয়',
+    savingsTextEn: 'Save ৳900',
+    savingsTextBn: 'সাশ্রয় ৳৯০০',
+  },
+];
 
 export interface QrSubscription {
   id: string;
   restaurant_id: string;
   restaurant_name: string;
+  plan_id?: QrPremiumPlanId;
   plan_name: 'QR Premium';
-  price: number; // ৳250
-  duration_days: number; // 30 Days
-  payment_method: 'bkash';
+  price: number;
+  duration_days: number;
+  payment_method: 'zinipay' | 'bkash';
   status: QrSubscriptionStatus;
   qr_ordering_enabled: boolean;
   activated_at?: string;
@@ -506,9 +552,15 @@ export interface QrSubscriptionPayment {
   restaurant_phone?: string;
   district?: string;
   upazila?: string;
+  plan_id?: QrPremiumPlanId;
   plan_name: 'QR Premium';
-  amount: number; // ৳250
-  payment_method: 'bkash';
+  duration_days?: number;
+  amount: number;
+  payment_method: 'zinipay' | 'bkash';
+  invoice_id?: string;
+  payment_url?: string;
+  gateway_channel?: string;
+  verified_via?: 'zinipay_auto' | 'zinipay_webhook' | 'admin_verify' | 'admin_manual';
   sender_number: string;
   transaction_id: string;
   payment_datetime: string;

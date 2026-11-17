@@ -1,15 +1,44 @@
 import {
+  Category,
+  Food,
   KitchenOrderEvent,
   KitchenPreparationStatus,
   QrOrder,
+  QrPremiumPlanId,
+  QrPremiumPlanSpec,
   QrSubscription,
   QrSubscriptionAuditLog,
   QrSubscriptionPayment,
+  Restaurant,
   RestaurantStaffMember,
   RestaurantStaffRole,
   RestaurantTable,
 } from '../types';
 import { safeResponseJson } from '../utils/safeFetch';
+import { resilientFetch } from './apiBase';
+
+export function getPublicQrCustomerOrigin(): string {
+  if (typeof window === 'undefined') return 'https://www.pengufood.com';
+  const host = window.location.hostname.toLowerCase();
+  if (host === 'pengufood.com' || host.endsWith('.pengufood.com')) {
+    return 'https://www.pengufood.com';
+  }
+  return window.location.origin;
+}
+
+export function buildTableQrUrl(token: string): string {
+  return `${getPublicQrCustomerOrigin()}/qr/${encodeURIComponent(token)}`;
+}
+
+export function buildRestaurantMenuQrUrl(
+  restaurantId: string,
+  tableLabel?: string
+): string {
+  const base = `${getPublicQrCustomerOrigin()}/qr/${encodeURIComponent(restaurantId.trim())}`;
+  const cleanTable = tableLabel?.trim();
+  if (!cleanTable) return base;
+  return `${base}?table=${encodeURIComponent(cleanTable)}`;
+}
 
 export interface RestaurantQrBundleResponse {
   success: boolean;
@@ -17,7 +46,8 @@ export interface RestaurantQrBundleResponse {
     planName: 'QR Premium';
     priceBdt: number;
     durationDays: number;
-    paymentMethod: 'bkash';
+    plans?: QrPremiumPlanSpec[];
+    paymentMethod: 'zinipay' | 'bkash';
     pengufoodBkashNumber: string;
     qrCommissionRate: number;
     qrDeliveryCharge: number;
@@ -46,6 +76,9 @@ export interface ResolveQrScanResponse {
   restaurantId?: string;
   table?: RestaurantTable;
   subscription?: QrSubscription;
+  restaurant?: Restaurant | null;
+  foods?: Food[];
+  categories?: Category[];
   recentOrders: QrOrder[];
 }
 
@@ -55,7 +88,8 @@ export interface AdminQrPremiumOverviewResponse {
     planName: 'QR Premium';
     priceBdt: number;
     durationDays: number;
-    paymentMethod: 'bkash';
+    plans?: QrPremiumPlanSpec[];
+    paymentMethod: 'zinipay' | 'bkash';
     pengufoodBkashNumber: string;
     qrCommissionRate: number;
     qrDeliveryCharge: number;
@@ -81,7 +115,7 @@ export const QrPremiumClient = {
   ): Promise<RestaurantQrBundleResponse | null> {
     try {
       const qs = restaurantName ? `?name=${encodeURIComponent(restaurantName)}` : '';
-      const res = await fetch(
+      const res = await resilientFetch(
         `/api/qr/restaurant/${encodeURIComponent(restaurantId)}${qs}`
       );
       if (!res.ok) return null;
@@ -91,9 +125,12 @@ export const QrPremiumClient = {
     }
   },
 
-  async resolveToken(token: string): Promise<ResolveQrScanResponse> {
+  async resolveToken(token: string, tableLabel?: string): Promise<ResolveQrScanResponse> {
     try {
-      const res = await fetch(`/api/qr/resolve/${encodeURIComponent(token)}`);
+      const qs = tableLabel?.trim()
+        ? `?table=${encodeURIComponent(tableLabel.trim())}`
+        : '';
+      const res = await resilientFetch(`/api/qr/resolve/${encodeURIComponent(token)}${qs}`);
       const { data } = await safeResponseJson<ResolveQrScanResponse>(res);
       if (data) return data;
     } catch {
@@ -108,12 +145,83 @@ export const QrPremiumClient = {
     };
   },
 
+  async createSubscriptionZiniPaySession(params: {
+    restaurantId: string;
+    restaurantName: string;
+    restaurantPhone?: string;
+    district?: string;
+    upazila?: string;
+    planId: QrPremiumPlanId;
+  }): Promise<{
+    success: boolean;
+    mode?: string;
+    messageBn: string;
+    messageEn: string;
+    invoiceId?: string;
+    paymentUrl?: string;
+    payment?: QrSubscriptionPayment;
+    subscription?: QrSubscription;
+  }> {
+    try {
+      const res = await resilientFetch('/api/qr/subscription/zinipay/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'সার্ভারের সাথে সংযোগ করা যায়নি। আবার চেষ্টা করুন।',
+      messageEn: 'Failed to connect to ZiniPay server.',
+    };
+  },
+
+  async verifySubscriptionZiniPayPayment(params: {
+    invoiceId?: string;
+    paymentId?: string;
+    restaurantId?: string;
+  }): Promise<{
+    success: boolean;
+    paid: boolean;
+    status: 'paid' | 'pending' | 'failed';
+    messageBn: string;
+    messageEn: string;
+    payment?: QrSubscriptionPayment;
+    subscription?: QrSubscription;
+  }> {
+    try {
+      const res = await resilientFetch('/api/qr/subscription/zinipay/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      paid: false,
+      status: 'pending',
+      messageBn: 'ভেরিফিকেশন সম্পন্ন করা যায়নি।',
+      messageEn: 'Could not verify payment right now.',
+    };
+  },
+
   async submitSubscriptionPayment(params: {
     restaurantId: string;
     restaurantName: string;
     restaurantPhone?: string;
     district?: string;
     upazila?: string;
+    planId?: QrPremiumPlanId;
     senderNumber: string;
     transactionId: string;
     amount: number;
@@ -127,7 +235,7 @@ export const QrPremiumClient = {
     subscription?: QrSubscription;
   }> {
     try {
-      const res = await fetch('/api/qr/subscription/pay', {
+      const res = await resilientFetch('/api/qr/subscription/pay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -158,7 +266,7 @@ export const QrPremiumClient = {
     tables: RestaurantTable[];
   }> {
     try {
-      const res = await fetch('/api/qr/tables/manage', {
+      const res = await resilientFetch('/api/qr/tables/manage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -171,8 +279,8 @@ export const QrPremiumClient = {
     }
     return {
       success: false,
-      messageBn: 'টেবিল আপডেট করা যায়নি।',
-      messageEn: 'Failed to update table.',
+      messageBn: 'টেবিল আপডেট করা যায়নি। সার্ভার সংযোগ পরীক্ষা করুন।',
+      messageEn: 'Failed to update table. Please check server connection.',
       tables: [],
     };
   },
@@ -206,7 +314,7 @@ export const QrPremiumClient = {
     order?: QrOrder;
   }> {
     try {
-      const res = await fetch('/api/qr/orders/create', {
+      const res = await resilientFetch('/api/qr/orders/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -236,7 +344,7 @@ export const QrPremiumClient = {
     order?: QrOrder;
   }> {
     try {
-      const res = await fetch('/api/qr/orders/confirm-cash', {
+      const res = await resilientFetch('/api/qr/orders/confirm-cash', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -267,7 +375,7 @@ export const QrPremiumClient = {
     order?: QrOrder;
   }> {
     try {
-      const res = await fetch('/api/qr/orders/status', {
+      const res = await resilientFetch('/api/qr/orders/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -302,7 +410,7 @@ export const QrPremiumClient = {
     staff: RestaurantStaffMember[];
   }> {
     try {
-      const res = await fetch('/api/qr/staff/manage', {
+      const res = await resilientFetch('/api/qr/staff/manage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -323,7 +431,7 @@ export const QrPremiumClient = {
 
   async fetchAdminOverview(): Promise<AdminQrPremiumOverviewResponse | null> {
     try {
-      const res = await fetch('/api/qr/admin/overview');
+      const res = await resilientFetch('/api/qr/admin/overview');
       if (!res.ok) return null;
       return (await safeResponseJson<AdminQrPremiumOverviewResponse>(res)).data;
     } catch {
@@ -338,7 +446,7 @@ export const QrPremiumClient = {
     rejectionReason?: string;
   }) {
     try {
-      const res = await fetch('/api/qr/admin/review-payment', {
+      const res = await resilientFetch('/api/qr/admin/review-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -351,14 +459,54 @@ export const QrPremiumClient = {
     }
   },
 
+  async adminVerifySubscriptionPayment(params: {
+    paymentId?: string;
+    invoiceId?: string;
+    restaurantId?: string;
+    adminActor?: string;
+  }): Promise<{
+    success: boolean;
+    paid?: boolean;
+    status?: string;
+    messageBn: string;
+    messageEn: string;
+    payment?: QrSubscriptionPayment;
+    subscription?: QrSubscription;
+  }> {
+    try {
+      const res = await resilientFetch('/api/qr/admin/verify-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const { data } = await safeResponseJson<any>(res);
+      dispatchQrSyncEvent();
+      if (data) return data;
+    } catch {
+      // fall through
+    }
+    return {
+      success: false,
+      messageBn: 'ZiniPay ভেরিফিকেশন সম্পন্ন করা যায়নি।',
+      messageEn: 'Could not verify ZiniPay payment.',
+    };
+  },
+
   async adminManageSubscription(params: {
     restaurantId: string;
     restaurantName: string;
-    action: 'activate' | 'deactivate' | 'expire_now' | 'extend_30_days';
+    action:
+      | 'activate'
+      | 'activate_1m'
+      | 'activate_6m'
+      | 'activate_1y'
+      | 'deactivate'
+      | 'expire_now'
+      | 'extend_30_days';
     adminActor?: string;
   }) {
     try {
-      const res = await fetch('/api/qr/admin/manage-subscription', {
+      const res = await resilientFetch('/api/qr/admin/manage-subscription', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -373,7 +521,7 @@ export const QrPremiumClient = {
 
   async adminToggleNationwide(enabled: boolean, adminActor = 'PenguFood Admin') {
     try {
-      const res = await fetch('/api/qr/admin/nationwide-toggle', {
+      const res = await resilientFetch('/api/qr/admin/nationwide-toggle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled, adminActor }),
@@ -388,7 +536,7 @@ export const QrPremiumClient = {
 
   async adminSendExpiryReminder(restaurantId: string, adminActor = 'PenguFood Admin') {
     try {
-      const res = await fetch('/api/qr/admin/send-reminder', {
+      const res = await resilientFetch('/api/qr/admin/send-reminder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurantId, adminActor }),

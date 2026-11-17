@@ -4,24 +4,52 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { serverSupabase } from '../config/supabaseServer.ts';
 
+import { ENV } from '../config/env.ts';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, '../data');
 const QR_STORE_FILE = path.join(DATA_DIR, 'pengufood_qr_premium_store.json');
+const HUB_DB_FILE = path.join(DATA_DIR, 'pengufood_hub_state.json');
 
 export type QrSubStatus = 'inactive' | 'pending' | 'active' | 'expired';
 export type QrSubPayStatus = 'pending' | 'approved' | 'rejected';
+export type QrPlanId = '1_month' | '6_months' | '1_year';
 export type StaffRole = 'owner' | 'manager' | 'kitchen_staff';
 export type PrepStatus = 'new' | 'accepted' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+
+export interface QrPlanDefinition {
+  id: QrPlanId;
+  nameEn: string;
+  nameBn: string;
+  priceBdt: number;
+  durationDays: number;
+}
+
+export const QR_PREMIUM_PLANS_MAP: Record<QrPlanId, QrPlanDefinition> = {
+  '1_month': { id: '1_month', nameEn: '1 Month', nameBn: '১ মাস', priceBdt: 250, durationDays: 30 },
+  '6_months': { id: '6_months', nameEn: '6 Months', nameBn: '৬ মাস', priceBdt: 1200, durationDays: 180 },
+  '1_year': { id: '1_year', nameEn: '1 Year', nameBn: '১ বছর', priceBdt: 2100, durationDays: 365 },
+};
+
+export function resolveQrPlanSpec(planId?: string, amount?: number): QrPlanDefinition {
+  if (planId === '6_months') return QR_PREMIUM_PLANS_MAP['6_months'];
+  if (planId === '1_year') return QR_PREMIUM_PLANS_MAP['1_year'];
+  if (planId === '1_month') return QR_PREMIUM_PLANS_MAP['1_month'];
+  if (amount && amount >= 2100) return QR_PREMIUM_PLANS_MAP['1_year'];
+  if (amount && amount >= 1200) return QR_PREMIUM_PLANS_MAP['6_months'];
+  return QR_PREMIUM_PLANS_MAP['1_month'];
+}
 
 export interface ServerQrSubscription {
   id: string;
   restaurant_id: string;
   restaurant_name: string;
+  plan_id?: QrPlanId;
   plan_name: 'QR Premium';
   price: number;
   duration_days: number;
-  payment_method: 'bkash';
+  payment_method: 'zinipay' | 'bkash';
   status: QrSubStatus;
   qr_ordering_enabled: boolean;
   activated_at?: string;
@@ -40,9 +68,15 @@ export interface ServerQrSubPayment {
   restaurant_phone?: string;
   district?: string;
   upazila?: string;
+  plan_id?: QrPlanId;
   plan_name: 'QR Premium';
+  duration_days?: number;
   amount: number;
-  payment_method: 'bkash';
+  payment_method: 'zinipay' | 'bkash';
+  invoice_id?: string;
+  payment_url?: string;
+  gateway_channel?: string;
+  verified_via?: 'zinipay_auto' | 'zinipay_webhook' | 'admin_verify' | 'admin_manual';
   sender_number: string;
   transaction_id: string;
   payment_datetime: string;
@@ -208,7 +242,8 @@ export const QR_PREMIUM_CONFIG = {
   planName: 'QR Premium' as const,
   priceBdt: 250,
   durationDays: 30,
-  paymentMethod: 'bkash' as const,
+  plans: Object.values(QR_PREMIUM_PLANS_MAP),
+  paymentMethod: 'zinipay' as const,
   pengufoodBkashNumber: process.env.PENGUFOOD_BKASH_NUMBER || '01813097020',
   qrCommissionRate: 0,
   qrDeliveryCharge: 0,
@@ -232,6 +267,26 @@ function generateSecureQrToken(): string {
   return `qtk_${crypto.randomBytes(12).toString('hex')}`;
 }
 
+function mergeParsedQrStore(parsed: any): void {
+  if (!parsed || typeof parsed !== 'object') return;
+  qrStore = {
+    subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : qrStore.subscriptions,
+    subscriptionPayments: Array.isArray(parsed.subscriptionPayments)
+      ? parsed.subscriptionPayments
+      : qrStore.subscriptionPayments,
+    tables: Array.isArray(parsed.tables) ? parsed.tables : qrStore.tables,
+    qrCodes: Array.isArray(parsed.qrCodes) ? parsed.qrCodes : qrStore.qrCodes,
+    qrOrders: Array.isArray(parsed.qrOrders) ? parsed.qrOrders : qrStore.qrOrders,
+    qrOrderPayments: Array.isArray(parsed.qrOrderPayments) ? parsed.qrOrderPayments : qrStore.qrOrderPayments,
+    kitchenEvents: Array.isArray(parsed.kitchenEvents) ? parsed.kitchenEvents : qrStore.kitchenEvents,
+    staff: Array.isArray(parsed.staff) ? parsed.staff : qrStore.staff,
+    auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : qrStore.auditLogs,
+    consumedTrxIds: Array.isArray(parsed.consumedTrxIds) ? parsed.consumedTrxIds : qrStore.consumedTrxIds,
+    nationwideQrEnabled:
+      typeof parsed.nationwideQrEnabled === 'boolean' ? parsed.nationwideQrEnabled : true,
+  };
+}
+
 function loadQrStore(): void {
   try {
     if (!fs.existsSync(DATA_DIR)) {
@@ -240,27 +295,34 @@ function loadQrStore(): void {
     if (fs.existsSync(QR_STORE_FILE)) {
       const raw = fs.readFileSync(QR_STORE_FILE, 'utf-8');
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        qrStore = {
-          subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
-          subscriptionPayments: Array.isArray(parsed.subscriptionPayments)
-            ? parsed.subscriptionPayments
-            : [],
-          tables: Array.isArray(parsed.tables) ? parsed.tables : [],
-          qrCodes: Array.isArray(parsed.qrCodes) ? parsed.qrCodes : [],
-          qrOrders: Array.isArray(parsed.qrOrders) ? parsed.qrOrders : [],
-          qrOrderPayments: Array.isArray(parsed.qrOrderPayments) ? parsed.qrOrderPayments : [],
-          kitchenEvents: Array.isArray(parsed.kitchenEvents) ? parsed.kitchenEvents : [],
-          staff: Array.isArray(parsed.staff) ? parsed.staff : [],
-          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-          consumedTrxIds: Array.isArray(parsed.consumedTrxIds) ? parsed.consumedTrxIds : [],
-          nationwideQrEnabled:
-            typeof parsed.nationwideQrEnabled === 'boolean' ? parsed.nationwideQrEnabled : true,
-        };
-      }
+      mergeParsedQrStore(parsed);
     }
   } catch (err) {
     console.warn('Failed to load QR store from disk:', err);
+  }
+}
+
+let lastVaultHydrateAt = 0;
+
+export async function hydrateQrStoreFromSupabase(force = false): Promise<void> {
+  if (!serverSupabase) return;
+  const now = Date.now();
+  if (!force && now - lastVaultHydrateAt < 4000) return;
+  lastVaultHydrateAt = now;
+  try {
+    const { data } = await serverSupabase
+      .from('admin_security_vault')
+      .select('password_hash')
+      .eq('id', 'qr_premium_store')
+      .maybeSingle();
+    if (data?.password_hash) {
+      const parsed = JSON.parse(data.password_hash);
+      if (parsed && typeof parsed === 'object') {
+        mergeParsedQrStore(parsed);
+      }
+    }
+  } catch {
+    // ignore
   }
 }
 
@@ -272,6 +334,21 @@ function saveQrStore(): void {
     fs.writeFileSync(QR_STORE_FILE, JSON.stringify(qrStore, null, 2), 'utf-8');
   } catch (err) {
     console.warn('Failed to save QR store to disk:', err);
+  }
+
+  if (serverSupabase) {
+    Promise.resolve(
+      serverSupabase.from('admin_security_vault').upsert(
+        {
+          id: 'qr_premium_store',
+          password_salt: String(Date.now()),
+          password_hash: JSON.stringify(qrStore),
+          algorithm: 'json-qr-v1',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      )
+    ).catch(() => {});
   }
 }
 
@@ -474,6 +551,454 @@ export function ensureRestaurantQrDefaults(
   };
 }
 
+export function isLiveZiniPayConfiguredForQr(): boolean {
+  const key = ENV.ZINIPAY_API_KEY;
+  return Boolean(key && key.length >= 12 && !/your-zinipay|sandbox|test/i.test(key));
+}
+
+function activateSubscriptionForPlan(params: {
+  restaurantId: string;
+  restaurantName: string;
+  planId?: QrPlanId;
+  durationDays: number;
+  priceBdt: number;
+  paymentMethod: 'zinipay' | 'bkash';
+  actor: string;
+  paymentId?: string;
+  txRef?: string;
+  eventType?: ServerQrSubAuditLog['event_type'];
+}): ServerQrSubscription {
+  const { subscription } = ensureRestaurantQrDefaults(params.restaurantId, params.restaurantName);
+  const nowIso = new Date().toISOString();
+  const baseTimeMs =
+    subscription.status === 'active' &&
+    subscription.expires_at &&
+    new Date(subscription.expires_at).getTime() > Date.now()
+      ? new Date(subscription.expires_at).getTime()
+      : Date.now();
+
+  const newExpiryIso = new Date(
+    baseTimeMs + params.durationDays * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  subscription.plan_id = params.planId || resolveQrPlanSpec(params.planId, params.priceBdt).id;
+  subscription.price = params.priceBdt;
+  subscription.duration_days = params.durationDays;
+  subscription.payment_method = params.paymentMethod;
+  subscription.status = 'active';
+  subscription.qr_ordering_enabled = true;
+  subscription.activated_at = subscription.activated_at || nowIso;
+  subscription.expires_at = newExpiryIso;
+  subscription.approved_by = params.actor;
+  subscription.updated_at = nowIso;
+
+  saveQrStore();
+
+  addAuditLog({
+    restaurant_id: params.restaurantId,
+    restaurant_name: subscription.restaurant_name,
+    subscription_id: subscription.id,
+    payment_id: params.paymentId,
+    event_type: params.eventType || 'SUBSCRIPTION_ACTIVATED',
+    actor: params.actor,
+    details: `Activated QR Premium (${params.durationDays}d / ৳${params.priceBdt}) via ${params.paymentMethod}${params.txRef ? ` (Ref: ${params.txRef})` : ''}. Valid until ${newExpiryIso.slice(0, 10)}.`,
+  });
+
+  return subscription;
+}
+
+/**
+ * Create Live Production ZiniPay Checkout Session for QR Premium Plan (1 Month / 6 Months / 1 Year)
+ */
+export async function initiateQrSubscriptionZiniPay(params: {
+  restaurantId: string;
+  restaurantName: string;
+  restaurantPhone?: string;
+  district?: string;
+  upazila?: string;
+  planId: QrPlanId;
+  originUrl?: string;
+}): Promise<{
+  success: boolean;
+  mode?: string;
+  messageBn: string;
+  messageEn: string;
+  invoiceId?: string;
+  paymentUrl?: string;
+  payment?: ServerQrSubPayment;
+  subscription?: ServerQrSubscription;
+}> {
+  if (!isLiveZiniPayConfiguredForQr()) {
+    return {
+      success: false,
+      mode: 'unconfigured',
+      messageBn:
+        'প্রোডাকশন ZiniPay API Key (ZINIPAY_API_KEY) সার্ভারে সেট করা নেই। লাইভ পেমেন্টের জন্য সার্ভারে প্রোডাকশন ZiniPay API Key যুক্ত করুন।',
+      messageEn:
+        'Production ZiniPay API Key (ZINIPAY_API_KEY) is not configured on the server.',
+    };
+  }
+
+  const plan = resolveQrPlanSpec(params.planId);
+  const { subscription } = ensureRestaurantQrDefaults(
+    params.restaurantId,
+    params.restaurantName,
+    params.originUrl || ''
+  );
+
+  const rawOrigin = (params.originUrl || '').replace(/\/$/, '');
+  const normalizedOrigin = /^https?:\/\/pengufood\.com$/i.test(rawOrigin)
+    ? 'https://www.pengufood.com'
+    : rawOrigin;
+  const isRegisteredDomain = /^https?:\/\/(www\.|partner\.)?pengufood\.com$/i.test(normalizedOrigin);
+  const ziniBrandOrigin = isRegisteredDomain
+    ? normalizedOrigin.replace(/^http:\/\//i, 'https://')
+    : 'https://www.pengufood.com';
+  const isPublicHttps = /^https:\/\/(?!localhost|127\.0\.0\.1)/i.test(normalizedOrigin);
+
+  const internalInvoiceRef = `QRZ-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const cleanPhone = (params.restaurantPhone || '').replace(/\D/g, '') || 'partner';
+
+  const returnBase = `${isRegisteredDomain ? ziniBrandOrigin : 'https://www.pengufood.com'}/partner/dashboard`;
+  const redirectUrl = `${returnBase}?qr_payment=success&restaurant_id=${encodeURIComponent(
+    params.restaurantId
+  )}&plan_id=${encodeURIComponent(plan.id)}&ref=${encodeURIComponent(internalInvoiceRef)}`;
+  const cancelUrl = `${returnBase}?qr_payment=cancel&restaurant_id=${encodeURIComponent(
+    params.restaurantId
+  )}`;
+  const webhookUrl = `${isPublicHttps ? normalizedOrigin : 'https://www.pengufood.com'}/api/zinipay/webhook`;
+
+  const response = await fetch(`${ENV.ZINIPAY_BASE_URL}/v1/payment/create`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'zini-api-key': ENV.ZINIPAY_API_KEY,
+    },
+    body: JSON.stringify({
+      cus_name: params.restaurantName || 'PenguFood Partner',
+      cus_email: `${cleanPhone}@pengufood.com`,
+      amount: plan.priceBdt,
+      metadata: {
+        purpose: 'qr_subscription',
+        restaurant_id: params.restaurantId,
+        restaurant_name: params.restaurantName,
+        plan_id: plan.id,
+        duration_days: plan.durationDays,
+        invoice_id: internalInvoiceRef,
+      },
+      redirect_url: redirectUrl,
+      cancel_url: cancelUrl,
+      webhook_url: webhookUrl,
+    }),
+  });
+
+  const rawText = await response.text().catch(() => '');
+  let data: Record<string, any> = {};
+  try {
+    data = rawText && !rawText.trim().startsWith('<') ? JSON.parse(rawText) : {};
+  } catch {
+    data = {};
+  }
+
+  if (!response.ok || !data?.payment_url) {
+    return {
+      success: false,
+      messageBn: String(data?.message || data?.error || `ZiniPay পেমেন্ট তৈরি করা যায়নি (HTTP ${response.status})`),
+      messageEn: String(data?.message || data?.error || `ZiniPay HTTP ${response.status}`),
+    };
+  }
+
+  const paymentUrl = String(data.payment_url);
+  if (
+    String(data?.environment || '').toLowerCase() === 'test' ||
+    /\/testing\/payment\/test\//i.test(paymentUrl)
+  ) {
+    return {
+      success: false,
+      mode: 'sandbox_rejected',
+      messageBn:
+        'ZiniPay থেকে টেস্ট/স্যান্ডবক্স লিংক পাওয়া গেছে। প্রোডাকশন চালু করতে লাইভ Brand API Key ব্যবহার করুন।',
+      messageEn: 'Sandbox ZiniPay URL rejected in strict production mode.',
+    };
+  }
+
+  const finalInvoiceId = String(
+    data.invoice_id || data.invoiceId || paymentUrl.split('/').pop() || internalInvoiceRef
+  );
+  const nowIso = new Date().toISOString();
+
+  const payment: ServerQrSubPayment = {
+    id: `qrpay-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    subscription_id: subscription.id,
+    restaurant_id: params.restaurantId,
+    restaurant_name: params.restaurantName,
+    restaurant_phone: params.restaurantPhone,
+    district: params.district,
+    upazila: params.upazila,
+    plan_id: plan.id,
+    plan_name: 'QR Premium',
+    duration_days: plan.durationDays,
+    amount: plan.priceBdt,
+    payment_method: 'zinipay',
+    invoice_id: finalInvoiceId,
+    payment_url: paymentUrl,
+    sender_number: params.restaurantPhone || 'ZiniPay',
+    transaction_id: finalInvoiceId,
+    payment_datetime: nowIso,
+    status: 'pending',
+    created_at: nowIso,
+  };
+
+  qrStore.subscriptionPayments.unshift(payment);
+  saveQrStore();
+
+  addAuditLog({
+    restaurant_id: params.restaurantId,
+    restaurant_name: params.restaurantName,
+    subscription_id: subscription.id,
+    payment_id: payment.id,
+    event_type: 'SUBSCRIPTION_PAYMENT_SUBMITTED',
+    actor: params.restaurantName,
+    details: `Initiated ZiniPay checkout (${plan.nameEn} • ৳${plan.priceBdt} / ${plan.durationDays}d • Invoice: ${finalInvoiceId}).`,
+  });
+
+  return {
+    success: true,
+    mode: 'live_api',
+    messageBn: 'ZiniPay পেমেন্ট পেজ তৈরি হয়েছে। পেমেন্ট সম্পন্ন করলে স্বয়ংক্রিয়ভাবে QR Premium সক্রিয় হবে।',
+    messageEn: 'ZiniPay checkout created. QR Premium will activate automatically upon payment.',
+    invoiceId: finalInvoiceId,
+    paymentUrl,
+    payment,
+    subscription,
+  };
+}
+
+/**
+ * Verify ZiniPay Payment & Auto-Activate QR Premium Subscription (or Admin Verify)
+ */
+export async function verifyQrSubscriptionZiniPay(params: {
+  invoiceId?: string;
+  paymentId?: string;
+  restaurantId?: string;
+  actor?: 'customer' | 'zinipay_webhook' | 'admin';
+  adminActor?: string;
+}): Promise<{
+  success: boolean;
+  paid: boolean;
+  status: 'paid' | 'pending' | 'failed';
+  messageBn: string;
+  messageEn: string;
+  payment?: ServerQrSubPayment;
+  subscription?: ServerQrSubscription;
+}> {
+  const targetPayment = qrStore.subscriptionPayments.find(
+    (p) =>
+      (params.paymentId && p.id === params.paymentId) ||
+      (params.invoiceId && (p.invoice_id === params.invoiceId || p.transaction_id === params.invoiceId))
+  );
+
+  const invoiceToVerify = targetPayment?.invoice_id || params.invoiceId;
+  if (!invoiceToVerify && !targetPayment) {
+    return {
+      success: false,
+      paid: false,
+      status: 'failed',
+      messageBn: 'সাবস্ক্রিপশন পেমেন্ট ইনভয়েস খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Subscription payment invoice not found.',
+    };
+  }
+
+  // Already approved -> idempotent return
+  if (targetPayment && targetPayment.status === 'approved') {
+    const { subscription } = ensureRestaurantQrDefaults(
+      targetPayment.restaurant_id,
+      targetPayment.restaurant_name
+    );
+    return {
+      success: true,
+      paid: true,
+      status: 'paid',
+      messageBn: `${targetPayment.restaurant_name}-এর QR Premium ইতিমধ্যেই সক্রিয় রয়েছে!`,
+      messageEn: `QR Premium for ${targetPayment.restaurant_name} is already active!`,
+      payment: targetPayment,
+      subscription,
+    };
+  }
+
+  let remoteData: Record<string, any> | null = null;
+  if (invoiceToVerify && isLiveZiniPayConfiguredForQr()) {
+    try {
+      const vRes = await fetch(`${ENV.ZINIPAY_BASE_URL}/v1/payment/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'zini-api-key': ENV.ZINIPAY_API_KEY,
+        },
+        body: JSON.stringify({ invoice_id: invoiceToVerify }),
+      });
+      if (vRes.ok) {
+        const txt = await vRes.text().catch(() => '');
+        remoteData = txt && !txt.trim().startsWith('<') ? JSON.parse(txt) : null;
+      }
+    } catch {
+      remoteData = null;
+    }
+  }
+
+  const rawRemoteStatus = String(remoteData?.status || '').toUpperCase();
+  const isRemotePaid =
+    rawRemoteStatus === 'COMPLETED' ||
+    rawRemoteStatus === 'PAID' ||
+    rawRemoteStatus === 'SUCCESS';
+
+  const isRemoteFailed =
+    rawRemoteStatus === 'FAILED' ||
+    rawRemoteStatus === 'CANCELLED' ||
+    rawRemoteStatus === 'EXPIRED';
+
+  const paymentRecord = targetPayment;
+  if (!paymentRecord && isRemotePaid && remoteData) {
+    const meta = remoteData.metadata || {};
+    const restId = String(meta.restaurant_id || params.restaurantId || '').trim();
+    if (!restId) {
+      return {
+        success: false,
+        paid: false,
+        status: 'pending',
+        messageBn: 'রেস্তোরাঁ আইডি ছাড়া অটো-অ্যাক্টিভেট করা সম্ভব নয়।',
+        messageEn: 'Missing restaurant ID in ZiniPay invoice metadata.',
+      };
+    }
+    const plan = resolveQrPlanSpec(meta.plan_id, Number(remoteData.amount || 250));
+    const { subscription } = ensureRestaurantQrDefaults(restId, String(meta.restaurant_name || 'Partner Restaurant'));
+    const nowIso = new Date().toISOString();
+    const createdPay: ServerQrSubPayment = {
+      id: `qrpay-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      subscription_id: subscription.id,
+      restaurant_id: restId,
+      restaurant_name: subscription.restaurant_name,
+      plan_id: plan.id,
+      plan_name: 'QR Premium',
+      duration_days: plan.durationDays,
+      amount: plan.priceBdt,
+      payment_method: 'zinipay',
+      invoice_id: invoiceToVerify,
+      gateway_channel: String(remoteData.payment_method || 'zinipay').toLowerCase(),
+      verified_via: params.actor === 'zinipay_webhook' ? 'zinipay_webhook' : 'zinipay_auto',
+      sender_number: String(remoteData.sender_number || remoteData.cus_email || 'ZiniPay'),
+      transaction_id: String(remoteData.transaction_id && remoteData.transaction_id !== 'N/A' ? remoteData.transaction_id : invoiceToVerify),
+      payment_datetime: nowIso,
+      status: 'approved',
+      reviewed_by: params.adminActor || (params.actor === 'zinipay_webhook' ? 'ZiniPay Webhook' : 'ZiniPay Auto'),
+      reviewed_at: nowIso,
+      created_at: nowIso,
+    };
+    qrStore.subscriptionPayments.unshift(createdPay);
+    const updatedSub = activateSubscriptionForPlan({
+      restaurantId: restId,
+      restaurantName: subscription.restaurant_name,
+      planId: plan.id,
+      durationDays: plan.durationDays,
+      priceBdt: plan.priceBdt,
+      paymentMethod: 'zinipay',
+      actor: createdPay.reviewed_by || 'ZiniPay Auto',
+      paymentId: createdPay.id,
+      txRef: createdPay.transaction_id,
+      eventType: 'SUBSCRIPTION_PAYMENT_APPROVED',
+    });
+    return {
+      success: true,
+      paid: true,
+      status: 'paid',
+      messageBn: `ZiniPay পেমেন্ট যাচাই সম্পন্ন! ${plan.nameBn} (${plan.durationDays} দিন) QR Premium সক্রিয় হয়েছে।`,
+      messageEn: `ZiniPay verified! QR Premium activated for ${plan.durationDays} days.`,
+      payment: createdPay,
+      subscription: updatedSub,
+    };
+  }
+
+  if (!paymentRecord) {
+    return {
+      success: false,
+      paid: false,
+      status: 'pending',
+      messageBn: 'পেমেন্ট এখনো সম্পন্ন হয়নি বা ভেরিফাই করা যায়নি।',
+      messageEn: 'Payment is still pending verification.',
+    };
+  }
+
+  if (isRemotePaid) {
+    const plan = resolveQrPlanSpec(paymentRecord.plan_id, paymentRecord.amount);
+    const nowIso = new Date().toISOString();
+    paymentRecord.status = 'approved';
+    paymentRecord.verified_via =
+      params.actor === 'admin'
+        ? 'admin_verify'
+        : params.actor === 'zinipay_webhook'
+        ? 'zinipay_webhook'
+        : 'zinipay_auto';
+    paymentRecord.reviewed_by =
+      params.adminActor ||
+      (params.actor === 'zinipay_webhook' ? 'ZiniPay Webhook' : 'ZiniPay Auto');
+    paymentRecord.reviewed_at = nowIso;
+    if (remoteData?.transaction_id && remoteData.transaction_id !== 'N/A') {
+      paymentRecord.transaction_id = String(remoteData.transaction_id);
+    }
+    if (remoteData?.payment_method) {
+      paymentRecord.gateway_channel = String(remoteData.payment_method).toLowerCase();
+    }
+
+    const updatedSub = activateSubscriptionForPlan({
+      restaurantId: paymentRecord.restaurant_id,
+      restaurantName: paymentRecord.restaurant_name,
+      planId: plan.id,
+      durationDays: paymentRecord.duration_days || plan.durationDays,
+      priceBdt: paymentRecord.amount || plan.priceBdt,
+      paymentMethod: 'zinipay',
+      actor: paymentRecord.reviewed_by,
+      paymentId: paymentRecord.id,
+      txRef: paymentRecord.transaction_id,
+      eventType: 'SUBSCRIPTION_PAYMENT_APPROVED',
+    });
+
+    return {
+      success: true,
+      paid: true,
+      status: 'paid',
+      messageBn: `পেমেন্ট সফল! ${paymentRecord.restaurant_name}-এর জন্য ${plan.nameBn} (${plan.durationDays} দিন) QR Premium স্বয়ংক্রিয়ভাবে সক্রিয় হয়েছে।`,
+      messageEn: `Payment verified! ${plan.nameEn} QR Premium activated automatically for ${paymentRecord.restaurant_name}.`,
+      payment: paymentRecord,
+      subscription: updatedSub,
+    };
+  }
+
+  if (isRemoteFailed) {
+    paymentRecord.status = 'rejected';
+    paymentRecord.rejection_reason = `ZiniPay status: ${rawRemoteStatus}`;
+    saveQrStore();
+    return {
+      success: false,
+      paid: false,
+      status: 'failed',
+      messageBn: 'ZiniPay পেমেন্ট ব্যর্থ বা বাতিল হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
+      messageEn: `ZiniPay payment ${rawRemoteStatus.toLowerCase()}.`,
+      payment: paymentRecord,
+    };
+  }
+
+  return {
+    success: true,
+    paid: false,
+    status: 'pending',
+    messageBn: 'পেমেন্ট এখনো পেন্ডিং অবস্থায় আছে। ZiniPay পেমেন্ট সম্পন্ন করার পর স্বয়ংক্রিয়ভাবে সক্রিয় হবে।',
+    messageEn: 'Payment is still pending completion on ZiniPay.',
+    payment: paymentRecord,
+  };
+}
+
 /**
  * Submit ৳250 bKash Subscription Payment (Requires Admin Verification before Activation)
  */
@@ -483,6 +1008,7 @@ export function submitSubscriptionPayment(params: {
   restaurantPhone?: string;
   district?: string;
   upazila?: string;
+  planId?: QrPlanId;
   senderNumber: string;
   transactionId: string;
   amount: number;
@@ -499,6 +1025,7 @@ export function submitSubscriptionPayment(params: {
   const cleanTrx = String(params.transactionId || '').trim().toUpperCase();
   const cleanSender = String(params.senderNumber || '').trim();
   const numericAmount = Number(params.amount) || 0;
+  const plan = resolveQrPlanSpec(params.planId, numericAmount);
 
   if (!cleanSender || cleanSender.length < 11) {
     return {
@@ -514,11 +1041,11 @@ export function submitSubscriptionPayment(params: {
       messageEn: 'Please provide a valid bKash Transaction ID (TrxID).',
     };
   }
-  if (numericAmount < QR_PREMIUM_CONFIG.priceBdt) {
+  if (numericAmount < plan.priceBdt) {
     return {
       success: false,
-      messageBn: `QR Premium সাবস্ক্রিপশন ফি ৳${QR_PREMIUM_CONFIG.priceBdt} হতে হবে।`,
-      messageEn: `QR Premium subscription fee must be ৳${QR_PREMIUM_CONFIG.priceBdt}.`,
+      messageBn: `QR Premium সাবস্ক্রিপশন ফি কমপক্ষে ৳${plan.priceBdt} হতে হবে।`,
+      messageEn: `QR Premium subscription fee must be at least ৳${plan.priceBdt}.`,
     };
   }
 
@@ -562,7 +1089,9 @@ export function submitSubscriptionPayment(params: {
     restaurant_phone: params.restaurantPhone,
     district: params.district,
     upazila: params.upazila,
+    plan_id: plan.id,
     plan_name: 'QR Premium',
+    duration_days: plan.durationDays,
     amount: numericAmount,
     payment_method: 'bkash',
     sender_number: cleanSender,
@@ -583,7 +1112,7 @@ export function submitSubscriptionPayment(params: {
     payment_id: payment.id,
     event_type: 'SUBSCRIPTION_PAYMENT_SUBMITTED',
     actor: params.restaurantName,
-    details: `Submitted ৳${numericAmount} bKash payment (Sender: ${cleanSender}, TrxID: ${cleanTrx}). Awaiting Admin verification.`,
+    details: `Submitted ৳${numericAmount} bKash payment (${plan.nameEn}, Sender: ${cleanSender}, TrxID: ${cleanTrx}). Awaiting Admin verification.`,
   });
 
   if (serverSupabase) {
@@ -610,10 +1139,8 @@ export function submitSubscriptionPayment(params: {
 
   return {
     success: true,
-    messageBn:
-      'আপনার ৳২৫০ বিকাশ পেমেন্ট রিকোয়েস্ট জমা হয়েছে। অ্যাডমিন যাচাই করে অনুমোদন করলেই ৩০ দিনের জন্য QR Premium চালু হবে।',
-    messageEn:
-      'Your ৳250 bKash payment request has been submitted. QR Premium will be activated for 30 days once Admin verifies and approves.',
+    messageBn: `আপনার ৳${numericAmount} পেমেন্ট রিকোয়েস্ট জমা হয়েছে। অ্যাডমিন যাচাই করে অনুমোদন করলেই ${plan.durationDays} দিনের জন্য QR Premium চালু হবে।`,
+    messageEn: `Your ৳${numericAmount} payment request has been submitted. QR Premium will be activated for ${plan.durationDays} days once Admin verifies and approves.`,
     payment,
     subscription,
   };
@@ -650,46 +1177,33 @@ export function reviewSubscriptionPayment(params: {
   const nowIso = new Date().toISOString();
 
   if (params.action === 'approve') {
+    const plan = resolveQrPlanSpec(payment.plan_id, payment.amount);
+    const daysToGrant = payment.duration_days || plan.durationDays;
+
     payment.status = 'approved';
+    payment.verified_via = 'admin_manual';
     payment.reviewed_by = params.adminActor;
     payment.reviewed_at = nowIso;
 
-    // Set 30 days from now (or extend +30 days if currently active and not expired)
-    const baseTimeMs =
-      subscription.status === 'active' &&
-      subscription.expires_at &&
-      new Date(subscription.expires_at).getTime() > Date.now()
-        ? new Date(subscription.expires_at).getTime()
-        : Date.now();
-    const newExpiryIso = new Date(
-      baseTimeMs + QR_PREMIUM_CONFIG.durationDays * 24 * 60 * 60 * 1000
-    ).toISOString();
-
-    subscription.status = 'active';
-    subscription.qr_ordering_enabled = true;
-    subscription.activated_at = nowIso;
-    subscription.expires_at = newExpiryIso;
-    subscription.approved_by = params.adminActor;
-    subscription.updated_at = nowIso;
-
-    saveQrStore();
-
-    addAuditLog({
-      restaurant_id: payment.restaurant_id,
-      restaurant_name: payment.restaurant_name,
-      subscription_id: subscription.id,
-      payment_id: payment.id,
-      event_type: 'SUBSCRIPTION_PAYMENT_APPROVED',
+    const updatedSub = activateSubscriptionForPlan({
+      restaurantId: payment.restaurant_id,
+      restaurantName: payment.restaurant_name,
+      planId: plan.id,
+      durationDays: daysToGrant,
+      priceBdt: payment.amount || plan.priceBdt,
+      paymentMethod: payment.payment_method || 'zinipay',
       actor: params.adminActor,
-      details: `Approved bKash TrxID ${payment.transaction_id} (৳${payment.amount}). Activated QR Premium for 30 days until ${newExpiryIso.slice(0, 10)}.`,
+      paymentId: payment.id,
+      txRef: payment.transaction_id,
+      eventType: 'SUBSCRIPTION_PAYMENT_APPROVED',
     });
 
     return {
       success: true,
-      messageBn: `${payment.restaurant_name}-এর ৳${payment.amount} বিকাশ পেমেন্ট অনুমোদিত হয়েছে এবং ৩০ দিনের জন্য QR Premium সক্রিয় করা হয়েছে!`,
-      messageEn: `Approved ৳${payment.amount} bKash payment and activated QR Premium for 30 days for ${payment.restaurant_name}!`,
+      messageBn: `${payment.restaurant_name}-এর ৳${payment.amount} পেমেন্ট অনুমোদিত হয়েছে এবং ${daysToGrant} দিনের জন্য QR Premium সক্রিয় করা হয়েছে!`,
+      messageEn: `Approved ৳${payment.amount} payment and activated QR Premium for ${daysToGrant} days for ${payment.restaurant_name}!`,
       payment,
-      subscription,
+      subscription: updatedSub,
     };
   } else {
     payment.status = 'rejected';
@@ -712,7 +1226,7 @@ export function reviewSubscriptionPayment(params: {
       payment_id: payment.id,
       event_type: 'SUBSCRIPTION_PAYMENT_REJECTED',
       actor: params.adminActor,
-      details: `Rejected bKash TrxID ${payment.transaction_id}. Reason: ${payment.rejection_reason}`,
+      details: `Rejected payment ${payment.transaction_id}. Reason: ${payment.rejection_reason}`,
     });
 
     return {
@@ -731,29 +1245,40 @@ export function reviewSubscriptionPayment(params: {
 export function adminManageSubscription(params: {
   restaurantId: string;
   restaurantName: string;
-  action: 'activate' | 'deactivate' | 'expire_now' | 'extend_30_days';
+  action:
+    | 'activate'
+    | 'activate_1m'
+    | 'activate_6m'
+    | 'activate_1y'
+    | 'deactivate'
+    | 'expire_now'
+    | 'extend_30_days';
   adminActor: string;
 }): ServerQrSubscription {
   const { subscription } = ensureRestaurantQrDefaults(params.restaurantId, params.restaurantName);
   const nowIso = new Date().toISOString();
 
-  if (params.action === 'activate') {
-    const expIso = new Date(
-      Date.now() + QR_PREMIUM_CONFIG.durationDays * 24 * 60 * 60 * 1000
-    ).toISOString();
-    subscription.status = 'active';
-    subscription.qr_ordering_enabled = true;
-    subscription.activated_at = nowIso;
-    subscription.expires_at = expIso;
-    subscription.approved_by = params.adminActor;
-    subscription.updated_at = nowIso;
-    addAuditLog({
-      restaurant_id: params.restaurantId,
-      restaurant_name: subscription.restaurant_name,
-      subscription_id: subscription.id,
-      event_type: 'SUBSCRIPTION_ACTIVATED',
+  if (
+    params.action === 'activate' ||
+    params.action === 'activate_1m' ||
+    params.action === 'activate_6m' ||
+    params.action === 'activate_1y'
+  ) {
+    const plan =
+      params.action === 'activate_1y'
+        ? QR_PREMIUM_PLANS_MAP['1_year']
+        : params.action === 'activate_6m'
+        ? QR_PREMIUM_PLANS_MAP['6_months']
+        : QR_PREMIUM_PLANS_MAP['1_month'];
+    return activateSubscriptionForPlan({
+      restaurantId: params.restaurantId,
+      restaurantName: subscription.restaurant_name,
+      planId: plan.id,
+      durationDays: plan.durationDays,
+      priceBdt: plan.priceBdt,
+      paymentMethod: subscription.payment_method || 'zinipay',
       actor: params.adminActor,
-      details: `Manually activated QR Premium for 30 days until ${expIso.slice(0, 10)}.`,
+      eventType: 'SUBSCRIPTION_ACTIVATED',
     });
   } else if (params.action === 'extend_30_days') {
     const baseMs =
@@ -955,9 +1480,13 @@ export function manageRestaurantTable(params: {
 }
 
 /**
- * Resolve Customer QR Scan by opaque qr_token (or restaurantId fallback for demo preview)
+ * Resolve Customer QR Scan by opaque qr_token or direct restaurantId (+ optional tableLabel)
  */
-export function resolveQrScanToken(tokenOrRestId: string): {
+export function resolveQrScanToken(
+  tokenOrRestId: string,
+  tableLabel?: string,
+  knownRestaurantName?: string
+): {
   valid: boolean;
   reason?: 'invalid_token' | 'table_inactive' | 'subscription_expired' | 'nationwide_disabled';
   messageBn?: string;
@@ -979,10 +1508,51 @@ export function resolveQrScanToken(tokenOrRestId: string): {
 
   let table = qrStore.tables.find((t) => t.qr_token === tokenOrRestId && t.qr_status === 'active');
 
-  // If a restaurant ID was passed directly for quick preview, ensure defaults and pick Table 01
-  if (!table && tokenOrRestId.startsWith('rest-')) {
-    const seeded = ensureRestaurantQrDefaults(tokenOrRestId);
-    table = seeded.tables[0];
+  const isKnownSubscriptionRest = qrStore.subscriptions.some(
+    (s) => s.restaurant_id === tokenOrRestId
+  );
+
+  // If a restaurant ID was passed directly (/qr/<restaurantId>?table=Table%2001)
+  if (!table && (tokenOrRestId.startsWith('rest-') || isKnownSubscriptionRest || knownRestaurantName)) {
+    const seeded = ensureRestaurantQrDefaults(tokenOrRestId, knownRestaurantName);
+    const cleanTableLabel = tableLabel?.trim();
+    if (cleanTableLabel) {
+      const normalizedTarget = cleanTableLabel.toLowerCase();
+      table = seeded.tables.find(
+        (t) => t.table_number.trim().toLowerCase() === normalizedTarget
+      );
+      if (!table) {
+        const nowIso = new Date().toISOString();
+        const newToken = generateSecureQrToken();
+        table = {
+          id: `tbl-${tokenOrRestId}-${Date.now()}`,
+          restaurant_id: tokenOrRestId,
+          table_number: cleanTableLabel,
+          capacity: 4,
+          qr_token: newToken,
+          qr_status: 'active',
+          table_status: 'active',
+          scan_count: 0,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        qrStore.tables.push(table);
+        qrStore.qrCodes.push({
+          id: `qrcode-${table.id}`,
+          restaurant_id: tokenOrRestId,
+          table_id: table.id,
+          table_number: cleanTableLabel,
+          qr_token: newToken,
+          qr_url: `/qr/${encodeURIComponent(tokenOrRestId)}?table=${encodeURIComponent(cleanTableLabel)}`,
+          status: 'active',
+          scan_count: 0,
+          created_at: nowIso,
+        });
+        saveQrStore();
+      }
+    } else {
+      table = seeded.tables[0];
+    }
   }
 
   if (!table) {
@@ -994,7 +1564,7 @@ export function resolveQrScanToken(tokenOrRestId: string): {
     };
   }
 
-  const { subscription } = ensureRestaurantQrDefaults(table.restaurant_id);
+  const { subscription } = ensureRestaurantQrDefaults(table.restaurant_id, knownRestaurantName);
 
   if (table.table_status !== 'active') {
     return {
@@ -1467,14 +2037,14 @@ export function getRestaurantQrBundle(restaurantId: string, restaurantName?: str
     daysRemaining = Math.max(0, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
     if (defaults.subscription.status === 'expired' || diffMs <= 0) {
       expiryReminderBanner =
-        'আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হয়ে গেছে! নতুন QR অর্ডার চালু রাখতে ৳২৫০ বিকাশ পেমেন্ট দিয়ে রিনিউ করুন।';
+        'আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হয়ে গেছে! নতুন QR অর্ডার চালু রাখতে রিনিউ করুন।';
     } else if (daysRemaining <= 1) {
       expiryReminderBanner =
-        '⚠️ রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ আগামীকাল শেষ হবে (১ দিন বাকি)। নিরবচ্ছিন্ন সেবার জন্য আজই রিনিউ করুন।';
+        'রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ আগামীকাল শেষ হবে (১ দিন বাকি)। নিরবচ্ছিন্ন সেবার জন্য আজই রিনিউ করুন।';
     } else if (daysRemaining <= 3) {
-      expiryReminderBanner = `⚠️ রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে আর মাত্র ${daysRemaining} দিন বাকি।`;
+      expiryReminderBanner = `রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে আর মাত্র ${daysRemaining} দিন বাকি।`;
     } else if (daysRemaining <= 7) {
-      expiryReminderBanner = `🔔 রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে ${daysRemaining} দিন বাকি আছে।`;
+      expiryReminderBanner = `রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে ${daysRemaining} দিন বাকি আছে।`;
     }
   }
 
@@ -1536,3 +2106,82 @@ export function sendAdminExpiryReminder(restaurantId: string, adminActor = 'admi
     details: `Sent subscription renewal reminder to ${subscription.restaurant_name} (Expires: ${subscription.expires_at ? subscription.expires_at.slice(0, 10) : 'N/A'}).`,
   });
 }
+
+/**
+ * Lookup full Restaurant profile + foods + categories from Hub disk/Supabase for QR Scan Landing Page
+ */
+export async function getRestaurantAndMenuForQrResolve(restaurantId?: string): Promise<{
+  restaurant: any | null;
+  foods: any[];
+  categories: any[];
+}> {
+  if (!restaurantId) return { restaurant: null, foods: [], categories: [] };
+
+  let restaurant: any = null;
+  let foods: any[] = [];
+  let categories: any[] = [];
+
+  try {
+    if (fs.existsSync(HUB_DB_FILE)) {
+      const raw = fs.readFileSync(HUB_DB_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      const st = parsed?.state || {};
+      if (Array.isArray(st.restaurants)) {
+        restaurant = st.restaurants.find((r: any) => r?.id === restaurantId) || null;
+      }
+      if (Array.isArray(st.foods)) {
+        foods = st.foods.filter((f: any) => f?.restaurant_id === restaurantId);
+      }
+      if (Array.isArray(st.categories)) {
+        categories = st.categories.filter((c: any) => c?.is_active !== false);
+      }
+    }
+  } catch {
+    // ignore disk read errors
+  }
+
+  if ((!restaurant || foods.length === 0) && serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_hash')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+      if (vaultRow?.password_hash) {
+        const parsed = JSON.parse(vaultRow.password_hash);
+        const st = parsed?.__hub_state_v2 ? parsed.state : parsed;
+        if (!restaurant && Array.isArray(st?.restaurants)) {
+          restaurant = st.restaurants.find((r: any) => r?.id === restaurantId) || null;
+        }
+        if (foods.length === 0 && Array.isArray(st?.foods)) {
+          foods = st.foods.filter((f: any) => f?.restaurant_id === restaurantId);
+        }
+        if (categories.length === 0 && Array.isArray(st?.categories)) {
+          categories = st.categories.filter((c: any) => c?.is_active !== false);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!restaurant || foods.length === 0) {
+      try {
+        const [restRes, foodRes, catRes] = await Promise.all([
+          serverSupabase.from('restaurants').select('*').eq('id', restaurantId).maybeSingle(),
+          serverSupabase.from('foods').select('*').eq('restaurant_id', restaurantId),
+          serverSupabase.from('categories').select('*'),
+        ]);
+        if (!restaurant && restRes.data) restaurant = restRes.data;
+        if (foods.length === 0 && Array.isArray(foodRes.data)) foods = foodRes.data;
+        if (categories.length === 0 && Array.isArray(catRes.data)) {
+          categories = catRes.data.filter((c: any) => c?.is_active !== false);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return { restaurant, foods, categories };
+}
+

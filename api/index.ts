@@ -3095,6 +3095,15 @@ router.all(['/zinipay/webhook', '/payments/zinipay/webhook', '/payments/webhook'
     transactionId: trxId || undefined,
     actor: 'zinipay_webhook',
   });
+
+  if (invoiceId && (!verifyRes.transaction || payload.metadata?.purpose === 'qr_subscription')) {
+    await verifyVercelQrSubscriptionZiniPay({
+      invoiceId,
+      restaurantId: payload.metadata?.restaurant_id ? String(payload.metadata.restaurant_id) : undefined,
+      actor: 'zinipay_webhook',
+    });
+  }
+
   res.json({ success: true, status: verifyRes.status, transaction: verifyRes.transaction });
 });
 
@@ -3144,6 +3153,1358 @@ router.get('/payments/transactions', async (_req: Request, res: Response) => {
     transactions: vercelPaymentsMemory.transactions,
     auditLogs: vercelPaymentsMemory.auditLogs,
   });
+});
+
+// ============================================================================
+// PENGUFOOD V2.0 — VERCEL QR PREMIUM, TABLES, ZINIPAY AUTO-ACTIVATION & MENU RESOLVER
+// ============================================================================
+const VERCEL_QR_PLANS: Record<
+  '1_month' | '6_months' | '1_year',
+  { id: '1_month' | '6_months' | '1_year'; nameEn: string; nameBn: string; priceBdt: number; durationDays: number }
+> = {
+  '1_month': { id: '1_month', nameEn: '1 Month', nameBn: '১ মাস', priceBdt: 250, durationDays: 30 },
+  '6_months': { id: '6_months', nameEn: '6 Months', nameBn: '৬ মাস', priceBdt: 1200, durationDays: 180 },
+  '1_year': { id: '1_year', nameEn: '1 Year', nameBn: '১ বছর', priceBdt: 2100, durationDays: 365 },
+};
+
+function resolveVercelQrPlan(planId?: string, amount?: number) {
+  if (planId === '6_months') return VERCEL_QR_PLANS['6_months'];
+  if (planId === '1_year') return VERCEL_QR_PLANS['1_year'];
+  if (planId === '1_month') return VERCEL_QR_PLANS['1_month'];
+  if (amount && amount >= 2100) return VERCEL_QR_PLANS['1_year'];
+  if (amount && amount >= 1200) return VERCEL_QR_PLANS['6_months'];
+  return VERCEL_QR_PLANS['1_month'];
+}
+
+let vercelQrMemory: {
+  subscriptions: any[];
+  subscriptionPayments: any[];
+  tables: any[];
+  qrCodes: any[];
+  qrOrders: any[];
+  qrOrderPayments: any[];
+  kitchenEvents: any[];
+  staff: any[];
+  auditLogs: any[];
+  consumedTrxIds: string[];
+  nationwideQrEnabled: boolean;
+} = {
+  subscriptions: [],
+  subscriptionPayments: [],
+  tables: [],
+  qrCodes: [],
+  qrOrders: [],
+  qrOrderPayments: [],
+  kitchenEvents: [],
+  staff: [],
+  auditLogs: [],
+  consumedTrxIds: [],
+  nationwideQrEnabled: true,
+};
+
+async function loadVercelQrStore() {
+  if (!serverSupabase) return vercelQrMemory;
+  try {
+    const { data } = await serverSupabase
+      .from('admin_security_vault')
+      .select('password_hash')
+      .eq('id', 'qr_premium_store')
+      .maybeSingle();
+    if (data?.password_hash) {
+      const parsed = JSON.parse(data.password_hash);
+      if (parsed && typeof parsed === 'object') {
+        vercelQrMemory = {
+          subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+          subscriptionPayments: Array.isArray(parsed.subscriptionPayments) ? parsed.subscriptionPayments : [],
+          tables: Array.isArray(parsed.tables) ? parsed.tables : [],
+          qrCodes: Array.isArray(parsed.qrCodes) ? parsed.qrCodes : [],
+          qrOrders: Array.isArray(parsed.qrOrders) ? parsed.qrOrders : [],
+          qrOrderPayments: Array.isArray(parsed.qrOrderPayments) ? parsed.qrOrderPayments : [],
+          kitchenEvents: Array.isArray(parsed.kitchenEvents) ? parsed.kitchenEvents : [],
+          staff: Array.isArray(parsed.staff) ? parsed.staff : [],
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+          consumedTrxIds: Array.isArray(parsed.consumedTrxIds) ? parsed.consumedTrxIds : [],
+          nationwideQrEnabled: typeof parsed.nationwideQrEnabled === 'boolean' ? parsed.nationwideQrEnabled : true,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return vercelQrMemory;
+}
+
+async function saveVercelQrStore() {
+  if (!serverSupabase) return;
+  try {
+    await serverSupabase.from('admin_security_vault').upsert(
+      {
+        id: 'qr_premium_store',
+        password_salt: String(Date.now()),
+        password_hash: JSON.stringify(vercelQrMemory),
+        algorithm: 'json-qr-v1',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function addVercelQrAuditLog(params: {
+  restaurant_id: string;
+  restaurant_name: string;
+  subscription_id?: string;
+  payment_id?: string;
+  event_type: string;
+  actor: string;
+  details: string;
+}) {
+  const entry = {
+    ...params,
+    id: `qraudit-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    created_at: new Date().toISOString(),
+  };
+  vercelQrMemory.auditLogs.unshift(entry);
+  if (vercelQrMemory.auditLogs.length > 500) {
+    vercelQrMemory.auditLogs = vercelQrMemory.auditLogs.slice(0, 500);
+  }
+  return entry;
+}
+
+function ensureVercelRestaurantQrDefaults(
+  restaurantId: string,
+  restaurantName = 'Partner Restaurant',
+  originUrl = 'https://www.pengufood.com'
+) {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  let changed = false;
+
+  for (const sub of vercelQrMemory.subscriptions) {
+    if (sub.status === 'active' && sub.expires_at && new Date(sub.expires_at).getTime() <= nowMs) {
+      sub.status = 'expired';
+      sub.qr_ordering_enabled = false;
+      sub.updated_at = nowIso;
+      changed = true;
+    }
+  }
+
+  let sub = vercelQrMemory.subscriptions.find((s) => s.restaurant_id === restaurantId);
+  if (!sub) {
+    const isDemoSeed = /^rest-[1-9]$/.test(restaurantId);
+    sub = {
+      id: `qrsub-${restaurantId}`,
+      restaurant_id: restaurantId,
+      restaurant_name: restaurantName,
+      plan_id: '1_month',
+      plan_name: 'QR Premium',
+      price: 250,
+      duration_days: 30,
+      payment_method: 'zinipay',
+      status: isDemoSeed ? 'active' : 'inactive',
+      qr_ordering_enabled: isDemoSeed,
+      activated_at: isDemoSeed ? nowIso : undefined,
+      expires_at: isDemoSeed ? new Date(nowMs + 30 * 86400000).toISOString() : undefined,
+      approved_by: isDemoSeed ? 'admin-seed' : undefined,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    vercelQrMemory.subscriptions.push(sub);
+    changed = true;
+  } else if (restaurantName && sub.restaurant_name !== restaurantName) {
+    sub.restaurant_name = restaurantName;
+    changed = true;
+  }
+
+  let tables = vercelQrMemory.tables.filter((t) => t.restaurant_id === restaurantId);
+  if (tables.length === 0) {
+    for (let i = 1; i <= 4; i++) {
+      const tableNum = `Table 0${i}`;
+      const token = `qtk_${crypto.randomBytes(12).toString('hex')}`;
+      const tbl = {
+        id: `tbl-${restaurantId}-0${i}`,
+        restaurant_id: restaurantId,
+        table_number: tableNum,
+        capacity: 4,
+        qr_token: token,
+        qr_status: 'active',
+        table_status: 'active',
+        scan_count: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      vercelQrMemory.tables.push(tbl);
+      vercelQrMemory.qrCodes.push({
+        id: `qrcode-${tbl.id}`,
+        restaurant_id: restaurantId,
+        table_id: tbl.id,
+        table_number: tableNum,
+        qr_token: token,
+        qr_url: `${originUrl}/qr/${token}`,
+        status: 'active',
+        scan_count: 0,
+        created_at: nowIso,
+      });
+    }
+    tables = vercelQrMemory.tables.filter((t) => t.restaurant_id === restaurantId);
+    changed = true;
+  }
+
+  let staff = vercelQrMemory.staff.filter((s) => s.restaurant_id === restaurantId);
+  if (staff.length === 0) {
+    staff = [
+      { id: `staff-${restaurantId}-owner`, restaurant_id: restaurantId, name: 'Restaurant Owner', phone: '01700000001', pin_code: '1111', role: 'owner', is_active: true, can_manage_tables: true, created_at: nowIso, updated_at: nowIso },
+      { id: `staff-${restaurantId}-manager`, restaurant_id: restaurantId, name: 'Floor Manager', phone: '01700000002', pin_code: '2222', role: 'manager', is_active: true, can_manage_tables: true, created_at: nowIso, updated_at: nowIso },
+      { id: `staff-${restaurantId}-kitchen`, restaurant_id: restaurantId, name: 'Head Chef (Kitchen)', phone: '01700000003', pin_code: '3333', role: 'kitchen_staff', is_active: true, can_manage_tables: false, created_at: nowIso, updated_at: nowIso },
+    ];
+    vercelQrMemory.staff.push(...staff);
+    changed = true;
+  }
+
+  return { subscription: sub, tables, staff, changed };
+}
+
+function activateVercelQrSubscription(params: {
+  restaurantId: string;
+  restaurantName: string;
+  planId?: '1_month' | '6_months' | '1_year';
+  durationDays: number;
+  priceBdt: number;
+  paymentMethod: 'zinipay' | 'bkash';
+  actor: string;
+  paymentId?: string;
+  txRef?: string;
+  eventType?: string;
+}) {
+  const { subscription } = ensureVercelRestaurantQrDefaults(params.restaurantId, params.restaurantName);
+  const nowIso = new Date().toISOString();
+  const baseMs =
+    subscription.status === 'active' &&
+    subscription.expires_at &&
+    new Date(subscription.expires_at).getTime() > Date.now()
+      ? new Date(subscription.expires_at).getTime()
+      : Date.now();
+  const expIso = new Date(baseMs + params.durationDays * 86400000).toISOString();
+
+  subscription.plan_id = params.planId || resolveVercelQrPlan(params.planId, params.priceBdt).id;
+  subscription.price = params.priceBdt;
+  subscription.duration_days = params.durationDays;
+  subscription.payment_method = params.paymentMethod;
+  subscription.status = 'active';
+  subscription.qr_ordering_enabled = true;
+  subscription.activated_at = subscription.activated_at || nowIso;
+  subscription.expires_at = expIso;
+  subscription.approved_by = params.actor;
+  subscription.updated_at = nowIso;
+
+  addVercelQrAuditLog({
+    restaurant_id: params.restaurantId,
+    restaurant_name: subscription.restaurant_name,
+    subscription_id: subscription.id,
+    payment_id: params.paymentId,
+    event_type: params.eventType || 'SUBSCRIPTION_ACTIVATED',
+    actor: params.actor,
+    details: `Activated QR Premium (${params.durationDays}d / ৳${params.priceBdt}) via ${params.paymentMethod}${params.txRef ? ` (Ref: ${params.txRef})` : ''}. Until ${expIso.slice(0, 10)}.`,
+  });
+
+  return subscription;
+}
+
+async function verifyVercelQrSubscriptionZiniPay(params: {
+  invoiceId?: string;
+  paymentId?: string;
+  restaurantId?: string;
+  actor?: 'customer' | 'zinipay_webhook' | 'admin';
+  adminActor?: string;
+}) {
+  await loadVercelQrStore();
+  const targetPayment = vercelQrMemory.subscriptionPayments.find(
+    (p) =>
+      (params.paymentId && p.id === params.paymentId) ||
+      (params.invoiceId && (p.invoice_id === params.invoiceId || p.transaction_id === params.invoiceId))
+  );
+
+  const invoiceToVerify = targetPayment?.invoice_id || params.invoiceId;
+  if (!invoiceToVerify && !targetPayment) {
+    return {
+      success: false,
+      paid: false,
+      status: 'failed',
+      messageBn: 'সাবস্ক্রিপশন পেমেন্ট ইনভয়েস খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Subscription payment invoice not found.',
+    };
+  }
+
+  if (targetPayment && targetPayment.status === 'approved') {
+    const { subscription } = ensureVercelRestaurantQrDefaults(targetPayment.restaurant_id, targetPayment.restaurant_name);
+    return {
+      success: true,
+      paid: true,
+      status: 'paid',
+      messageBn: `${targetPayment.restaurant_name}-এর QR Premium ইতিমধ্যেই সক্রিয় রয়েছে!`,
+      messageEn: `QR Premium for ${targetPayment.restaurant_name} is already active!`,
+      payment: targetPayment,
+      subscription,
+    };
+  }
+
+  let remoteData: Record<string, any> | null = null;
+  if (invoiceToVerify && isVercelLiveZiniPayConfigured()) {
+    try {
+      const vRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'zini-api-key': VERCEL_ZINIPAY_API_KEY,
+        },
+        body: JSON.stringify({ invoice_id: invoiceToVerify }),
+      });
+      if (vRes.ok) {
+        const txt = await vRes.text().catch(() => '');
+        remoteData = txt && !txt.trim().startsWith('<') ? JSON.parse(txt) : null;
+      }
+    } catch {
+      remoteData = null;
+    }
+  }
+
+  const rawRemoteStatus = String(remoteData?.status || '').toUpperCase();
+  const isRemotePaid = rawRemoteStatus === 'COMPLETED' || rawRemoteStatus === 'PAID' || rawRemoteStatus === 'SUCCESS';
+  const isRemoteFailed = rawRemoteStatus === 'FAILED' || rawRemoteStatus === 'CANCELLED' || rawRemoteStatus === 'EXPIRED';
+
+  if (!targetPayment && isRemotePaid && remoteData) {
+    const meta = remoteData.metadata || {};
+    const restId = String(meta.restaurant_id || params.restaurantId || '').trim();
+    if (!restId) {
+      return { success: false, paid: false, status: 'pending', messageBn: 'রেস্তোরাঁ আইডি পাওয়া যায়নি।', messageEn: 'Missing restaurant ID.' };
+    }
+    const plan = resolveVercelQrPlan(meta.plan_id, Number(remoteData.amount || 250));
+    const { subscription } = ensureVercelRestaurantQrDefaults(restId, String(meta.restaurant_name || 'Partner Restaurant'));
+    const nowIso = new Date().toISOString();
+    const createdPay = {
+      id: `qrpay-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      subscription_id: subscription.id,
+      restaurant_id: restId,
+      restaurant_name: subscription.restaurant_name,
+      plan_id: plan.id,
+      plan_name: 'QR Premium',
+      duration_days: plan.durationDays,
+      amount: plan.priceBdt,
+      payment_method: 'zinipay',
+      invoice_id: invoiceToVerify,
+      gateway_channel: String(remoteData.payment_method || 'zinipay').toLowerCase(),
+      verified_via: params.actor === 'zinipay_webhook' ? 'zinipay_webhook' : 'zinipay_auto',
+      sender_number: String(remoteData.sender_number || remoteData.cus_email || 'ZiniPay'),
+      transaction_id: String(remoteData.transaction_id && remoteData.transaction_id !== 'N/A' ? remoteData.transaction_id : invoiceToVerify),
+      payment_datetime: nowIso,
+      status: 'approved',
+      reviewed_by: params.adminActor || (params.actor === 'zinipay_webhook' ? 'ZiniPay Webhook' : 'ZiniPay Auto'),
+      reviewed_at: nowIso,
+      created_at: nowIso,
+    };
+    vercelQrMemory.subscriptionPayments.unshift(createdPay);
+    const updatedSub = activateVercelQrSubscription({
+      restaurantId: restId,
+      restaurantName: subscription.restaurant_name,
+      planId: plan.id,
+      durationDays: plan.durationDays,
+      priceBdt: plan.priceBdt,
+      paymentMethod: 'zinipay',
+      actor: createdPay.reviewed_by,
+      paymentId: createdPay.id,
+      txRef: createdPay.transaction_id,
+      eventType: 'SUBSCRIPTION_PAYMENT_APPROVED',
+    });
+    await saveVercelQrStore();
+    return {
+      success: true,
+      paid: true,
+      status: 'paid',
+      messageBn: `ZiniPay পেমেন্ট যাচাই সম্পন্ন! ${plan.nameBn} (${plan.durationDays} দিন) QR Premium সক্রিয় হয়েছে।`,
+      messageEn: `ZiniPay verified! QR Premium activated for ${plan.durationDays} days.`,
+      payment: createdPay,
+      subscription: updatedSub,
+    };
+  }
+
+  if (!targetPayment) {
+    return {
+      success: false,
+      paid: false,
+      status: 'pending',
+      messageBn: 'পেমেন্ট এখনো পেন্ডিং অবস্থায় আছে।',
+      messageEn: 'Payment is pending verification.',
+    };
+  }
+
+  if (isRemotePaid) {
+    const plan = resolveVercelQrPlan(targetPayment.plan_id, targetPayment.amount);
+    const nowIso = new Date().toISOString();
+    targetPayment.status = 'approved';
+    targetPayment.verified_via =
+      params.actor === 'admin'
+        ? 'admin_verify'
+        : params.actor === 'zinipay_webhook'
+        ? 'zinipay_webhook'
+        : 'zinipay_auto';
+    targetPayment.reviewed_by =
+      params.adminActor || (params.actor === 'zinipay_webhook' ? 'ZiniPay Webhook' : 'ZiniPay Auto');
+    targetPayment.reviewed_at = nowIso;
+    if (remoteData?.transaction_id && remoteData.transaction_id !== 'N/A') {
+      targetPayment.transaction_id = String(remoteData.transaction_id);
+    }
+    if (remoteData?.payment_method) {
+      targetPayment.gateway_channel = String(remoteData.payment_method).toLowerCase();
+    }
+
+    const updatedSub = activateVercelQrSubscription({
+      restaurantId: targetPayment.restaurant_id,
+      restaurantName: targetPayment.restaurant_name,
+      planId: plan.id,
+      durationDays: targetPayment.duration_days || plan.durationDays,
+      priceBdt: targetPayment.amount || plan.priceBdt,
+      paymentMethod: 'zinipay',
+      actor: targetPayment.reviewed_by,
+      paymentId: targetPayment.id,
+      txRef: targetPayment.transaction_id,
+      eventType: 'SUBSCRIPTION_PAYMENT_APPROVED',
+    });
+    await saveVercelQrStore();
+    return {
+      success: true,
+      paid: true,
+      status: 'paid',
+      messageBn: `পেমেন্ট সফল! ${targetPayment.restaurant_name}-এর জন্য ${plan.nameBn} (${plan.durationDays} দিন) QR Premium স্বয়ংক্রিয়ভাবে সক্রিয় হয়েছে।`,
+      messageEn: `Payment verified! ${plan.nameEn} QR Premium activated automatically for ${targetPayment.restaurant_name}.`,
+      payment: targetPayment,
+      subscription: updatedSub,
+    };
+  }
+
+  if (isRemoteFailed) {
+    targetPayment.status = 'rejected';
+    targetPayment.rejection_reason = `ZiniPay status: ${rawRemoteStatus}`;
+    await saveVercelQrStore();
+    return {
+      success: false,
+      paid: false,
+      status: 'failed',
+      messageBn: 'ZiniPay পেমেন্ট ব্যর্থ বা বাতিল হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।',
+      messageEn: `ZiniPay payment ${rawRemoteStatus.toLowerCase()}.`,
+      payment: targetPayment,
+    };
+  }
+
+  return {
+    success: true,
+    paid: false,
+    status: 'pending',
+    messageBn: 'পেমেন্ট এখনো পেন্ডিং অবস্থায় আছে।',
+    messageEn: 'Payment is still pending on ZiniPay.',
+    payment: targetPayment,
+  };
+}
+
+async function resolveVercelRestaurantAndMenu(restaurantId?: string) {
+  if (!restaurantId) return { restaurant: null, foods: [], categories: [] };
+  let restaurant: any = null;
+  let foods: any[] = [];
+  let categories: any[] = [];
+
+  if (serverSupabase && (!vercelHubMemory.state?.restaurants || !vercelHubMemory.state?.foods)) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+      if (vaultRow?.password_hash) {
+        const parsed = JSON.parse(vaultRow.password_hash);
+        const { state: st } = unwrapVercelHubPayload(parsed);
+        if (st && typeof st === 'object') {
+          vercelHubMemory.state = st;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const st = vercelHubMemory.state || {};
+  if (Array.isArray(st.restaurants)) {
+    restaurant = st.restaurants.find((r: any) => r?.id === restaurantId) || null;
+  }
+  if (Array.isArray(st.foods)) {
+    foods = st.foods.filter((f: any) => f?.restaurant_id === restaurantId);
+  }
+  if (Array.isArray(st.categories)) {
+    categories = st.categories.filter((c: any) => c?.is_active !== false);
+  }
+
+  if ((!restaurant || foods.length === 0) && serverSupabase) {
+    try {
+      const [restRes, foodRes, catRes] = await Promise.all([
+        serverSupabase.from('restaurants').select('*').eq('id', restaurantId).maybeSingle(),
+        serverSupabase.from('foods').select('*').eq('restaurant_id', restaurantId),
+        serverSupabase.from('categories').select('*'),
+      ]);
+      if (!restaurant && restRes.data) restaurant = restRes.data;
+      if (foods.length === 0 && Array.isArray(foodRes.data)) foods = foodRes.data;
+      if (categories.length === 0 && Array.isArray(catRes.data)) {
+        categories = catRes.data.filter((c: any) => c?.is_active !== false);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return { restaurant, foods, categories };
+}
+
+router.get('/qr/restaurant/:restaurantId', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const restaurantId = String(req.params.restaurantId || '').trim();
+  const restaurantName = String(req.query.name || '').trim() || undefined;
+  const originUrl = getVercelRequestOrigin(req);
+  const defaults = ensureVercelRestaurantQrDefaults(restaurantId, restaurantName, originUrl);
+  if (defaults.changed) await saveVercelQrStore();
+
+  let daysRemaining: number | null = null;
+  let expiryReminderBanner: string | null = null;
+  if (defaults.subscription.expires_at) {
+    const diffMs = new Date(defaults.subscription.expires_at).getTime() - Date.now();
+    daysRemaining = Math.max(0, Math.ceil(diffMs / 86400000));
+    if (defaults.subscription.status === 'expired' || diffMs <= 0) {
+      expiryReminderBanner = 'আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হয়ে গেছে! নতুন QR অর্ডার চালু রাখতে রিনিউ করুন।';
+    } else if (daysRemaining <= 1) {
+      expiryReminderBanner = 'রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ আগামীকাল শেষ হবে (১ দিন বাকি)।';
+    } else if (daysRemaining <= 3) {
+      expiryReminderBanner = `রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে আর মাত্র ${daysRemaining} দিন বাকি।`;
+    } else if (daysRemaining <= 7) {
+      expiryReminderBanner = `রিমাইন্ডার: আপনার QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ হতে ${daysRemaining} দিন বাকি আছে।`;
+    }
+  }
+
+  res.json({
+    success: true,
+    config: {
+      planName: 'QR Premium',
+      priceBdt: 250,
+      durationDays: 30,
+      plans: Object.values(VERCEL_QR_PLANS),
+      paymentMethod: 'zinipay',
+      pengufoodBkashNumber: process.env.PENGUFOOD_BKASH_NUMBER || '01813097020',
+      qrCommissionRate: 0,
+      qrDeliveryCharge: 0,
+    },
+    nationwideQrEnabled: vercelQrMemory.nationwideQrEnabled,
+    subscription: defaults.subscription,
+    daysRemaining,
+    expiryReminderBanner,
+    subscriptionPayments: vercelQrMemory.subscriptionPayments.filter((p) => p.restaurant_id === restaurantId),
+    tables: defaults.tables,
+    qrOrders: vercelQrMemory.qrOrders.filter((o) => o.restaurant_id === restaurantId),
+    kitchenEvents: vercelQrMemory.kitchenEvents.filter((e) => e.restaurant_id === restaurantId).slice(0, 100),
+    staff: defaults.staff,
+    auditLogs: vercelQrMemory.auditLogs.filter((l) => l.restaurant_id === restaurantId).slice(0, 50),
+  });
+});
+
+router.get('/qr/resolve/:token', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const token = String(req.params.token || '').trim();
+  const tableLabel = String(req.query.table || '').trim() || undefined;
+  if (!vercelQrMemory.nationwideQrEnabled) {
+    res.json({
+      valid: false,
+      reason: 'nationwide_disabled',
+      messageBn: 'QR Ordering সার্ভিসটি বর্তমানে সাময়িকভাবে বন্ধ আছে।',
+      messageEn: 'QR Ordering service is currently paused.',
+      recentOrders: [],
+    });
+    return;
+  }
+
+  let table = vercelQrMemory.tables.find((t) => t.qr_token === token && t.qr_status === 'active');
+  const isKnownRestSub = vercelQrMemory.subscriptions.some((s) => s.restaurant_id === token);
+  const preResolvedMenu =
+    !table && token ? await resolveVercelRestaurantAndMenu(token) : { restaurant: null, foods: [], categories: [] };
+  const knownRestName = preResolvedMenu.restaurant
+    ? String(preResolvedMenu.restaurant.name_bn || preResolvedMenu.restaurant.name || '')
+    : undefined;
+
+  if (!table && (token.startsWith('rest-') || isKnownRestSub || knownRestName)) {
+    const seeded = ensureVercelRestaurantQrDefaults(token, knownRestName);
+    if (tableLabel) {
+      const normalizedTarget = tableLabel.toLowerCase();
+      table = seeded.tables.find((t) => t.table_number.trim().toLowerCase() === normalizedTarget);
+      if (!table) {
+        const nowIso = new Date().toISOString();
+        const newToken = `qrmenu-${Math.random().toString(36).slice(2, 10)}`;
+        table = {
+          id: `tbl-${token}-${Date.now()}`,
+          restaurant_id: token,
+          table_number: tableLabel,
+          capacity: 4,
+          qr_token: newToken,
+          qr_status: 'active',
+          table_status: 'active',
+          scan_count: 0,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        vercelQrMemory.tables.push(table);
+      }
+    } else {
+      table = seeded.tables[0];
+    }
+  }
+  if (!table) {
+    res.json({
+      valid: false,
+      reason: 'invalid_token',
+      messageBn: 'এই QR কোডটি সঠিক নয় অথবা পরিবর্তন করা হয়েছে। অনুগ্রহ করে টেবিলের নতুন QR কোড স্ক্যান করুন।',
+      messageEn: 'Invalid or revoked QR code. Please scan the current QR code on your table.',
+      recentOrders: [],
+    });
+    return;
+  }
+
+  const { subscription, changed } = ensureVercelRestaurantQrDefaults(table.restaurant_id, knownRestName);
+  const resolvedMenu =
+    table.restaurant_id === token && preResolvedMenu.restaurant
+      ? preResolvedMenu
+      : await resolveVercelRestaurantAndMenu(table.restaurant_id);
+  const recentOrders = vercelQrMemory.qrOrders.filter((o) => o.restaurant_id === table.restaurant_id).slice(0, 20);
+
+  if (table.table_status !== 'active') {
+    if (changed) await saveVercelQrStore();
+    res.json({
+      valid: false,
+      reason: 'table_inactive',
+      restaurantId: table.restaurant_id,
+      table,
+      subscription,
+      restaurant: resolvedMenu.restaurant,
+      foods: resolvedMenu.foods,
+      categories: resolvedMenu.categories,
+      recentOrders,
+      messageBn: `${table.table_number} বর্তমানে নিষ্ক্রিয় আছে।`,
+      messageEn: `${table.table_number} is currently inactive.`,
+    });
+    return;
+  }
+
+  table.scan_count = (table.scan_count || 0) + 1;
+  await saveVercelQrStore();
+
+  const isSubActive =
+    subscription.status === 'active' &&
+    subscription.qr_ordering_enabled &&
+    (!subscription.expires_at || new Date(subscription.expires_at).getTime() > Date.now());
+
+  if (!isSubActive) {
+    res.json({
+      valid: false,
+      reason: 'subscription_expired',
+      restaurantId: table.restaurant_id,
+      table,
+      subscription,
+      restaurant: resolvedMenu.restaurant,
+      foods: resolvedMenu.foods,
+      categories: resolvedMenu.categories,
+      recentOrders,
+      messageBn: 'এই রেস্তোরাঁর QR Premium সাবস্ক্রিপশনের মেয়াদ শেষ বা নিষ্ক্রিয় রয়েছে।',
+      messageEn: "This restaurant's QR Premium subscription is currently inactive or expired.",
+    });
+    return;
+  }
+
+  res.json({
+    valid: true,
+    restaurantId: table.restaurant_id,
+    table,
+    subscription,
+    restaurant: resolvedMenu.restaurant,
+    foods: resolvedMenu.foods,
+    categories: resolvedMenu.categories,
+    recentOrders,
+  });
+});
+
+router.post('/qr/subscription/zinipay/create', async (req: Request, res: Response) => {
+  try {
+    await loadVercelQrStore();
+    const body = req.body || {};
+    const restaurantId = String(body.restaurantId || body.restaurant_id || '').trim();
+    const restaurantName = String(body.restaurantName || body.restaurant_name || 'Restaurant Partner').trim();
+    const restaurantPhone = body.restaurantPhone ? String(body.restaurantPhone) : undefined;
+    const plan = resolveVercelQrPlan(body.planId || body.plan_id, Number(body.amount) || undefined);
+
+    if (!restaurantId) {
+      res.status(400).json({ success: false, messageBn: 'রেস্তোরাঁ আইডি আবশ্যক।', messageEn: 'Restaurant ID is required.' });
+      return;
+    }
+
+    if (!isVercelLiveZiniPayConfigured()) {
+      res.status(503).json({
+        success: false,
+        mode: 'unconfigured',
+        messageBn: 'প্রোডাকশন ZiniPay API Key (ZINIPAY_API_KEY) Vercel-এ সেট করা নেই।',
+        messageEn: 'Production ZiniPay API Key is not configured on Vercel.',
+      });
+      return;
+    }
+
+    const originUrl = getVercelRequestOrigin(req);
+    const normalizedOrigin = /^https?:\/\/pengufood\.com$/i.test(originUrl) ? 'https://www.pengufood.com' : originUrl;
+    const isRegisteredDomain = /^https?:\/\/(www\.|partner\.)?pengufood\.com$/i.test(normalizedOrigin);
+    const ziniBrandOrigin = isRegisteredDomain
+      ? normalizedOrigin.replace(/^http:\/\//i, 'https://')
+      : 'https://www.pengufood.com';
+    const isPublicHttps = /^https:\/\/(?!localhost|127\.0\.0\.1)/i.test(normalizedOrigin);
+
+    const { subscription } = ensureVercelRestaurantQrDefaults(restaurantId, restaurantName, ziniBrandOrigin);
+    const internalInvoiceRef = `QRZ-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const cleanPhone = (restaurantPhone || '').replace(/\D/g, '') || 'partner';
+    const returnBase = `${isRegisteredDomain ? ziniBrandOrigin : 'https://www.pengufood.com'}/partner/dashboard`;
+    const redirectUrl = `${returnBase}?qr_payment=success&restaurant_id=${encodeURIComponent(restaurantId)}&plan_id=${encodeURIComponent(plan.id)}&ref=${encodeURIComponent(internalInvoiceRef)}`;
+    const cancelUrl = `${returnBase}?qr_payment=cancel&restaurant_id=${encodeURIComponent(restaurantId)}`;
+    const webhookUrl = `${isPublicHttps ? normalizedOrigin : 'https://www.pengufood.com'}/api/zinipay/webhook`;
+
+    const createRes = await fetch(`${VERCEL_ZINIPAY_BASE_URL}/v1/payment/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'zini-api-key': VERCEL_ZINIPAY_API_KEY,
+      },
+      body: JSON.stringify({
+        cus_name: restaurantName,
+        cus_email: `${cleanPhone}@pengufood.com`,
+        amount: plan.priceBdt,
+        metadata: {
+          purpose: 'qr_subscription',
+          restaurant_id: restaurantId,
+          restaurant_name: restaurantName,
+          plan_id: plan.id,
+          duration_days: plan.durationDays,
+          invoice_id: internalInvoiceRef,
+        },
+        redirect_url: redirectUrl,
+        cancel_url: cancelUrl,
+        webhook_url: webhookUrl,
+      }),
+    });
+
+    const rawText = await createRes.text().catch(() => '');
+    let data: Record<string, any> = {};
+    try {
+      data = rawText && !rawText.trim().startsWith('<') ? JSON.parse(rawText) : {};
+    } catch {
+      data = {};
+    }
+
+    if (!createRes.ok || !data?.payment_url) {
+      res.status(502).json({
+        success: false,
+        messageBn: String(data?.message || data?.error || `ZiniPay HTTP ${createRes.status}`),
+        messageEn: String(data?.message || data?.error || `ZiniPay HTTP ${createRes.status}`),
+      });
+      return;
+    }
+
+    const paymentUrl = String(data.payment_url);
+    if (String(data?.environment || '').toLowerCase() === 'test' || /\/testing\/payment\/test\//i.test(paymentUrl)) {
+      res.status(502).json({
+        success: false,
+        mode: 'sandbox_rejected',
+        messageBn: 'ZiniPay থেকে টেস্ট লিংক পাওয়া গেছে। প্রোডাকশন চালু করতে Vercel-এ লাইভ Brand API Key সেট করুন।',
+        messageEn: 'Sandbox URL rejected in strict production mode.',
+      });
+      return;
+    }
+
+    const finalInvoiceId = String(data.invoice_id || data.invoiceId || paymentUrl.split('/').pop() || internalInvoiceRef);
+    const nowIso = new Date().toISOString();
+    const payment = {
+      id: `qrpay-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      subscription_id: subscription.id,
+      restaurant_id: restaurantId,
+      restaurant_name: restaurantName,
+      restaurant_phone: restaurantPhone,
+      plan_id: plan.id,
+      plan_name: 'QR Premium',
+      duration_days: plan.durationDays,
+      amount: plan.priceBdt,
+      payment_method: 'zinipay',
+      invoice_id: finalInvoiceId,
+      payment_url: paymentUrl,
+      sender_number: restaurantPhone || 'ZiniPay',
+      transaction_id: finalInvoiceId,
+      payment_datetime: nowIso,
+      status: 'pending',
+      created_at: nowIso,
+    };
+
+    vercelQrMemory.subscriptionPayments.unshift(payment);
+    addVercelQrAuditLog({
+      restaurant_id: restaurantId,
+      restaurant_name: restaurantName,
+      subscription_id: subscription.id,
+      payment_id: payment.id,
+      event_type: 'SUBSCRIPTION_PAYMENT_SUBMITTED',
+      actor: restaurantName,
+      details: `Initiated ZiniPay checkout (${plan.nameEn} • ৳${plan.priceBdt} / ${plan.durationDays}d • Invoice: ${finalInvoiceId}).`,
+    });
+    await saveVercelQrStore();
+
+    res.json({
+      success: true,
+      mode: 'live_api',
+      messageBn: 'ZiniPay পেমেন্ট পেজ তৈরি হয়েছে।',
+      messageEn: 'ZiniPay checkout created.',
+      invoiceId: finalInvoiceId,
+      paymentUrl,
+      payment,
+      subscription,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, messageBn: 'ZiniPay তৈরি করা যায়নি।', messageEn: err?.message || 'Error' });
+  }
+});
+
+router.post('/qr/subscription/zinipay/verify', async (req: Request, res: Response) => {
+  const body = req.body || {};
+  const result = await verifyVercelQrSubscriptionZiniPay({
+    invoiceId: body.invoiceId || body.invoice_id ? String(body.invoiceId || body.invoice_id).trim() : undefined,
+    paymentId: body.paymentId || body.payment_id ? String(body.paymentId || body.payment_id).trim() : undefined,
+    restaurantId: body.restaurantId || body.restaurant_id ? String(body.restaurantId || body.restaurant_id).trim() : undefined,
+    actor: body.actor === 'admin' ? 'admin' : 'customer',
+    adminActor: body.adminActor ? String(body.adminActor) : undefined,
+  });
+  res.json(result);
+});
+
+router.post('/qr/subscription/pay', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const restaurantId = String(body.restaurantId || '');
+  const restaurantName = String(body.restaurantName || 'Restaurant Partner');
+  const cleanSender = String(body.senderNumber || '').trim();
+  const cleanTrx = String(body.transactionId || '').trim().toUpperCase();
+  const numericAmount = Number(body.amount) || 250;
+  const plan = resolveVercelQrPlan(body.planId, numericAmount);
+
+  if (cleanSender.length < 11 || cleanTrx.length < 5) {
+    res.status(400).json({ success: false, messageBn: 'সঠিক বিকাশ নম্বর ও TrxID দিন।', messageEn: 'Provide valid bKash number and TrxID.' });
+    return;
+  }
+  const existingDup =
+    vercelQrMemory.consumedTrxIds.includes(cleanTrx) ||
+    vercelQrMemory.subscriptionPayments.some((p) => p.transaction_id?.toUpperCase() === cleanTrx && p.status !== 'rejected');
+  if (existingDup) {
+    res.status(400).json({ success: false, duplicateBlocked: true, messageBn: `TrxID ${cleanTrx} ইতিমধ্যেই ব্যবহৃত হয়েছে।`, messageEn: `Duplicate TrxID ${cleanTrx}.` });
+    return;
+  }
+
+  const { subscription } = ensureVercelRestaurantQrDefaults(restaurantId, restaurantName);
+  const nowIso = new Date().toISOString();
+  if (subscription.status !== 'active') {
+    subscription.status = 'pending';
+    subscription.updated_at = nowIso;
+  }
+  const payment = {
+    id: `qrpay-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    subscription_id: subscription.id,
+    restaurant_id: restaurantId,
+    restaurant_name: restaurantName,
+    restaurant_phone: body.restaurantPhone,
+    plan_id: plan.id,
+    plan_name: 'QR Premium',
+    duration_days: plan.durationDays,
+    amount: numericAmount,
+    payment_method: 'bkash',
+    sender_number: cleanSender,
+    transaction_id: cleanTrx,
+    payment_datetime: body.paymentDatetime || nowIso,
+    status: 'pending',
+    created_at: nowIso,
+  };
+  vercelQrMemory.consumedTrxIds.push(cleanTrx);
+  vercelQrMemory.subscriptionPayments.unshift(payment);
+  await saveVercelQrStore();
+  res.json({
+    success: true,
+    messageBn: `৳${numericAmount} পেমেন্ট রিকোয়েস্ট জমা হয়েছে।`,
+    messageEn: `৳${numericAmount} payment request submitted.`,
+    payment,
+    subscription,
+  });
+});
+
+router.post('/qr/tables/manage', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const restaurantId = String(body.restaurantId || '').trim();
+  const action = body.action as 'add' | 'edit' | 'delete' | 'regenerate_qr' | 'toggle_status';
+  if (!restaurantId) {
+    res.status(400).json({ success: false, messageBn: 'রেস্তোরাঁ আইডি আবশ্যক।', messageEn: 'Restaurant ID required.', tables: [] });
+    return;
+  }
+
+  const originUrl = 'https://www.pengufood.com';
+  ensureVercelRestaurantQrDefaults(restaurantId, undefined, originUrl);
+  const nowIso = new Date().toISOString();
+
+  if (action === 'add') {
+    const existingForRest = vercelQrMemory.tables.filter((t) => t.restaurant_id === restaurantId);
+    const nextNum = existingForRest.length + 1;
+    const label = body.tableNumber?.trim() || `Table ${nextNum < 10 ? `0${nextNum}` : nextNum}`;
+    const token = `qtk_${crypto.randomBytes(12).toString('hex')}`;
+    const newTbl = {
+      id: `tbl-${restaurantId}-${Date.now()}`,
+      restaurant_id: restaurantId,
+      table_number: label,
+      capacity: Number(body.capacity) || 4,
+      qr_token: token,
+      qr_status: 'active',
+      table_status: 'active',
+      scan_count: 0,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    vercelQrMemory.tables.push(newTbl);
+    vercelQrMemory.qrCodes.push({
+      id: `qrcode-${newTbl.id}`,
+      restaurant_id: restaurantId,
+      table_id: newTbl.id,
+      table_number: label,
+      qr_token: token,
+      qr_url: `${originUrl}/qr/${token}`,
+      status: 'active',
+      scan_count: 0,
+      created_at: nowIso,
+    });
+    await saveVercelQrStore();
+    res.json({
+      success: true,
+      messageBn: `${label} এবং এর সিকিউর QR কোড তৈরি হয়েছে।`,
+      messageEn: `${label} and its secure QR code have been created.`,
+      tables: vercelQrMemory.tables.filter((t) => t.restaurant_id === restaurantId),
+    });
+    return;
+  }
+
+  const target = vercelQrMemory.tables.find((t) => t.id === body.tableId && t.restaurant_id === restaurantId);
+  if (!target) {
+    res.status(404).json({
+      success: false,
+      messageBn: 'টেবিল খুঁজে পাওয়া যায়নি।',
+      messageEn: 'Table not found.',
+      tables: vercelQrMemory.tables.filter((t) => t.restaurant_id === restaurantId),
+    });
+    return;
+  }
+
+  if (action === 'edit') {
+    if (body.tableNumber?.trim()) target.table_number = body.tableNumber.trim();
+    if (body.capacity) target.capacity = Number(body.capacity) || target.capacity;
+    target.updated_at = nowIso;
+  } else if (action === 'delete') {
+    vercelQrMemory.tables = vercelQrMemory.tables.filter((t) => t.id !== target.id);
+    vercelQrMemory.qrCodes = vercelQrMemory.qrCodes.filter((q) => q.table_id !== target.id);
+  } else if (action === 'regenerate_qr') {
+    for (const q of vercelQrMemory.qrCodes) {
+      if (q.table_id === target.id) q.status = 'revoked';
+    }
+    const newToken = `qtk_${crypto.randomBytes(12).toString('hex')}`;
+    target.qr_token = newToken;
+    target.qr_status = 'active';
+    target.updated_at = nowIso;
+    vercelQrMemory.qrCodes.push({
+      id: `qrcode-${target.id}-${Date.now()}`,
+      restaurant_id: restaurantId,
+      table_id: target.id,
+      table_number: target.table_number,
+      qr_token: newToken,
+      qr_url: `${originUrl}/qr/${newToken}`,
+      status: 'active',
+      scan_count: 0,
+      regenerated_at: nowIso,
+      created_at: nowIso,
+    });
+  } else if (action === 'toggle_status') {
+    target.table_status = target.table_status === 'active' ? 'inactive' : 'active';
+    target.updated_at = nowIso;
+  }
+
+  await saveVercelQrStore();
+  res.json({
+    success: true,
+    messageBn: `${target.table_number} আপডেট হয়েছে।`,
+    messageEn: `${target.table_number} updated.`,
+    tables: vercelQrMemory.tables.filter((t) => t.restaurant_id === restaurantId),
+  });
+});
+
+router.post('/qr/orders/create', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const restaurantId = String(body.restaurantId || '').trim();
+  const itemsInput = Array.isArray(body.items) ? body.items : [];
+  if (!restaurantId || itemsInput.length === 0) {
+    res.status(400).json({ success: false, messageBn: 'অর্ডার আইটেম যোগ করুন।', messageEn: 'Please add items.' });
+    return;
+  }
+  const { subscription } = ensureVercelRestaurantQrDefaults(restaurantId, String(body.restaurantName || 'Restaurant'));
+  const isSubActive =
+    vercelQrMemory.nationwideQrEnabled &&
+    subscription.status === 'active' &&
+    subscription.qr_ordering_enabled &&
+    (!subscription.expires_at || new Date(subscription.expires_at).getTime() > Date.now());
+  if (!isSubActive) {
+    res.status(400).json({
+      success: false,
+      messageBn: 'রেস্তোরাঁর QR Premium সক্রিয় নয়।',
+      messageEn: 'Restaurant QR Premium subscription is not active.',
+    });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  const orderId = `qord-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  const orderCode = `QR-${Math.floor(1000 + Math.random() * 9000)}`;
+  let subtotal = 0;
+  const items = itemsInput.map((it: any, idx: number) => {
+    const qty = Math.max(1, Number(it.quantity) || 1);
+    const unit = Math.max(0, Number(it.unit_price) || 0);
+    const total = qty * unit;
+    subtotal += total;
+    return {
+      id: `qoi-${orderId}-${idx + 1}`,
+      qr_order_id: orderId,
+      restaurant_id: restaurantId,
+      food_id: String(it.food_id || `food-${idx}`),
+      food_name: String(it.food_name || 'Dish'),
+      food_name_bn: String(it.food_name_bn || it.food_name || 'Dish'),
+      unit_price: unit,
+      quantity: qty,
+      total_price: total,
+      image_url: it.image_url,
+      special_note: it.special_note,
+    };
+  });
+
+  const paymentMethod = body.paymentMethod === 'bkash_online' ? 'bkash_online' : 'cash_at_counter';
+  const order = {
+    id: orderId,
+    order_code: orderCode,
+    restaurant_id: restaurantId,
+    restaurant_name: String(body.restaurantName || subscription.restaurant_name || 'Restaurant'),
+    order_source: 'qr_ordering',
+    order_type: body.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
+    table_id: body.tableId,
+    table_number: body.tableNumber || 'Table 01',
+    qr_token: body.qrToken,
+    customer_name: body.customerName || 'Walk-in Guest',
+    customer_phone: body.customerPhone,
+    special_instructions: body.specialInstructions,
+    subtotal,
+    delivery_charge: 0,
+    commission_amount: 0,
+    total_amount: subtotal,
+    payment_method: paymentMethod,
+    payment_status: paymentMethod === 'bkash_online' ? 'paid' : 'unpaid',
+    preparation_status: 'new',
+    bkash_sender_number: body.bkashSenderNumber,
+    bkash_trx_id: body.bkashTrxId,
+    payment_verified_at: paymentMethod === 'bkash_online' ? nowIso : undefined,
+    items,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  vercelQrMemory.qrOrders.unshift(order);
+  await saveVercelQrStore();
+  res.json({
+    success: true,
+    messageBn: `অর্ডার #${order.order_code} সফলভাবে গৃহীত হয়েছে!`,
+    messageEn: `Order #${order.order_code} placed successfully!`,
+    order,
+  });
+});
+
+router.post('/qr/orders/confirm-cash', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  if (body.actorRole === 'kitchen_staff') {
+    res.status(403).json({ success: false, messageBn: 'অনুমতি নেই।', messageEn: 'Unauthorized.' });
+    return;
+  }
+  const order = vercelQrMemory.qrOrders.find(
+    (o) => (o.id === body.orderId || o.order_code === body.orderId) && o.restaurant_id === body.restaurantId
+  );
+  if (!order) {
+    res.status(404).json({ success: false, messageBn: 'অর্ডার পাওয়া যায়নি।', messageEn: 'Order not found.' });
+    return;
+  }
+  order.payment_status = 'paid';
+  order.payment_verified_at = new Date().toISOString();
+  order.payment_verified_by = `${body.actorName || 'Staff'} (${body.actorRole || 'owner'})`;
+  order.updated_at = order.payment_verified_at;
+  await saveVercelQrStore();
+  res.json({ success: true, messageBn: `অর্ডার #${order.order_code} PAID হিসেবে কনফার্ম হয়েছে।`, messageEn: `Order #${order.order_code} marked PAID.`, order });
+});
+
+router.post('/qr/orders/status', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const order = vercelQrMemory.qrOrders.find(
+    (o) => (o.id === body.orderId || o.order_code === body.orderId) && o.restaurant_id === body.restaurantId
+  );
+  if (!order) {
+    res.status(404).json({ success: false, messageBn: 'অর্ডার পাওয়া যায়নি।', messageEn: 'Order not found.' });
+    return;
+  }
+  const prev = order.preparation_status;
+  const nowIso = new Date().toISOString();
+  order.preparation_status = body.newStatus;
+  order.updated_at = nowIso;
+  vercelQrMemory.kitchenEvents.unshift({
+    id: `kevt-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    restaurant_id: order.restaurant_id,
+    order_id: order.id,
+    order_code: order.order_code,
+    order_source: order.order_source,
+    order_type: order.order_type,
+    previous_status: prev,
+    new_status: body.newStatus,
+    actor_role: body.actorRole || 'kitchen_staff',
+    actor_name: body.actorName || 'Kitchen Staff',
+    created_at: nowIso,
+  });
+  await saveVercelQrStore();
+  res.json({ success: true, messageBn: 'কিচেন স্ট্যাটাস আপডেট হয়েছে।', messageEn: 'Kitchen status updated.', order });
+});
+
+router.post('/qr/staff/manage', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  if (body.actorRole !== 'owner') {
+    res.status(403).json({
+      success: false,
+      messageBn: 'শুধুমাত্র রেস্তোরাঁ মালিক স্টাফ ম্যানেজ করতে পারবেন।',
+      messageEn: 'Owner only.',
+      staff: vercelQrMemory.staff.filter((s) => s.restaurant_id === body.restaurantId),
+    });
+    return;
+  }
+  ensureVercelRestaurantQrDefaults(String(body.restaurantId || ''));
+  const nowIso = new Date().toISOString();
+  if (body.action === 'add') {
+    vercelQrMemory.staff.push({
+      id: `staff-${body.restaurantId}-${Date.now()}`,
+      restaurant_id: body.restaurantId,
+      name: body.name?.trim() || 'Staff Member',
+      phone: body.phone?.trim() || '',
+      pin_code: body.pinCode?.trim() || '1234',
+      role: body.role || 'kitchen_staff',
+      is_active: true,
+      can_manage_tables: body.role === 'kitchen_staff' ? false : Boolean(body.canManageTables ?? true),
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+  } else if (body.action === 'delete' && body.staffId) {
+    vercelQrMemory.staff = vercelQrMemory.staff.filter(
+      (s) => !(s.id === body.staffId && s.restaurant_id === body.restaurantId)
+    );
+  } else if (body.action === 'toggle_active' && body.staffId) {
+    const t = vercelQrMemory.staff.find((s) => s.id === body.staffId && s.restaurant_id === body.restaurantId);
+    if (t) {
+      t.is_active = !t.is_active;
+      t.updated_at = nowIso;
+    }
+  }
+  await saveVercelQrStore();
+  res.json({
+    success: true,
+    messageBn: 'স্টাফ তালিকা আপডেট হয়েছে।',
+    messageEn: 'Staff list updated.',
+    staff: vercelQrMemory.staff.filter((s) => s.restaurant_id === body.restaurantId),
+  });
+});
+
+router.get('/qr/admin/overview', async (_req: Request, res: Response) => {
+  await loadVercelQrStore();
+  res.json({
+    success: true,
+    config: {
+      planName: 'QR Premium',
+      priceBdt: 250,
+      durationDays: 30,
+      plans: Object.values(VERCEL_QR_PLANS),
+      paymentMethod: 'zinipay',
+      pengufoodBkashNumber: process.env.PENGUFOOD_BKASH_NUMBER || '01813097020',
+      qrCommissionRate: 0,
+      qrDeliveryCharge: 0,
+    },
+    nationwideQrEnabled: vercelQrMemory.nationwideQrEnabled,
+    subscriptions: vercelQrMemory.subscriptions,
+    subscriptionPayments: vercelQrMemory.subscriptionPayments,
+    qrOrders: vercelQrMemory.qrOrders,
+    tables: vercelQrMemory.tables,
+    auditLogs: vercelQrMemory.auditLogs.slice(0, 200),
+  });
+});
+
+router.post('/qr/admin/review-payment', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const payment = vercelQrMemory.subscriptionPayments.find((p) => p.id === body.paymentId);
+  if (!payment) {
+    res.status(404).json({ success: false, messageBn: 'পেমেন্ট রিকোয়েস্ট পাওয়া যায়নি।', messageEn: 'Payment not found.' });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const adminActor = String(body.adminActor || 'PenguFood Admin');
+  if (body.action === 'approve') {
+    const plan = resolveVercelQrPlan(payment.plan_id, payment.amount);
+    const days = payment.duration_days || plan.durationDays;
+    payment.status = 'approved';
+    payment.verified_via = 'admin_manual';
+    payment.reviewed_by = adminActor;
+    payment.reviewed_at = nowIso;
+    const subscription = activateVercelQrSubscription({
+      restaurantId: payment.restaurant_id,
+      restaurantName: payment.restaurant_name,
+      planId: plan.id,
+      durationDays: days,
+      priceBdt: payment.amount || plan.priceBdt,
+      paymentMethod: payment.payment_method || 'zinipay',
+      actor: adminActor,
+      paymentId: payment.id,
+      txRef: payment.transaction_id,
+      eventType: 'SUBSCRIPTION_PAYMENT_APPROVED',
+    });
+    await saveVercelQrStore();
+    res.json({
+      success: true,
+      messageBn: `${payment.restaurant_name}-এর পেমেন্ট অনুমোদিত হয়েছে এবং ${days} দিনের জন্য QR Premium সক্রিয় হয়েছে!`,
+      messageEn: `Approved payment and activated QR Premium for ${days} days!`,
+      payment,
+      subscription,
+    });
+    return;
+  }
+  payment.status = 'rejected';
+  payment.reviewed_by = adminActor;
+  payment.reviewed_at = nowIso;
+  payment.rejection_reason = body.rejectionReason || 'Rejected by Admin';
+  await saveVercelQrStore();
+  res.json({ success: true, messageBn: 'পেমেন্ট বাতিল করা হয়েছে।', messageEn: 'Payment rejected.', payment });
+});
+
+router.post('/qr/admin/verify-payment', async (req: Request, res: Response) => {
+  const body = req.body || {};
+  const result = await verifyVercelQrSubscriptionZiniPay({
+    paymentId: body.paymentId ? String(body.paymentId) : undefined,
+    invoiceId: body.invoiceId ? String(body.invoiceId) : undefined,
+    restaurantId: body.restaurantId ? String(body.restaurantId) : undefined,
+    actor: 'admin',
+    adminActor: String(body.adminActor || 'PenguFood Admin'),
+  });
+  res.json(result);
+});
+
+router.post('/qr/admin/manage-subscription', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const restaurantId = String(body.restaurantId || '');
+  const restaurantName = String(body.restaurantName || 'Restaurant');
+  const adminActor = String(body.adminActor || 'PenguFood Admin');
+  const action = body.action as string;
+
+  let subscription: any;
+  if (action === 'activate' || action === 'activate_1m' || action === 'activate_6m' || action === 'activate_1y') {
+    const plan =
+      action === 'activate_1y'
+        ? VERCEL_QR_PLANS['1_year']
+        : action === 'activate_6m'
+        ? VERCEL_QR_PLANS['6_months']
+        : VERCEL_QR_PLANS['1_month'];
+    subscription = activateVercelQrSubscription({
+      restaurantId,
+      restaurantName,
+      planId: plan.id,
+      durationDays: plan.durationDays,
+      priceBdt: plan.priceBdt,
+      paymentMethod: 'zinipay',
+      actor: adminActor,
+      eventType: 'SUBSCRIPTION_ACTIVATED',
+    });
+  } else {
+    const def = ensureVercelRestaurantQrDefaults(restaurantId, restaurantName);
+    subscription = def.subscription;
+    const nowIso = new Date().toISOString();
+    if (action === 'extend_30_days') {
+      const baseMs = subscription.expires_at && new Date(subscription.expires_at).getTime() > Date.now() ? new Date(subscription.expires_at).getTime() : Date.now();
+      subscription.status = 'active';
+      subscription.qr_ordering_enabled = true;
+      subscription.expires_at = new Date(baseMs + 30 * 86400000).toISOString();
+      subscription.approved_by = adminActor;
+      subscription.updated_at = nowIso;
+    } else if (action === 'expire_now') {
+      subscription.status = 'expired';
+      subscription.qr_ordering_enabled = false;
+      subscription.expires_at = new Date(Date.now() - 1000).toISOString();
+      subscription.updated_at = nowIso;
+    } else if (action === 'deactivate') {
+      subscription.status = 'inactive';
+      subscription.qr_ordering_enabled = false;
+      subscription.updated_at = nowIso;
+    }
+  }
+  await saveVercelQrStore();
+  res.json({
+    success: true,
+    messageBn: `${subscription.restaurant_name}-এর QR Premium স্ট্যাটাস আপডেট হয়েছে।`,
+    messageEn: `Updated QR Premium status for ${subscription.restaurant_name}.`,
+    subscription,
+  });
+});
+
+router.post('/qr/admin/nationwide-toggle', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  vercelQrMemory.nationwideQrEnabled = Boolean(body.enabled);
+  await saveVercelQrStore();
+  res.json({
+    success: true,
+    nationwideQrEnabled: vercelQrMemory.nationwideQrEnabled,
+    messageBn: vercelQrMemory.nationwideQrEnabled ? 'সারাদেশে QR Premium চালু করা হয়েছে।' : 'সারাদেশে QR Premium বন্ধ করা হয়েছে।',
+    messageEn: vercelQrMemory.nationwideQrEnabled ? 'Nationwide QR Premium ENABLED.' : 'Nationwide QR Premium PAUSED.',
+  });
+});
+
+router.post('/qr/admin/send-reminder', async (req: Request, res: Response) => {
+  await loadVercelQrStore();
+  const body = req.body || {};
+  const { subscription } = ensureVercelRestaurantQrDefaults(String(body.restaurantId || ''));
+  subscription.last_reminder_sent_at = new Date().toISOString();
+  const log = addVercelQrAuditLog({
+    restaurant_id: subscription.restaurant_id,
+    restaurant_name: subscription.restaurant_name,
+    subscription_id: subscription.id,
+    event_type: 'SUBSCRIPTION_REMINDER_SENT',
+    actor: String(body.adminActor || 'PenguFood Admin'),
+    details: `Sent renewal reminder to ${subscription.restaurant_name}.`,
+  });
+  await saveVercelQrStore();
+  res.json({ success: true, messageBn: 'রিমাইন্ডার পাঠানো হয়েছে।', messageEn: 'Reminder sent.', log });
 });
 
 router.use((req: Request, res: Response) => {

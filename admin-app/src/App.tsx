@@ -15,6 +15,7 @@ import { AdminLoginPage } from '../../src/pages/admin/AdminLoginPage';
 import { AdminOrdersPage } from '../../src/pages/admin/AdminOrdersPage';
 import { AdminOverviewPage } from '../../src/pages/admin/AdminOverviewPage';
 import { AdminPromotionsPage } from '../../src/pages/admin/AdminPromotionsPage';
+import { AdminQrPremiumPage } from '../../src/pages/admin/AdminQrPremiumPage';
 import { AdminRestaurantsPage } from '../../src/pages/admin/AdminRestaurantsPage';
 import { AdminRiderMapPage } from '../../src/pages/admin/AdminRiderMapPage';
 import { AdminRidersPage } from '../../src/pages/admin/AdminRidersPage';
@@ -109,6 +110,9 @@ function AdminWebsiteContent() {
           {pathname.startsWith('/admin/categories') && <AdminCategoriesPage />}
           {pathname.startsWith('/admin/restaurants') && (
             <AdminRestaurantsPage navigate={navigate} />
+          )}
+          {pathname.startsWith('/admin/qr-premium') && (
+            <AdminQrPremiumPage navigate={navigate} />
           )}
           {pathname.startsWith('/admin/riders') && <AdminRidersPage />}
           {pathname.startsWith('/admin/rider-map') && <AdminRiderMapPage />}

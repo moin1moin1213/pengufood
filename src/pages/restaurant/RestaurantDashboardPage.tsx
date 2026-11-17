@@ -56,7 +56,10 @@ import {
 } from '../../components/customer/RestaurantSliderCard';
 import { PosReceiptModal } from '../../components/restaurant/PosReceiptModal';
 import { RestaurantKitchenPanel } from '../../components/restaurant/RestaurantKitchenPanel';
-import { RestaurantQrOrderingPanel } from '../../components/restaurant/RestaurantQrOrderingPanel';
+import {
+  PENDING_QR_SUBSCRIPTION_KEY,
+  RestaurantQrOrderingPanel,
+} from '../../components/restaurant/RestaurantQrOrderingPanel';
 import { RestaurantQrReportsPanel } from '../../components/restaurant/RestaurantQrReportsPanel';
 import { useLanguage } from '../../context/LanguageContext';
 import {
@@ -112,6 +115,11 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   >('home');
   const [activeStaffRole, setActiveStaffRole] = useState<RestaurantStaffRole>('owner');
   const [qrBundle, setQrBundle] = useState<RestaurantQrBundleResponse | null>(null);
+  const [qrInitialSubTab, setQrInitialSubTab] = useState<'tables' | 'orders' | 'subscription'>('tables');
+  const [qrPaymentReturnBanner, setQrPaymentReturnBanner] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [orderFilter, setOrderFilter] = useState<'new' | 'preparing' | 'on_the_way' | 'completed'>('new');
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'all'>('month');
   const [tick, setTick] = useState(0);
@@ -136,6 +144,89 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
       window.removeEventListener('pengufood:qr-updated', refreshQrBundle);
     };
   }, [refreshQrBundle]);
+
+  // Handle ZiniPay QR Subscription return (?qr_payment=success|cancel)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !restaurant?.id) return;
+    const params = new URLSearchParams(window.location.search);
+    const qrPaymentState = params.get('qr_payment');
+    const activeTabParam = params.get('active_tab');
+    const urlInvoiceId = params.get('invoiceId') || params.get('invoice_id') || undefined;
+
+    if (!qrPaymentState && activeTabParam !== 'qr') return;
+
+    if (activeStaffRole !== 'kitchen_staff') {
+      setActiveTab('qr');
+    }
+    setQrInitialSubTab('subscription');
+
+    const cleanUrl = () => {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // ignore
+      }
+    };
+
+    if (qrPaymentState === 'cancel') {
+      setQrPaymentReturnBanner({
+        type: 'error',
+        text:
+          lang === 'bn'
+            ? 'ZiniPay পেমেন্ট বাতিল করা হয়েছে। আপনি যেকোনো সময় আবার Buy Now করতে পারেন।'
+            : 'ZiniPay payment was cancelled. You can retry Buy Now anytime.',
+      });
+      cleanUrl();
+      return;
+    }
+
+    if (qrPaymentState === 'success') {
+      let pendingInvoiceId = urlInvoiceId;
+      let pendingPaymentId: string | undefined;
+      try {
+        const raw = localStorage.getItem(PENDING_QR_SUBSCRIPTION_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (!pendingInvoiceId && parsed?.invoiceId) {
+            pendingInvoiceId = parsed.invoiceId;
+          }
+          if (parsed?.paymentId) {
+            pendingPaymentId = parsed.paymentId;
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      cleanUrl();
+      (async () => {
+        const res = await QrPremiumClient.verifySubscriptionZiniPayPayment({
+          invoiceId: pendingInvoiceId,
+          paymentId: pendingPaymentId,
+          restaurantId: restaurant.id,
+        });
+        if (res.paid) {
+          try {
+            localStorage.removeItem(PENDING_QR_SUBSCRIPTION_KEY);
+          } catch {
+            // ignore
+          }
+          setQrPaymentReturnBanner({
+            type: 'success',
+            text: lang === 'bn' ? res.messageBn : res.messageEn,
+          });
+          refreshQrBundle();
+        } else {
+          setQrPaymentReturnBanner({
+            type: 'error',
+            text: lang === 'bn' ? res.messageBn : res.messageEn,
+          });
+        }
+      })();
+    } else {
+      cleanUrl();
+    }
+  }, [restaurant?.id, activeStaffRole, lang, refreshQrBundle]);
 
   // Enforce RBAC: Kitchen Staff can only access Kitchen Panel
   useEffect(() => {
@@ -2666,6 +2757,9 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             activeStaffName={restaurant.owner_name || 'Restaurant Staff'}
             onRefresh={refreshQrBundle}
             navigate={navigate}
+            initialSubTab={qrInitialSubTab}
+            paymentReturnBanner={qrPaymentReturnBanner}
+            onClearPaymentReturnBanner={() => setQrPaymentReturnBanner(null)}
           />
         )}
 

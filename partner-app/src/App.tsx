@@ -7,6 +7,7 @@ import { FavoritesProvider } from '../../src/context/FavoritesContext';
 import { LanguageProvider } from '../../src/context/LanguageContext';
 import { RestaurantAuthPage, RESTAURANT_SESSION_KEY } from '../../src/pages/restaurant/RestaurantAuthPage';
 import { RestaurantDashboardPage } from '../../src/pages/restaurant/RestaurantDashboardPage';
+import { CustomerQrMenuPage } from '../../src/pages/customer/CustomerQrMenuPage';
 import { PartnerSplashScreen } from '../../src/components/restaurant/PartnerSplashScreen';
 import { Store, subscribeToStore } from '../../src/services/store';
 
@@ -42,6 +43,17 @@ function PartnerWebsiteContent() {
   };
 
   const [pathname] = currentRoute.split('?');
+
+  if (pathname.startsWith('/qr/') || pathname.startsWith('/qr-menu/')) {
+    const token = pathname
+      .replace(/^\/qr-menu\//, '')
+      .replace(/^\/qr\//, '')
+      .split('/')[0];
+    if (token) {
+      return <CustomerQrMenuPage qrToken={decodeURIComponent(token)} navigate={navigate} />;
+    }
+  }
+
   const hasSession =
     typeof window !== 'undefined'
       ? Boolean(localStorage.getItem(RESTAURANT_SESSION_KEY))

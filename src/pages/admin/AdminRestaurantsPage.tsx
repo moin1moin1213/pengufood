@@ -15,6 +15,7 @@ import {
   Navigation,
   Palette,
   Percent,
+  QrCode,
   Search,
   ShieldCheck,
   Smartphone,
@@ -25,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AdminQrGeneratorUtility } from '../../components/admin/AdminQrGeneratorUtility';
 import { DirectImageUpload } from '../../components/admin/DirectImageUpload';
 import {
   CARD_THEME_PRESETS,
@@ -65,6 +67,7 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
   const [restCommissionInput, setRestCommissionInput] = useState<string>('12');
   const [isBulkCommissionOpen, setIsBulkCommissionOpen] = useState(false);
   const [bulkCommissionInput, setBulkCommissionInput] = useState<string>('12');
+  const [qrModalRestaurantId, setQrModalRestaurantId] = useState<string | null>(null);
   const mobilePreviewSliderRef = useRef<HTMLDivElement | null>(null);
 
   const showToast = (msg: string) => {
@@ -434,6 +437,17 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {restaurants.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setQrModalRestaurantId(restaurants[0]?.id || null)}
+              className="px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-[#1E2026] text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#FF6B1A]" />
+              <span>{lang === 'bn' ? 'QR জেনারেটর' : 'Table QR Studio'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -870,6 +884,16 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => setQrModalRestaurantId(rest.id)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                title="টেবিল QR কোড জেনারেট ও প্রিন্ট করুন"
+                              >
+                                <QrCode className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                                <span>QR</span>
+                              </button>
+
+                              <button
+                                type="button"
                                 onClick={() => handleOpenEdit(rest, idx)}
                                 className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] border border-orange-200/80 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                 title="কার্ড ডিজাইন ও কমিশন সেটিং"
@@ -1133,14 +1157,24 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
 
                 {/* Compact Footer Actions */}
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(rest, idx)}
-                    className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Palette className="w-3.5 h-3.5" />
-                    <span>কার্ড ডিজাইন</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setQrModalRestaurantId(rest.id)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                      <span>QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(rest, idx)}
+                      className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-[#FF6B1A] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Palette className="w-3.5 h-3.5" />
+                      <span>ডিজাইন</span>
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1">
                     {navigate && (
@@ -1780,6 +1814,48 @@ export const AdminRestaurantsPage: React.FC<AdminRestaurantsPageProps> = ({ navi
                 <Check className="w-3.5 h-3.5" />
                 <span>সকল রেস্তোরাঁয় প্রয়োগ করুন</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Admin Table QR Code Generator & Physical Print Studio */}
+      {qrModalRestaurantId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/65 backdrop-blur-xs">
+          <div className="bg-[#F6F7FB] rounded-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
+            <div className="sticky top-0 z-10 bg-white px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center">
+                  <QrCode className="w-4 h-4 text-[#FF6B1A]" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-[#202124]">
+                    {lang === 'bn'
+                      ? 'রেস্তোরাঁ টেবিল QR কোড জেনারেটর ও প্রিন্ট স্টুডিও'
+                      : 'Restaurant Table QR Generator & Print Utility'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {lang === 'bn'
+                      ? 'রেস্তোরাঁর ID অনুযায়ী ইউনিক মেন্যু লিংক তৈরি করে ফিজিক্যাল টেবিলের জন্য প্রিন্ট করুন।'
+                      : 'Generate unique menu URLs by restaurant ID and print physical table tents.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalRestaurantId(null)}
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5">
+              <AdminQrGeneratorUtility
+                restaurants={restaurants}
+                initialRestaurantId={qrModalRestaurantId}
+                compact
+              />
             </div>
           </div>
         </div>

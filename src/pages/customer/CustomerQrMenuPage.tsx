@@ -76,15 +76,22 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
     }
     return [];
   });
-  const [, setStoreTick] = useState(0);
+  const [storeTick, setStoreTick] = useState(0);
 
   const refreshScanState = useCallback(async () => {
-    const res = await QrPremiumClient.resolveToken(qrToken);
+    const tableParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('table') || undefined
+        : undefined;
+    const res = await QrPremiumClient.resolveToken(qrToken, tableParam);
     setScanData(res);
     setLoading(false);
   }, [qrToken]);
 
   useEffect(() => {
+    Store.init()
+      .then(() => setStoreTick((t) => t + 1))
+      .catch(() => {});
     refreshScanState();
     const timer = setInterval(refreshScanState, 5000);
     const unsub = subscribeToStore(() => setStoreTick((t) => t + 1));
@@ -97,18 +104,40 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
   }, [refreshScanState]);
 
   const restaurant = useMemo(() => {
-    if (!scanData?.restaurantId) return undefined;
-    return Store.getRestaurantById(scanData.restaurantId);
-  }, [scanData?.restaurantId]);
+    if (!scanData?.restaurantId) return scanData?.restaurant || undefined;
+    const fromStore = Store.getRestaurantById(scanData.restaurantId);
+    if (fromStore && scanData.restaurant) {
+      return { ...scanData.restaurant, ...fromStore };
+    }
+    return fromStore || scanData.restaurant || undefined;
+  }, [scanData?.restaurantId, scanData?.restaurant, storeTick]);
 
   const categories = useMemo(() => {
-    return Store.getCategories().filter((c) => c.is_active);
-  }, []);
+    const map = new Map<string, ReturnType<typeof Store.getCategories>[number]>();
+    (scanData?.categories || []).forEach((c) => {
+      if (c.is_active) map.set(c.id, c);
+    });
+    Store.getCategories().forEach((c) => {
+      if (c.is_active) map.set(c.id, c);
+    });
+    return Array.from(map.values()).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  }, [scanData?.categories, storeTick]);
 
-  // All menu items for this restaurant (both available and unavailable are shown, only available can be ordered)
+  // All menu items for this restaurant (merge server-resolved foods + local store foods)
   const restaurantFoods = useMemo(() => {
     if (!scanData?.restaurantId) return [];
-    const list = Store.getFoods().filter((f) => f.restaurant_id === scanData.restaurantId);
+    const foodMap = new Map<string, Food>();
+    (scanData?.foods || []).forEach((f) => {
+      if (f.restaurant_id === scanData.restaurantId) {
+        foodMap.set(f.id, f);
+      }
+    });
+    Store.getFoods().forEach((f) => {
+      if (f.restaurant_id === scanData.restaurantId) {
+        foodMap.set(f.id, f);
+      }
+    });
+    const list = Array.from(foodMap.values());
     return list.filter((f) => {
       if (selectedCategoryId !== 'all' && f.category_id !== selectedCategoryId) return false;
       if (searchQuery.trim()) {
@@ -121,7 +150,7 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
       }
       return true;
     });
-  }, [scanData?.restaurantId, selectedCategoryId, searchQuery]);
+  }, [scanData?.restaurantId, scanData?.foods, selectedCategoryId, searchQuery, storeTick]);
 
   // Orders placed from this table or session
   const tableOrSessionOrders = useMemo(() => {
@@ -272,23 +301,34 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
   }
 
   const restName =
-    (lang === 'bn' ? restaurant?.name_bn : restaurant?.name) ||
+    (lang === 'bn'
+      ? restaurant?.name_bn || restaurant?.name
+      : restaurant?.name || restaurant?.name_bn) ||
     scanData?.subscription?.restaurant_name ||
-    'PenguFood Partner Restaurant';
+    'Restaurant Digital Menu';
   const restAddress =
-    (lang === 'bn' ? restaurant?.address_bn : restaurant?.address) ||
-    restaurant?.district ||
-    'Bangladesh (Nationwide QR Menu)';
+    (lang === 'bn'
+      ? restaurant?.address_bn || restaurant?.address
+      : restaurant?.address || restaurant?.address_bn) ||
+    [restaurant?.upazila, restaurant?.district].filter(Boolean).join(', ') ||
+    'Digital Table Menu';
+  const restPhone = restaurant?.account_phone || '';
   const merchantBkash =
     restaurant?.bkash_merchant_number ||
     restaurant?.payout_config?.account_number ||
     restaurant?.account_phone ||
     '01813097020';
 
+  useEffect(() => {
+    if (typeof document !== 'undefined' && restName) {
+      document.title = `${restName} — Digital Menu`;
+    }
+  }, [restName]);
+
   return (
     <div className="min-h-screen bg-[#F3F4F6] pb-28">
-      {/* Top Restaurant Digital Menu Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-2xs">
+      {/* Top Restaurant-Branded Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {restaurant?.image_url ? (
@@ -296,22 +336,17 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
                 src={restaurant.image_url}
                 alt={restName}
                 referrerPolicy="no-referrer"
-                className="w-11 h-11 rounded-2xl object-cover border border-slate-200 shrink-0"
+                className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
               />
             ) : (
-              <div className="w-11 h-11 rounded-2xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
-                <StoreIcon className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-xl bg-orange-50 text-[#FF6B1A] border border-orange-200 flex items-center justify-center shrink-0 font-black text-base">
+                {restName.charAt(0).toUpperCase()}
               </div>
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-sm sm:text-base font-extrabold text-[#202124] truncate">
-                  {restName}
-                </h1>
-                <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#FF6B1A] text-[10px] font-black shrink-0">
-                  QR Menu
-                </span>
-              </div>
+              <h1 className="text-sm sm:text-base font-black text-[#202124] truncate">
+                {restName}
+              </h1>
               <p className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
                 <MapPin className="w-3 h-3 text-[#FF6B1A] shrink-0" />
                 <span className="truncate">{restAddress}</span>
@@ -321,7 +356,7 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             {scanData?.table && (
-              <span className="px-3 py-1.5 rounded-xl bg-[#202124] text-white text-xs font-black flex items-center gap-1.5 shadow-xs">
+              <span className="px-3 py-1.5 rounded-lg bg-[#202124] text-white text-xs font-black flex items-center gap-1.5">
                 <QrCode className="w-3.5 h-3.5 text-[#FF6B1A]" />
                 <span>{scanData.table.table_number}</span>
               </span>
@@ -329,7 +364,7 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
             <button
               type="button"
               onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700 cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-700 cursor-pointer"
             >
               {lang === 'bn' ? 'EN' : 'বাংলা'}
             </button>
@@ -337,17 +372,78 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
         </div>
       </header>
 
+      {/* Restaurant Identity Hero Card */}
       <div className="max-w-3xl mx-auto px-4 pt-4 space-y-5">
+        <section className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+          {restaurant?.banner_url && (
+            <div className="h-32 sm:h-40 w-full bg-slate-100 relative overflow-hidden">
+              <img
+                src={restaurant.banner_url}
+                alt={restName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
+          <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              {restaurant?.image_url ? (
+                <img
+                  src={restaurant.image_url}
+                  alt={restName}
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl bg-[#202124] text-white flex items-center justify-center shrink-0">
+                  <StoreIcon className="w-6 h-6 text-[#FF6B1A]" />
+                </div>
+              )}
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#FF6B1A]">
+                  {lang === 'bn' ? 'অফিসিয়াল ডিজিটাল মেন্যু' : 'Official Digital Menu'}
+                </p>
+                <h2 className="text-lg sm:text-xl font-black text-[#202124] truncate">
+                  {restName}
+                </h2>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 font-medium">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#FF6B1A]" />
+                    <span>{restAddress}</span>
+                  </span>
+                  {restPhone && (
+                    <span className="inline-flex items-center gap-1 font-mono">
+                      <Phone className="w-3 h-3 text-slate-400" />
+                      <span>{restPhone}</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {scanData?.table && (
+              <div className="px-3.5 py-2 rounded-xl bg-orange-50 border border-orange-200 text-left sm:text-right shrink-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 block">
+                  {lang === 'bn' ? 'আপনার টেবিল' : 'Serving Table'}
+                </span>
+                <span className="text-sm font-black text-[#202124]">
+                  {scanData.table.table_number}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* Invalid / Expired / Inactive QR Subscription Notice */}
         {!scanData?.valid && (
-          <div className="p-5 rounded-3xl bg-rose-50 border-2 border-rose-200 text-rose-900 space-y-2 shadow-xs">
-            <div className="flex items-center gap-2.5 text-sm font-black">
+          <div className="p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-1.5">
+            <div className="flex items-center gap-2 text-sm font-black">
               <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
               <span>
                 {scanData?.reason === 'subscription_expired'
                   ? lang === 'bn'
-                    ? 'রেস্তোরাঁর QR Premium মেয়াদোত্তীর্ণ বা নিষ্ক্রিয় (New Orders Blocked)'
-                    : 'QR Premium Expired or Inactive (New Orders Blocked)'
+                    ? `${restName}-এর QR অর্ডারিং বর্তমানে বন্ধ আছে`
+                    : `QR Ordering for ${restName} is currently paused`
                   : lang === 'bn'
                   ? 'QR কোডটি বর্তমানে সক্রিয় নয়'
                   : 'QR Code Currently Inactive'}
