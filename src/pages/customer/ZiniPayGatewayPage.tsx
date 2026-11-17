@@ -93,21 +93,70 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
   const isBn = lang === 'bn';
 
   const [loading, setLoading] = useState(true);
+  const [liveApiConfigured, setLiveApiConfigured] = useState(false);
   const [transaction, setTransaction] = useState<PaymentTransaction | null>(null);
   const [selectedChannel, setSelectedChannel] = useState<ZiniPayChannel>('bkash');
   const [trxIdInput, setTrxIdInput] = useState('');
   const [copiedNumber, setCopiedNumber] = useState(false);
+  const [initiatingSession, setInitiatingSession] = useState(false);
   const [processingAction, setProcessingAction] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{
     type: 'success' | 'error' | 'warning' | 'info';
     text: string;
   } | null>(null);
 
+  // Helper to materialize a pending online order draft from sessionStorage/localStorage only once verified paid
+  const materializeOrderFromDraftIfPaid = (
+    tx: PaymentTransaction,
+    verifiedTrxId?: string,
+    channel?: ZiniPayChannel
+  ): string => {
+    let finalOrderCode = tx.order_code;
+    if (!Store.getOrderById(tx.order_code)) {
+      try {
+        const rawDraft =
+          sessionStorage.getItem('pengufood_pending_online_order_v1') ||
+          localStorage.getItem('pengufood_pending_online_order_v1');
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft);
+          if (parsedDraft?.draft) {
+            const createdOrder = Store.createOrder({
+              ...parsedDraft.draft,
+              id: parsedDraft.pendingOrderId || tx.order_id,
+              order_code: parsedDraft.pendingOrderCode || tx.order_code,
+              payment_invoice_id: tx.invoice_id,
+              payment_transaction_id: verifiedTrxId || tx.transaction_id,
+              payment_gateway_method: channel || selectedChannel,
+              payment_status: 'paid',
+              status: 'confirmed',
+              preorder_awaiting_payment: false,
+            });
+            finalOrderCode = createdOrder.order_code;
+          }
+        }
+      } catch {
+        // ignore storage parse error
+      }
+    }
+    try {
+      sessionStorage.removeItem('pengufood_pending_online_order_v1');
+      localStorage.removeItem('pengufood_pending_online_order_v1');
+    } catch {
+      // ignore
+    }
+    return finalOrderCode;
+  };
+
+  // 1. Load invoice details or auto-initiate a server-side session from pending draft if needed
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    PaymentClient.getInvoiceDetails(invoiceId).then((res) => {
+
+    PaymentClient.getInvoiceDetails(invoiceId).then(async (res) => {
       if (!mounted) return;
+      if (res.liveApiConfigured !== undefined) {
+        setLiveApiConfigured(Boolean(res.liveApiConfigured));
+      }
       if (res.success && res.transaction) {
         setTransaction(res.transaction);
         if (
@@ -120,13 +169,99 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
         if (res.transaction.transaction_id) {
           setTrxIdInput(res.transaction.transaction_id);
         }
+        setLoading(false);
+        return;
       }
-      setLoading(false);
+
+      // If invoice is not yet found on server, initiate a fresh payment session via secure backend proxy
+      try {
+        const rawDraft =
+          sessionStorage.getItem('pengufood_pending_online_order_v1') ||
+          localStorage.getItem('pengufood_pending_online_order_v1');
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft);
+          if (parsedDraft?.draft) {
+            const initRes = await PaymentClient.initiateZiniPaySession({
+              orderId: parsedDraft.pendingOrderId || `ord-${Date.now()}`,
+              orderCode:
+                parsedDraft.pendingOrderCode ||
+                `PF-${Math.floor(1000 + Math.random() * 9000)}`,
+              orderType: parsedDraft.draft.order_type || 'regular',
+              paymentMethod: 'zinipay',
+              preferredChannel: selectedChannel,
+              amount: Number(parsedDraft.draft.total_amount || 0),
+              customerName: parsedDraft.draft.customer_name || 'Customer',
+              customerPhone: parsedDraft.draft.customer_phone || '',
+              preorderDate: parsedDraft.draft.preorder_date,
+              preorderSlotId: parsedDraft.draft.preorder_slot_id,
+              preorderSlotLabel: parsedDraft.draft.preorder_slot,
+            });
+            if (mounted && initRes.success && initRes.transaction) {
+              setTransaction(initRes.transaction);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      if (mounted) {
+        setLoading(false);
+      }
     });
+
     return () => {
       mounted = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoiceId]);
+
+  // 2. Background server-side payment status polling while transaction is pending
+  useEffect(() => {
+    if (!transaction || transaction.status !== 'pending') return;
+    let active = true;
+
+    const pollInterval = window.setInterval(async () => {
+      if (!active || processingAction !== null) return;
+      const res = await PaymentClient.verifyPaymentServerSide({
+        invoiceId: transaction.invoice_id,
+        orderCode: transaction.order_code,
+        selectedChannel,
+        actor: 'customer',
+      });
+      if (!active) return;
+      if (res.transaction) {
+        setTransaction(res.transaction);
+      }
+      if (res.status === 'paid') {
+        const finalOrderCode = materializeOrderFromDraftIfPaid(
+          res.transaction || transaction,
+          res.transaction?.transaction_id,
+          selectedChannel
+        );
+        clearCart();
+        setFeedbackBanner({
+          type: 'success',
+          text: isBn ? res.messageBn : res.messageEn,
+        });
+        window.setTimeout(() => {
+          navigate(
+            `/orders/${encodeURIComponent(
+              finalOrderCode
+            )}?payment_callback=success&invoice_id=${encodeURIComponent(
+              transaction.invoice_id
+            )}`
+          );
+        }, 700);
+      }
+    }, 6000);
+
+    return () => {
+      active = false;
+      window.clearInterval(pollInterval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transaction?.invoice_id, transaction?.status, selectedChannel, processingAction]);
 
   const activeChannelObj =
     ZINIPAY_CHANNELS.find((c) => c.id === selectedChannel) || ZINIPAY_CHANNELS[0];
@@ -137,6 +272,120 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
       setCopiedNumber(true);
       setTimeout(() => setCopiedNumber(false), 2000);
     }
+  };
+
+  // Secure server-proxied payment session initiation / refresh (POST /api/payments/zinipay/create)
+  const handleInitiateHostedSession = async () => {
+    if (!transaction || initiatingSession) return;
+    setInitiatingSession(true);
+    setFeedbackBanner(null);
+
+    try {
+      const initRes = await PaymentClient.initiateZiniPaySession({
+        orderId: transaction.order_id,
+        orderCode: transaction.order_code,
+        orderType: transaction.order_type,
+        paymentMethod: 'zinipay',
+        preferredChannel: selectedChannel,
+        amount: transaction.amount,
+        customerName: transaction.customer_name,
+        customerPhone: transaction.customer_phone,
+        preorderDate: transaction.preorder_date,
+        preorderSlotId: transaction.preorder_slot_id,
+        preorderSlotLabel: transaction.preorder_slot,
+      });
+
+      if (!initRes.success || !initRes.transaction) {
+        setFeedbackBanner({
+          type: 'error',
+          text:
+            initRes.message ||
+            (isBn
+              ? 'পেমেন্ট সেশন তৈরি করা সম্ভব হয়নি।'
+              : 'Could not initiate payment session.'),
+        });
+        setInitiatingSession(false);
+        return;
+      }
+
+      setTransaction(initRes.transaction);
+      const targetUrl = initRes.paymentUrl || initRes.transaction.payment_url;
+
+      if (
+        targetUrl &&
+        targetUrl.startsWith('http') &&
+        typeof window !== 'undefined' &&
+        !targetUrl.startsWith(window.location.origin)
+      ) {
+        try {
+          if (window.top && window.top !== window.self) {
+            window.top.location.href = targetUrl;
+            return;
+          }
+        } catch {
+          // Cross-origin frame fallback
+        }
+        try {
+          const link = document.createElement('a');
+          link.href = targetUrl;
+          link.target = window.self !== window.top ? '_blank' : '_self';
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        } catch {
+          window.location.href = targetUrl;
+        }
+      }
+    } finally {
+      setInitiatingSession(false);
+    }
+  };
+
+  // Live server-side status verification via backend proxy (POST /api/payments/zinipay/verify)
+  const handleVerifyLiveStatus = async () => {
+    if (!transaction) return;
+    setProcessingAction('live_verify');
+    setFeedbackBanner(null);
+
+    const res = await PaymentClient.verifyPaymentServerSide({
+      invoiceId: transaction.invoice_id,
+      orderCode: transaction.order_code,
+      transactionId: trxIdInput.trim().toUpperCase() || undefined,
+      selectedChannel,
+      actor: 'customer',
+    });
+
+    if (res.transaction) {
+      setTransaction(res.transaction);
+    }
+
+    if (res.status === 'paid') {
+      const finalOrderCode = materializeOrderFromDraftIfPaid(
+        res.transaction || transaction,
+        res.transaction?.transaction_id || trxIdInput.trim().toUpperCase(),
+        selectedChannel
+      );
+      clearCart();
+      setFeedbackBanner({
+        type: 'success',
+        text: isBn ? res.messageBn : res.messageEn,
+      });
+      setTimeout(() => {
+        navigate(
+          `/orders/${encodeURIComponent(
+            finalOrderCode
+          )}?payment_callback=success&invoice_id=${encodeURIComponent(transaction.invoice_id)}`
+        );
+      }, 900);
+      return;
+    }
+
+    setFeedbackBanner({
+      type: res.status === 'failed' ? 'error' : 'info',
+      text: isBn ? res.messageBn : res.messageEn,
+    });
+    setProcessingAction(null);
   };
 
   const handleExecuteVerification = async (
@@ -150,31 +399,13 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
       trxIdInput.trim().toUpperCase() ||
       `ZP${selectedChannel.slice(0, 2).toUpperCase()}${Date.now().toString().slice(-6)}`;
 
-    // If payment is about to be verified as 'paid' and the order is still in sessionStorage draft, create it in Store first so verifyPaymentServerSide can confirm it
     let finalOrderCode = transaction.order_code;
-    if (outcome === 'paid' && !Store.getOrderById(transaction.order_code)) {
-      try {
-        const rawDraft = sessionStorage.getItem('pengufood_pending_online_order_v1');
-        if (rawDraft) {
-          const parsedDraft = JSON.parse(rawDraft);
-          if (parsedDraft?.draft) {
-            const createdOrder = Store.createOrder({
-              ...parsedDraft.draft,
-              id: parsedDraft.pendingOrderId || transaction.order_id,
-              order_code: parsedDraft.pendingOrderCode || transaction.order_code,
-              payment_invoice_id: transaction.invoice_id,
-              payment_transaction_id: autoTrxId,
-              payment_gateway_method: selectedChannel,
-              payment_status: 'paid',
-              status: 'confirmed',
-              preorder_awaiting_payment: false,
-            });
-            finalOrderCode = createdOrder.order_code;
-          }
-        }
-      } catch {
-        // ignore
-      }
+    if (outcome === 'paid') {
+      finalOrderCode = materializeOrderFromDraftIfPaid(
+        transaction,
+        autoTrxId,
+        selectedChannel
+      );
     }
 
     const res = await PaymentClient.verifyPaymentServerSide({
@@ -209,11 +440,6 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
     }
 
     if (outcome === 'paid' && res.status === 'paid') {
-      try {
-        sessionStorage.removeItem('pengufood_pending_online_order_v1');
-      } catch {
-        // ignore
-      }
       clearCart();
       setFeedbackBanner({
         type: 'success',
@@ -253,8 +479,8 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
         <Loader2 className="w-10 h-10 text-emerald-600 animate-spin mb-3" />
         <p className="text-sm font-bold text-slate-700">
           {isBn
-            ? 'ZiniPay সিকিউর পেমেন্ট গেটওয়ে লোড হচ্ছে...'
-            : 'Loading ZiniPay Secure Payment Gateway...'}
+            ? 'সিকিউর পেমেন্ট গেটওয়ে লোড হচ্ছে...'
+            : 'Loading Secure Payment Gateway...'}
         </p>
       </div>
     );
@@ -275,7 +501,7 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
           </p>
           <button
             onClick={() => navigate('/checkout')}
-            className="bg-slate-900 text-white px-6 py-3 rounded-xl font-bold text-sm hover:bg-slate-800 transition-colors"
+            className="bg-slate-900 text-white px-6 py-3 rounded-xl font-bold text-sm hover:bg-slate-800 transition-colors cursor-pointer"
           >
             {isBn ? 'চেকআউটে ফিরে যান' : 'Back to Checkout'}
           </button>
@@ -285,6 +511,13 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
   }
 
   const orderExistsInStore = Boolean(Store.getOrderById(transaction.order_code));
+  const externalHostedUrl =
+    transaction.payment_url &&
+    transaction.payment_url.startsWith('http') &&
+    typeof window !== 'undefined' &&
+    !transaction.payment_url.startsWith(window.location.origin)
+      ? transaction.payment_url
+      : null;
 
   return (
     <div className="min-h-screen bg-slate-950/5 py-6 px-3 sm:px-6 pb-24">
@@ -295,7 +528,7 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
             onClick={() =>
               navigate(orderExistsInStore ? `/orders/${transaction.order_code}` : '/checkout')
             }
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-xs cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             {orderExistsInStore
@@ -310,28 +543,28 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
           <button
             type="button"
             onClick={() => setLang(isBn ? 'en' : 'bn')}
-            className="text-xs font-black bg-white border border-slate-200 px-3 py-1.5 rounded-xl text-slate-700 hover:bg-slate-50"
+            className="text-xs font-black bg-white border border-slate-200 px-3 py-1.5 rounded-xl text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             {isBn ? 'English' : 'বাংলা'}
           </button>
         </div>
 
-        {/* Main ZiniPay Checkout Card */}
+        {/* Main Checkout Card */}
         <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xl overflow-hidden">
           {/* Header Banner */}
           <div className="bg-gradient-to-r from-emerald-700 via-teal-700 to-slate-900 text-white p-5 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/25 font-black text-lg tracking-tight">
-                  ZP
+                  PF
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
                     <h1 className="text-lg sm:text-xl font-black tracking-tight">
-                      ZiniPay Secure Checkout
+                      {isBn ? 'সিকিউর অনলাইন পেমেন্ট' : 'Secure Online Checkout'}
                     </h1>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider bg-emerald-400/20 text-emerald-200 border border-emerald-300/30 px-2 py-0.5 rounded-md">
-                      Verified API
+                      {liveApiConfigured ? 'Live Gateway' : 'Verified API'}
                     </span>
                   </div>
                   <p className="text-xs text-emerald-100/90 mt-0.5">
@@ -405,12 +638,75 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
               </div>
             )}
 
-            {/* 1. Select ZiniPay Payment Method */}
+            {/* Direct Hosted Payment Gateway Launch / Initiation Banner */}
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-emerald-950">
+                  {isBn
+                    ? 'হোস্টেড অনলাইন পেমেন্ট গেটওয়ে (বিকাশ / নগদ / রকেট / উপায়)'
+                    : 'Hosted Online Payment Portal (bKash / Nagad / Rocket / Upay)'}
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                  {transaction.status.toUpperCase()}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {externalHostedUrl ? (
+                  <a
+                    href={externalHostedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-w-[200px] bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm text-center shadow-sm transition-colors cursor-pointer"
+                  >
+                    {isBn
+                      ? `অনলাইন পেমেন্ট পেজে যান (৳${transaction.amount})`
+                      : `Open Payment Portal (৳${transaction.amount})`}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={initiatingSession}
+                    onClick={handleInitiateHostedSession}
+                    className="flex-1 min-w-[200px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white py-2.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                  >
+                    {initiatingSession ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Lock className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isBn
+                        ? `পেমেন্ট সেশন শুরু করুন (৳${transaction.amount})`
+                        : `Initiate Payment Session (৳${transaction.amount})`}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={processingAction !== null}
+                  onClick={handleVerifyLiveStatus}
+                  className="bg-white hover:bg-slate-50 text-emerald-900 border border-emerald-300 py-2.5 px-3.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      processingAction === 'live_verify' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>
+                    {isBn ? 'লাইভ পেমেন্ট স্ট্যাটাস যাচাই' : 'Check Live Payment Status'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* 1. Select Payment Method */}
             <div>
               <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2.5">
                 {isBn
-                  ? '১. পেমেন্ট মাধ্যম নির্বাচন করুন (Select ZiniPay Payment Method)'
-                  : '1. Select ZiniPay Payment Method'}
+                  ? '১. পেমেন্ট মাধ্যম নির্বাচন করুন'
+                  : '1. Select Payment Method'}
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {ZINIPAY_CHANNELS.map((ch) => {
@@ -420,7 +716,7 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
                       key={ch.id}
                       type="button"
                       onClick={() => setSelectedChannel(ch.id)}
-                      className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between ${
+                      className={`p-3 rounded-2xl border-2 text-left transition-all flex flex-col justify-between cursor-pointer ${
                         active
                           ? `${ch.accentBg} ${ch.accentBorder} shadow-sm`
                           : 'border-slate-200 hover:border-slate-300 bg-white'
@@ -473,7 +769,7 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
                   <button
                     type="button"
                     onClick={() => handleCopyNumber(activeChannelObj.merchantNumber)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold bg-white border border-slate-200 px-3 py-1.5 rounded-xl text-slate-700 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold bg-white border border-slate-200 px-3 py-1.5 rounded-xl text-slate-700 hover:bg-slate-100 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     {copiedNumber
@@ -490,8 +786,8 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {isBn
-                    ? 'ট্রানজেকশন আইডি (Transaction ID / TrxID) [ঐচ্ছিক বা অটো-জেনারেটেড]'
-                    : 'Transaction ID (TrxID) [Optional or Auto-Generated]'}
+                    ? 'ট্রানজেকশন আইডি (Transaction ID / TrxID)'
+                    : 'Transaction ID (TrxID)'}
                 </label>
                 <input
                   type="text"
@@ -499,8 +795,8 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
                   onChange={(e) => setTrxIdInput(e.target.value.toUpperCase())}
                   placeholder={
                     isBn
-                      ? 'যেমন: ZPBK984120 (খালি রাখলে স্বয়ংক্রিয়ভাবে ভেরিফাই হবে)'
-                      : 'e.g. ZPBK984120 (Leave blank for instant auto-reference)'
+                      ? 'যেমন: ZPBK984120 (পেমেন্ট শেষে TrxID দিন অথবা সরাসরি ভেরিফাই করুন)'
+                      : 'e.g. ZPBK984120 (Enter TrxID or verify directly)'
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -521,7 +817,7 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
                   <ShieldCheck className="w-5 h-5" />
                 )}
                 {isBn
-                  ? `৳${transaction.amount} পেমেন্ট সম্পন্ন ও সার্ভার ভেরিফাই করুন`
+                  ? `৳${transaction.amount} পেমেন্ট সম্পন্ন ও ভেরিফাই করুন`
                   : `Verify & Complete ৳${transaction.amount} Payment`}
               </button>
 
@@ -533,70 +829,9 @@ export function ZiniPayGatewayPage({ invoiceId, navigate }: ZiniPayGatewayPagePr
               >
                 <XCircle className="w-4 h-4" />
                 {isBn
-                  ? 'পেমেন্ট বাতিল করুন (Cancel & Return to Order)'
+                  ? 'পেমেন্ট বাতিল করুন (Cancel & Return)'
                   : 'Cancel Payment & Return'}
               </button>
-            </div>
-
-            {/* 4. End-to-End Server Verification Scenario Tester (Success, Failed, Pending, Duplicate, Cancelled) */}
-            <div className="pt-4 border-t border-slate-200">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-emerald-600" />
-                  {isBn
-                    ? 'সার্ভার-সাইড পেমেন্ট টেস্ট সিমুলেটর (QA & Verification)'
-                    : 'Server-Side Payment Verification Scenarios'}
-                </span>
-                <span className="text-[10px] font-bold text-slate-400">
-                  Status: {transaction.status.toUpperCase()}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 mb-3">
-                {isBn
-                  ? 'সফল, ব্যর্থ, পেন্ডিং, ডুপ্লিকেট এবং বাতিল পেমেন্টের সার্ভার-সাইড ভেরিফিকেশন সরাসরি পরীক্ষা করুন:'
-                  : 'Test server-side verification for Successful, Failed, Pending, Duplicate, and Cancelled payment states:'}
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <button
-                  type="button"
-                  disabled={processingAction !== null}
-                  onClick={() => handleExecuteVerification('paid')}
-                  className="px-2.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {isBn ? 'সফল (Paid)' : 'Paid'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={processingAction !== null}
-                  onClick={() => handleExecuteVerification('failed')}
-                  className="px-2.5 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <XCircle className="w-3.5 h-3.5" />
-                  {isBn ? 'ব্যর্থ (Failed)' : 'Failed'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={processingAction !== null}
-                  onClick={() => handleExecuteVerification('pending')}
-                  className="px-2.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  {isBn ? 'পেন্ডিং (Pending)' : 'Pending'}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={processingAction !== null}
-                  onClick={() => handleExecuteVerification('duplicate')}
-                  className="px-2.5 py-2 rounded-xl border border-purple-300 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  {isBn ? 'ডুপ্লিকেট টেস্ট' : 'Duplicate'}
-                </button>
-              </div>
             </div>
           </div>
         </div>

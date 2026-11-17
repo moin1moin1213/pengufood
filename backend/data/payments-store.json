@@ -21,7 +21,7 @@
         "val_id": "a833d216-ddc2-4bb4-a256-11b701d8114d"
       },
       "created_at": "2026-11-17T10:23:13.890Z",
-      "updated_at": "2026-11-17T10:23:13.890Z"
+      "updated_at": "2026-11-17T10:53:03.496Z"
     },
     {
       "id": "tx-1794910224478-e48d21",
@@ -65,6 +65,18 @@
     }
   ],
   "auditLogs": [
+    {
+      "invoice_id": "1c337780-2432-4f66-b686-ba8bacb52c74",
+      "order_code": "UNKNOWN",
+      "event_type": "WEBHOOK_RECEIVED",
+      "actor": "zinipay_webhook",
+      "new_status": "true",
+      "amount": 0,
+      "details": "ZiniPay webhook (GET) received for invoice 1c337780-2432-4f66-b686-ba8bacb52c74 with status TRUE",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794912783317-805d20",
+      "created_at": "2026-11-17T10:53:03.318Z"
+    },
     {
       "invoice_id": "1c337780-2432-4f66-b686-ba8bacb52c74",
       "order_id": "ord-live-test",

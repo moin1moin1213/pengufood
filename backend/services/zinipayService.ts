@@ -464,7 +464,6 @@ async function callZiniPayCreateApi(payload: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         'zini-api-key': ENV.ZINIPAY_API_KEY,
-        'zinipay-api-key': ENV.ZINIPAY_API_KEY,
       },
       body: JSON.stringify(cleanBody),
       signal: AbortSignal.timeout(8000),
@@ -540,100 +539,102 @@ export async function callZiniPayVerifyApi(params: {
     return { ok: false, verifiedPaid: false, status: 'pending' };
   }
 
-  const baseCandidates = [
-    ENV.ZINIPAY_BASE_URL || 'https://api.zinipay.com',
-    'https://api2.zinipay.com',
-  ];
+  const baseUrl = (ENV.ZINIPAY_BASE_URL || 'https://api.zinipay.com').replace(/\/+$/, '');
 
-  for (const base of baseCandidates) {
-    try {
-      const endpoint = params.invoiceId ? `${base}/v1/payment/verify` : `${base}/api/trx/verify`;
-      const bodyPayload = params.invoiceId
-        ? { invoice_id: params.invoiceId }
-        : {
-            transaction_id: params.transactionId,
-            amount: params.expectedAmount,
-          };
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'zini-api-key': ENV.ZINIPAY_API_KEY,
-          'zinipay-api-key': ENV.ZINIPAY_API_KEY,
-        },
-        body: JSON.stringify(bodyPayload),
-      });
-
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (res.ok && data && (data.status || data.invoice_id || data.transaction_id)) {
-        const rawStatus = String(
-          data.status || (data.data as Record<string, unknown>)?.status || ''
-        ).toUpperCase();
-        const isPaid =
-          rawStatus === 'COMPLETED' ||
-          rawStatus === 'PAID' ||
-          rawStatus === 'SUCCESS' ||
-          rawStatus === 'TRUE' ||
-          data.verified === true;
-        const isFailed =
-          rawStatus === 'FAILED' || rawStatus === 'CANCELLED' || rawStatus === 'EXPIRED';
-
-        const verifiedAmount = Number(
-          data.amount ?? (data.data as Record<string, unknown>)?.amount ?? params.expectedAmount
-        );
-        const trxId = String(
-          data.transaction_id ||
-            data.transactionId ||
-            data.trx_id ||
-            (data.data as Record<string, unknown>)?.transaction_id ||
-            params.transactionId ||
-            ''
-        );
-        const rawMethod = String(
-          data.payment_method ||
-            data.paymentMethod ||
-            (data.data as Record<string, unknown>)?.payment_method ||
-            'zinipay'
-        ).toLowerCase();
-
-        const methodChannel: ZiniPayMethodChannel = rawMethod.includes('bkash')
-          ? 'bkash'
-          : rawMethod.includes('nagad')
-          ? 'nagad'
-          : rawMethod.includes('rocket')
-          ? 'rocket'
-          : rawMethod.includes('upay')
-          ? 'upay'
-          : rawMethod.includes('card')
-          ? 'card'
-          : 'zinipay';
-
-        const metadata =
-          ((data.metadata || (data.data as Record<string, unknown>)?.metadata) as Record<
-            string,
-            unknown
-          >) || {};
-
-        return {
-          ok: true,
-          verifiedPaid: isPaid,
-          status: isPaid ? 'paid' : isFailed ? 'failed' : 'pending',
-          amount: verifiedAmount,
-          currency: String(data.currency || 'BDT').toUpperCase(),
-          invoice_id: String(data.invoice_id || params.invoiceId || ''),
-          transaction_id: trxId || undefined,
-          payment_method: methodChannel,
-          cus_name: data.cus_name ? String(data.cus_name) : undefined,
-          cus_email: data.cus_email ? String(data.cus_email) : undefined,
-          metadata,
-          raw: data,
+  try {
+    const endpoint = params.invoiceId
+      ? `${baseUrl}/v1/payment/verify`
+      : `${baseUrl}/api/trx/verify`;
+    const bodyPayload = params.invoiceId
+      ? { invoice_id: params.invoiceId }
+      : {
+          transaction_id: params.transactionId,
+          amount: params.expectedAmount,
         };
-      }
-    } catch {
-      // Try next fallback
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'zini-api-key': ENV.ZINIPAY_API_KEY,
+      },
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.ok && data && (data.status || data.invoice_id || data.transaction_id)) {
+      const rawStatus = String(
+        data.status || (data.data as Record<string, unknown>)?.status || ''
+      ).toUpperCase();
+      const isPaid =
+        rawStatus === 'COMPLETED' ||
+        rawStatus === 'PAID' ||
+        rawStatus === 'SUCCESS' ||
+        rawStatus === 'TRUE' ||
+        data.verified === true;
+      const isFailed =
+        rawStatus === 'FAILED' || rawStatus === 'CANCELLED' || rawStatus === 'EXPIRED';
+
+      const verifiedAmount = Number(
+        data.amount ?? (data.data as Record<string, unknown>)?.amount ?? params.expectedAmount
+      );
+      const rawTrxId = String(
+        data.transaction_id ||
+          data.transactionId ||
+          data.trx_id ||
+          (data.data as Record<string, unknown>)?.transaction_id ||
+          params.transactionId ||
+          ''
+      ).trim();
+      const trxId =
+        rawTrxId && rawTrxId.toUpperCase() !== 'N/A' && rawTrxId.toLowerCase() !== 'unknown'
+          ? rawTrxId
+          : '';
+
+      const rawMethod = String(
+        data.payment_method ||
+          data.paymentMethod ||
+          (data.data as Record<string, unknown>)?.payment_method ||
+          'zinipay'
+      ).toLowerCase();
+
+      const methodChannel: ZiniPayMethodChannel = rawMethod.includes('bkash')
+        ? 'bkash'
+        : rawMethod.includes('nagad')
+        ? 'nagad'
+        : rawMethod.includes('rocket')
+        ? 'rocket'
+        : rawMethod.includes('upay')
+        ? 'upay'
+        : rawMethod.includes('card')
+        ? 'card'
+        : 'zinipay';
+
+      const metadata =
+        ((data.metadata || (data.data as Record<string, unknown>)?.metadata) as Record<
+          string,
+          unknown
+        >) || {};
+
+      return {
+        ok: true,
+        verifiedPaid: isPaid,
+        status: isPaid ? 'paid' : isFailed ? 'failed' : 'pending',
+        amount: verifiedAmount,
+        currency: String(data.currency || 'BDT').toUpperCase(),
+        invoice_id: String(data.invoice_id || params.invoiceId || ''),
+        transaction_id: trxId || undefined,
+        payment_method: methodChannel,
+        cus_name: data.cus_name ? String(data.cus_name) : undefined,
+        cus_email: data.cus_email ? String(data.cus_email) : undefined,
+        metadata,
+        raw: data,
+      };
     }
+  } catch {
+    // Network or timeout error
   }
 
   return { ok: false, verifiedPaid: false, status: 'pending' };
@@ -652,6 +653,7 @@ export async function initiateOrderPayment(params: {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
+  customerTelegram?: string | number;
   preorderDate?: string;
   preorderSlotId?: string;
   preorderSlotLabel?: string;
@@ -806,10 +808,10 @@ export async function initiateOrderPayment(params: {
 
   const redirectUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(
     params.orderCode
-  )}?payment_callback=success&invoice_id=${encodeURIComponent(invoiceId)}`;
+  )}?payment_callback=success`;
   const cancelUrl = `${ziniBrandOrigin}/orders/${encodeURIComponent(
     params.orderCode
-  )}?payment_callback=cancel&invoice_id=${encodeURIComponent(invoiceId)}`;
+  )}?payment_callback=cancel`;
   const webhookUrl = `${ziniBrandOrigin}/api/zinipay/webhook`;
 
   // Attempt live ZiniPay API v1.0 call if ZINIPAY_API_KEY is configured in server environment
@@ -825,6 +827,7 @@ export async function initiateOrderPayment(params: {
     const apiResult = await callZiniPayCreateApi({
       cus_name: params.customerName || 'Customer',
       cus_email: params.customerEmail || `${cleanPhoneForEmail}@pengufood.com`,
+      cus_telegram: params.customerTelegram,
       amount: numericAmount,
       metadata: {
         order_id: params.orderId,

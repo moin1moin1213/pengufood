@@ -281,6 +281,7 @@ export interface PaymentTransaction {
   preorder_date?: string;
   preorder_slot?: string;
   preorder_slot_id?: string;
+  payment_url?: string;
   verified_at?: string;
   refunded_at?: string;
   refund_reason?: string;

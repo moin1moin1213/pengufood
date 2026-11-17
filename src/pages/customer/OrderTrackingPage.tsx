@@ -128,8 +128,8 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
     // Never trust frontend query parameters alone! Always verify with backend /api/payments/zinipay/verify
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      const callbackType = sp.get('payment_callback');
-      const invoiceIdParam = sp.get('invoice_id');
+      const callbackType = sp.get('payment_callback') || sp.get('status');
+      const invoiceIdParam = sp.get('invoiceId') || sp.get('invoice_id');
       if (callbackType || invoiceIdParam) {
         setVerifyingPayment(true);
         PaymentClient.verifyPaymentServerSide({

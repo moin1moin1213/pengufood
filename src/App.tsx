@@ -533,9 +533,21 @@ function AppContent() {
       return <CheckoutPage navigate={navigate} />;
     }
 
-    if (pathname.startsWith('/payment/zinipay/')) {
-      const invoiceId = decodeURIComponent(pathname.replace('/payment/zinipay/', '').trim());
-      return <ZiniPayGatewayPage invoiceId={invoiceId} navigate={navigate} />;
+    if (
+      pathname.startsWith('/payment/zinipay/') ||
+      pathname === '/payment/success' ||
+      pathname === '/payment/cancel'
+    ) {
+      const sp =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : new URLSearchParams();
+      const queryInvoiceId = sp.get('invoiceId') || sp.get('invoice_id') || '';
+      const pathInvoiceId = pathname.startsWith('/payment/zinipay/')
+        ? decodeURIComponent(pathname.replace('/payment/zinipay/', '').trim())
+        : '';
+      const resolvedInvoiceId = pathInvoiceId || queryInvoiceId;
+      return <ZiniPayGatewayPage invoiceId={resolvedInvoiceId} navigate={navigate} />;
     }
 
     if (pathname === '/orders') {

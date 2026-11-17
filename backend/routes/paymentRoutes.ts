@@ -76,6 +76,8 @@ paymentRouter.post(['/zinipay/create', '/create'], async (req: Request, res: Res
     const customerName = String(body.customerName || body.customer_name || 'Customer').trim();
     const customerPhone = String(body.customerPhone || body.customer_phone || '').trim();
     const customerEmail = body.customerEmail ? String(body.customerEmail).trim() : undefined;
+    const customerTelegram =
+      body.cus_telegram ?? body.customerTelegram ?? body.customer_telegram;
     const preorderDate = body.preorderDate || body.preorder_date;
     const preorderSlotId = body.preorderSlotId || body.preorder_slot_id;
     const preorderSlotLabel = body.preorderSlotLabel || body.preorder_slot;
@@ -108,6 +110,7 @@ paymentRouter.post(['/zinipay/create', '/create'], async (req: Request, res: Res
       customerName,
       customerPhone,
       customerEmail,
+      customerTelegram,
       preorderDate,
       preorderSlotId,
       preorderSlotLabel,
@@ -180,6 +183,8 @@ paymentRouter.get('/invoice/:invoiceId', (req: Request, res: Response) => {
       customer_phone: tx.customer_phone,
       preorder_date: tx.preorder_date,
       preorder_slot: tx.preorder_slot,
+      preorder_slot_id: tx.preorder_slot_id,
+      payment_url: tx.payment_url,
       verified_at: tx.verified_at,
       failure_reason: tx.failure_reason,
       created_at: tx.created_at,
@@ -258,14 +263,17 @@ paymentRouter.post(['/zinipay/verify', '/verify'], async (req: Request, res: Res
 });
 
 /**
- * 5. POST /api/payments/zinipay/webhook
+ * 5. GET & POST /api/zinipay/webhook (and /api/payments/zinipay/webhook)
  * Official ZiniPay Server-to-Server Webhook Handler.
- * Validates webhook signature/header if ZINIPAY_WEBHOOK_SECRET is configured,
- * logs the webhook event, and performs server-side verification & idempotent order confirmation.
+ * Supports both query parameters (?invoice_id=INVOICE_ID&status=true) and JSON body payloads,
+ * logs the webhook event, and performs server-side verification via POST /v1/payment/verify.
  */
-paymentRouter.post(['/zinipay/webhook', '/webhook'], async (req: Request, res: Response) => {
+paymentRouter.all(['/zinipay/webhook', '/webhook'], async (req: Request, res: Response) => {
   try {
-    const payload = req.body || {};
+    const bodyPayload = req.body && typeof req.body === 'object' ? req.body : {};
+    const queryPayload = req.query && typeof req.query === 'object' ? req.query : {};
+    const payload: Record<string, any> = { ...queryPayload, ...bodyPayload };
+
     const signatureHeader = String(
       req.headers['x-zinipay-signature'] ||
         req.headers['zini-api-key'] ||
@@ -274,12 +282,13 @@ paymentRouter.post(['/zinipay/webhook', '/webhook'], async (req: Request, res: R
     ).trim();
 
     if (
+      signatureHeader &&
       ENV.ZINIPAY_WEBHOOK_SECRET &&
       ENV.ZINIPAY_WEBHOOK_SECRET !== 'your-zinipay-webhook-secret'
     ) {
       const computedHmac = crypto
         .createHmac('sha256', ENV.ZINIPAY_WEBHOOK_SECRET)
-        .update(JSON.stringify(payload))
+        .update(JSON.stringify(bodyPayload))
         .digest('hex');
 
       const matchesSecret =
@@ -294,15 +303,29 @@ paymentRouter.post(['/zinipay/webhook', '/webhook'], async (req: Request, res: R
     }
 
     const invoiceId = String(
-      payload.invoice_id || payload.invoiceId || payload.metadata?.invoice_id || ''
+      payload.invoice_id ||
+        payload.invoiceId ||
+        payload.metadata?.invoice_id ||
+        req.query?.invoice_id ||
+        req.query?.invoiceId ||
+        ''
     ).trim();
     const orderCode = String(
-      payload.metadata?.order_code || payload.order_code || payload.order_id || ''
+      payload.metadata?.order_code ||
+        payload.order_code ||
+        payload.order_id ||
+        req.query?.order_code ||
+        req.query?.order_id ||
+        ''
     ).trim();
     const trxId = String(
-      payload.transaction_id || payload.transactionId || payload.trx_id || ''
+      payload.transaction_id ||
+        payload.transactionId ||
+        payload.trx_id ||
+        req.query?.transaction_id ||
+        ''
     ).trim();
-    const rawStatus = String(payload.status || '').toUpperCase();
+    const rawStatus = String(payload.status ?? req.query?.status ?? '').toUpperCase();
 
     recordPaymentAuditLog({
       invoice_id: invoiceId || undefined,
@@ -312,7 +335,7 @@ paymentRouter.post(['/zinipay/webhook', '/webhook'], async (req: Request, res: R
       actor: 'zinipay_webhook',
       new_status: rawStatus.toLowerCase() || 'received',
       amount: Number(payload.amount || 0),
-      details: `ZiniPay webhook received for invoice ${invoiceId || 'N/A'} with status ${rawStatus || 'N/A'}`,
+      details: `ZiniPay webhook (${req.method}) received for invoice ${invoiceId || 'N/A'} with status ${rawStatus || 'N/A'}`,
       ip_address: getClientIp(req),
     });
 
@@ -321,7 +344,8 @@ paymentRouter.post(['/zinipay/webhook', '/webhook'], async (req: Request, res: R
       rawStatus === 'PAID' ||
       rawStatus === 'SUCCESS' ||
       rawStatus === 'TRUE' ||
-      payload.status === true
+      payload.status === true ||
+      payload.status === 'true'
         ? 'paid'
         : rawStatus === 'FAILED' || rawStatus === 'CANCELLED' || rawStatus === 'FALSE'
         ? 'failed'
