@@ -181,7 +181,51 @@ function savePaymentStoreToDisk(): void {
   syncStoreSnapshotToSupabase();
 }
 
+let supabasePaymentsHydrated = false;
+
+export async function hydratePaymentStoreFromSupabase(force = false): Promise<void> {
+  if (supabasePaymentsHydrated && !force && memoryStore.transactions.length > 0) return;
+  const sb = getServerSupabase();
+  if (!sb) return;
+  try {
+    const { data } = await sb
+      .from('admin_security_vault')
+      .select('password_hash')
+      .eq('id', 'zinipay_payments_store')
+      .maybeSingle();
+    if (data?.password_hash) {
+      const parsed = JSON.parse(data.password_hash);
+      if (parsed && Array.isArray(parsed.transactions)) {
+        const existingTxIds = new Set(memoryStore.transactions.map((t) => t.invoice_id || t.id));
+        for (const remoteTx of parsed.transactions) {
+          const key = remoteTx?.invoice_id || remoteTx?.id;
+          if (key && !existingTxIds.has(key)) {
+            memoryStore.transactions.push(remoteTx);
+            existingTxIds.add(key);
+          }
+        }
+      }
+      if (parsed && Array.isArray(parsed.auditLogs)) {
+        const existingLogIds = new Set(memoryStore.auditLogs.map((l) => l.id));
+        for (const remoteLog of parsed.auditLogs) {
+          if (remoteLog?.id && !existingLogIds.has(remoteLog.id)) {
+            memoryStore.auditLogs.push(remoteLog);
+            existingLogIds.add(remoteLog.id);
+          }
+        }
+        memoryStore.auditLogs.sort(
+          (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        );
+      }
+    }
+    supabasePaymentsHydrated = true;
+  } catch {
+    // ignore
+  }
+}
+
 loadPaymentStoreFromDisk();
+hydratePaymentStoreFromSupabase();
 
 export function isRealZiniPayKeyConfigured(): boolean {
   const key = ENV.ZINIPAY_API_KEY;
@@ -972,6 +1016,7 @@ export async function verifyAndFinalizePayment(params: {
   messageEn: string;
   transaction?: ServerPaymentTransaction;
 }> {
+  await hydratePaymentStoreFromSupabase();
   let tx = memoryStore.transactions.find(
     (t) =>
       (params.invoiceId &&

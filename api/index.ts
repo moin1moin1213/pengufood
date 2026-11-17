@@ -333,7 +333,25 @@ let vercelHubMemory = {
   updatedAt: new Date().toISOString(),
   lastActor: 'vercel_init',
   state: {} as Record<string, any>,
+  deletedIds: {} as Record<string, string[]>,
 };
+
+function unwrapVercelHubPayload(rawPayload: unknown): {
+  state: Record<string, any>;
+  deletedIds: Record<string, string[]>;
+} {
+  if (!rawPayload || typeof rawPayload !== 'object') {
+    return { state: {}, deletedIds: {} };
+  }
+  const obj = rawPayload as Record<string, any>;
+  if (obj.__hub_state_v2 && obj.state && typeof obj.state === 'object') {
+    return {
+      state: obj.state,
+      deletedIds: obj.deletedIds && typeof obj.deletedIds === 'object' ? obj.deletedIds : {},
+    };
+  }
+  return { state: obj, deletedIds: {} };
+}
 
 function mergeHubArrays(
   existingArr: any[] | undefined,
@@ -399,13 +417,15 @@ router.get('/hub/state', async (req: Request, res: Response) => {
       if (vaultRow && vaultRow.password_hash) {
         const remoteVersion = Number(vaultRow.password_salt) || 1;
         if (remoteVersion > vercelHubMemory.version || Object.keys(vercelHubMemory.state).length === 0) {
-          const parsedState = JSON.parse(vaultRow.password_hash);
-          if (parsedState && typeof parsedState === 'object') {
+          const rawParsed = JSON.parse(vaultRow.password_hash);
+          const { state: nextState, deletedIds: nextDeleted } = unwrapVercelHubPayload(rawParsed);
+          if (nextState && typeof nextState === 'object') {
             vercelHubMemory = {
               version: remoteVersion,
               updatedAt: vaultRow.updated_at || new Date().toISOString(),
               lastActor: 'supabase_hub',
-              state: parsedState,
+              state: nextState,
+              deletedIds: Object.keys(nextDeleted).length > 0 ? nextDeleted : vercelHubMemory.deletedIds,
             };
           }
         }
@@ -484,10 +504,14 @@ router.post('/hub/sync', async (req: Request, res: Response) => {
       if (vaultRow && vaultRow.password_hash) {
         const remoteVersion = Number(vaultRow.password_salt) || 1;
         if (remoteVersion > vercelHubMemory.version || Object.keys(vercelHubMemory.state).length === 0) {
-          const parsedState = JSON.parse(vaultRow.password_hash);
-          if (parsedState && typeof parsedState === 'object') {
+          const rawParsed = JSON.parse(vaultRow.password_hash);
+          const { state: nextState, deletedIds: nextDeleted } = unwrapVercelHubPayload(rawParsed);
+          if (nextState && typeof nextState === 'object') {
             vercelHubMemory.version = remoteVersion;
-            vercelHubMemory.state = parsedState;
+            vercelHubMemory.state = nextState;
+            if (Object.keys(nextDeleted).length > 0) {
+              vercelHubMemory.deletedIds = nextDeleted;
+            }
           }
         }
       }
@@ -542,8 +566,12 @@ router.post('/hub/sync', async (req: Request, res: Response) => {
         {
           id: 'hub_live_state',
           password_salt: String(vercelHubMemory.version),
-          password_hash: JSON.stringify(vercelHubMemory.state),
-          algorithm: 'json-hub-v1',
+          password_hash: JSON.stringify({
+            __hub_state_v2: true,
+            state: vercelHubMemory.state,
+            deletedIds: vercelHubMemory.deletedIds || {},
+          }),
+          algorithm: 'json-hub-v2',
           updated_at: vercelHubMemory.updatedAt,
         },
         { onConflict: 'id' }
@@ -2552,13 +2580,15 @@ async function updateVercelHubOrderPayment(params: {
         .eq('id', 'hub_live_state')
         .maybeSingle();
       if (vaultRow?.password_hash) {
-        const parsedState = JSON.parse(vaultRow.password_hash);
-        if (parsedState && typeof parsedState === 'object') {
+        const rawParsed = JSON.parse(vaultRow.password_hash);
+        const { state: nextState, deletedIds: nextDeleted } = unwrapVercelHubPayload(rawParsed);
+        if (nextState && typeof nextState === 'object') {
           vercelHubMemory = {
             version: Number(vaultRow.password_salt) || 1,
             updatedAt: vaultRow.updated_at || new Date().toISOString(),
             lastActor: 'supabase_hub',
-            state: parsedState,
+            state: nextState,
+            deletedIds: Object.keys(nextDeleted).length > 0 ? nextDeleted : vercelHubMemory.deletedIds,
           };
         }
       }
@@ -2602,8 +2632,12 @@ async function updateVercelHubOrderPayment(params: {
         {
           id: 'hub_live_state',
           password_salt: String(vercelHubMemory.version),
-          password_hash: JSON.stringify(vercelHubMemory.state),
-          algorithm: 'json-hub-v1',
+          password_hash: JSON.stringify({
+            __hub_state_v2: true,
+            state: vercelHubMemory.state,
+            deletedIds: vercelHubMemory.deletedIds || {},
+          }),
+          algorithm: 'json-hub-v2',
           updated_at: vercelHubMemory.updatedAt,
         },
         { onConflict: 'id' }
@@ -2730,7 +2764,13 @@ router.post(['/payments/zinipay/create', '/payments/create', '/zinipay/create'],
         webhook_url: webhookUrl,
       }),
     });
-    const data = (await createRes.json().catch(() => ({}))) as Record<string, any>;
+    const rawCreateText = await createRes.text().catch(() => '');
+    let data: Record<string, any> = {};
+    try {
+      data = rawCreateText && !rawCreateText.trim().startsWith('<') ? JSON.parse(rawCreateText) : {};
+    } catch {
+      data = {};
+    }
     rawCreate = data;
     if (createRes.ok && data?.payment_url) {
       paymentUrl = String(data.payment_url);
@@ -2812,7 +2852,13 @@ async function handleVercelVerifyPayment(params: {
         body: JSON.stringify({ invoice_id: verifyTargetInvoiceId }),
       });
       if (vRes.ok) {
-        remoteData = (await vRes.json().catch(() => null)) as Record<string, any> | null;
+        const rawVerifyText = await vRes.text().catch(() => '');
+        try {
+          remoteData =
+            rawVerifyText && !rawVerifyText.trim().startsWith('<') ? JSON.parse(rawVerifyText) : null;
+        } catch {
+          remoteData = null;
+        }
       }
     } catch {
       // ignore
@@ -3054,7 +3100,22 @@ router.get('/payments/transactions', async (_req: Request, res: Response) => {
   });
 });
 
+router.use((req: Request, res: Response) => {
+  res.status(404).json({
+    success: false,
+    message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
 app.use('/api', router);
 app.use('/', router);
+
+app.use((err: any, _req: Request, res: Response, _next: express.NextFunction) => {
+  const status = typeof err?.status === 'number' && err.status >= 400 ? err.status : 500;
+  res.status(status).json({
+    success: false,
+    message: err?.message || 'Internal server error',
+  });
+});
 
 export default app;

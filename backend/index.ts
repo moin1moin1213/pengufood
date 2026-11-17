@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { applySecurityHeaders } from './middleware/security.ts';
 import { adminAuthRouter } from './routes/adminAuthRoutes.ts';
 import { customerAuthRouter } from './routes/customerAuthRoutes.ts';
@@ -50,4 +50,19 @@ backendApiRouter.use('/', supabaseProxyRouter);
 // 5. Dynamic Social OpenGraph & SEO Media Routes (/api/seo-sync, /api/og-media/*)
 backendApiRouter.use('/', seoMediaRouter);
 
+// 6. Always return JSON for unmatched /api/* endpoints (never HTML fallback)
+backendApiRouter.use((req: Request, res: Response) => {
+  res.status(404).json({
+    success: false,
+    message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+  });
+});
 
+// 7. Global JSON Error Handler for /api/* routes (including malformed JSON bodies)
+backendApiRouter.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  const status = typeof err?.status === 'number' && err.status >= 400 ? err.status : 500;
+  res.status(status).json({
+    success: false,
+    message: err?.message || 'Internal backend API error',
+  });
+});

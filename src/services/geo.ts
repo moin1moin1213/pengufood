@@ -3,6 +3,7 @@
 // 100% Free OpenStreetMap + Nominatim Reverse Geocoding + KM Distance Calc
 // Zero API keys required.
 // =========================================================================
+import { safeResponseJson } from '../utils/safeFetch';
 
 export interface Coordinates {
   latitude: number;
@@ -286,7 +287,7 @@ export async function reverseGeocodeOsm(lat: number, lng: number): Promise<strin
       }
     );
     if (!res.ok) return null;
-    const data = await res.json();
+    const { data } = await safeResponseJson<any>(res);
     if (data && data.display_name) {
       return String(data.display_name);
     }
@@ -640,7 +641,7 @@ export async function fetchOsrmRouteGeoJson(
       return fallback;
     }
 
-    const data = await res.json();
+    const { data } = await safeResponseJson<any>(res);
     const route = data?.routes?.[0];
     const coords = route?.geometry?.coordinates;
 

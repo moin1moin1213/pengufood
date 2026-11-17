@@ -1,5 +1,6 @@
 import { Heart } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { PhonePushNotificationBar } from './components/common/PhonePushNotificationBar';
 import { FoodModal } from './components/customer/FoodModal';
 import { LiveSupportWidget } from './components/customer/LiveSupportWidget';
@@ -742,14 +743,16 @@ function AppContent() {
 
 export default function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <CartProvider>
-          <FavoritesProvider>
-            <AppContent />
-          </FavoritesProvider>
-        </CartProvider>
-      </AuthProvider>
-    </LanguageProvider>
+    <ErrorBoundary>
+      <LanguageProvider>
+        <AuthProvider>
+          <CartProvider>
+            <FavoritesProvider>
+              <AppContent />
+            </FavoritesProvider>
+          </CartProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </ErrorBoundary>
   );
 }

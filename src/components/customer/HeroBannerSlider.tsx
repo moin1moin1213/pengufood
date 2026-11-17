@@ -202,7 +202,22 @@ export const HeroBannerSlider: React.FC<HeroBannerSliderProps> = ({
     }
     if (linkType === 'custom' && banner.target_url) {
       if (banner.target_url.startsWith('http')) {
-        window.open(banner.target_url, '_blank', 'noopener,noreferrer');
+        try {
+          const parsed = new URL(banner.target_url);
+          if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
+            navigate(`${parsed.pathname}${parsed.search}${parsed.hash}`);
+            return;
+          }
+        } catch {
+          // fallback below
+        }
+        const link = document.createElement('a');
+        link.href = banner.target_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
       } else {
         navigate(banner.target_url);
       }

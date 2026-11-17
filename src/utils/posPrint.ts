@@ -327,20 +327,25 @@ export function printPosReceipt(
 
       const frameDoc = printFrame.contentWindow?.document;
       if (!frameDoc) {
-        // Fallback to window.open if iframe is blocked
-        const printWin = window.open('', '_blank', 'width=380,height=600');
-        if (printWin) {
-          printWin.document.open();
-          printWin.document.write(html);
-          printWin.document.close();
-          setTimeout(() => {
-            printWin.focus();
-            printWin.print();
-            resolve(true);
-          }, 350);
-          return;
+        try {
+          let fallbackBox = document.getElementById('pengufood-pos-print-fallback');
+          if (!fallbackBox) {
+            fallbackBox = document.createElement('div');
+            fallbackBox.id = 'pengufood-pos-print-fallback';
+            fallbackBox.style.position = 'fixed';
+            fallbackBox.style.inset = '0';
+            fallbackBox.style.zIndex = '999999';
+            fallbackBox.style.background = '#ffffff';
+            fallbackBox.style.overflow = 'auto';
+            document.body.appendChild(fallbackBox);
+          }
+          fallbackBox.innerHTML = html;
+          window.print();
+          setTimeout(() => fallbackBox?.remove(), 500);
+          resolve(true);
+        } catch {
+          resolve(false);
         }
-        resolve(false);
         return;
       }
 

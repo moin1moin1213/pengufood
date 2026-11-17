@@ -724,10 +724,13 @@ hubRouter.post('/assign-rider', async (req: Request, res: Response) => {
       if (vaultRow && vaultRow.password_hash) {
         const remoteVersion = Number(vaultRow.password_salt) || 1;
         if (remoteVersion > hubMemory.version || Object.keys(hubMemory.state).length === 0) {
-          const parsedState = JSON.parse(vaultRow.password_hash);
-          if (parsedState && typeof parsedState === 'object') {
+          const parsedPayload = JSON.parse(vaultRow.password_hash);
+          if (parsedPayload && typeof parsedPayload === 'object') {
+            const nextState = parsedPayload.__hub_state_v2 ? parsedPayload.state : parsedPayload;
+            const nextDeleted = parsedPayload.__hub_state_v2 ? parsedPayload.deletedIds : hubMemory.deletedIds;
+            mergeDeletedIdsMap(nextDeleted);
             hubMemory.version = remoteVersion;
-            hubMemory.state = parsedState;
+            hubMemory.state = nextState || {};
           }
         }
       }
@@ -827,8 +830,12 @@ hubRouter.post('/assign-rider', async (req: Request, res: Response) => {
         {
           id: 'hub_live_state',
           password_salt: String(hubMemory.version),
-          password_hash: JSON.stringify(hubMemory.state),
-          algorithm: 'json-hub-v1',
+          password_hash: JSON.stringify({
+            __hub_state_v2: true,
+            state: hubMemory.state,
+            deletedIds: hubMemory.deletedIds || {},
+          }),
+          algorithm: 'json-hub-v2',
           updated_at: hubMemory.updatedAt,
         },
         { onConflict: 'id' }
@@ -911,6 +918,32 @@ export async function updateHubOrderPaymentState(params: {
   refundedAt?: string;
   refundReason?: string;
 }): Promise<any | null> {
+  if (!Array.isArray(hubMemory.state.orders) && serverSupabase) {
+    try {
+      const { data: vaultRow } = await serverSupabase
+        .from('admin_security_vault')
+        .select('password_salt, password_hash, updated_at')
+        .eq('id', 'hub_live_state')
+        .maybeSingle();
+      if (vaultRow?.password_hash) {
+        const parsedPayload = JSON.parse(vaultRow.password_hash);
+        if (parsedPayload && typeof parsedPayload === 'object') {
+          const nextState = parsedPayload.__hub_state_v2 ? parsedPayload.state : parsedPayload;
+          const nextDeleted = parsedPayload.__hub_state_v2 ? parsedPayload.deletedIds : hubMemory.deletedIds;
+          mergeDeletedIdsMap(nextDeleted);
+          hubMemory = {
+            version: Number(vaultRow.password_salt) || hubMemory.version,
+            updatedAt: vaultRow.updated_at || new Date().toISOString(),
+            lastActor: 'supabase_hub',
+            state: nextState || {},
+            deletedIds: hubMemory.deletedIds || {},
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
   if (!Array.isArray(hubMemory.state.orders)) {
     return null;
   }

@@ -1,6 +1,32 @@
 {
   "transactions": [
     {
+      "id": "tx-1794920884441-a54b51",
+      "order_id": "PF-TEST-991",
+      "order_code": "PF-TEST-991",
+      "order_type": "regular",
+      "invoice_id": "1e15e904-3421-4f53-a379-8fa55d635f30",
+      "provider": "zinipay",
+      "payment_method": "zinipay",
+      "amount": 350,
+      "currency": "BDT",
+      "status": "paid",
+      "customer_name": "Test User",
+      "customer_phone": "01711000000",
+      "payment_url": "https://secure.zinipay.com/pengufood/payment/1e15e904-3421-4f53-a379-8fa55d635f30",
+      "raw_response": {
+        "status": true,
+        "message": "Invoice created successfully.",
+        "payment_url": "https://secure.zinipay.com/pengufood/payment/1e15e904-3421-4f53-a379-8fa55d635f30",
+        "val_id": "cc4e890a-0f7c-4385-84d6-b695bade91f6"
+      },
+      "created_at": "2026-11-17T13:08:04.274Z",
+      "updated_at": "2026-11-17T13:08:04.461Z",
+      "transaction_id": "ZPMWKPJU99E294",
+      "verified_at": "2026-11-17T13:08:04.461Z",
+      "verified_by": "manual"
+    },
+    {
       "id": "tx-1794919049733-5c55b1",
       "order_id": "ord-cod1",
       "order_code": "PF-COD1",
@@ -197,6 +223,62 @@
   ],
   "auditLogs": [
     {
+      "transaction_id": "ZPMWKPJU99E294",
+      "invoice_id": "1e15e904-3421-4f53-a379-8fa55d635f30",
+      "order_id": "PF-TEST-991",
+      "order_code": "PF-TEST-991",
+      "event_type": "DUPLICATE_PAYMENT_BLOCKED",
+      "actor": "zinipay_webhook",
+      "previous_status": "paid",
+      "new_status": "paid",
+      "amount": 350,
+      "details": "Idempotency guard prevented duplicate confirmation for invoice 1e15e904-3421-4f53-a379-8fa55d635f30 (TrxID: ZPMWKPJU99E294)",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794920884480-01afcd",
+      "created_at": "2026-11-17T13:08:04.481Z"
+    },
+    {
+      "invoice_id": "1e15e904-3421-4f53-a379-8fa55d635f30",
+      "order_code": "UNKNOWN",
+      "event_type": "WEBHOOK_RECEIVED",
+      "actor": "zinipay_webhook",
+      "new_status": "true",
+      "amount": 0,
+      "details": "ZiniPay webhook (GET) received for invoice 1e15e904-3421-4f53-a379-8fa55d635f30 with status TRUE",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794920884479-3cec5e",
+      "created_at": "2026-11-17T13:08:04.479Z"
+    },
+    {
+      "transaction_id": "ZPMWKPJU99E294",
+      "invoice_id": "1e15e904-3421-4f53-a379-8fa55d635f30",
+      "order_id": "PF-TEST-991",
+      "order_code": "PF-TEST-991",
+      "event_type": "PAYMENT_VERIFIED_PAID",
+      "actor": "customer",
+      "previous_status": "pending",
+      "new_status": "paid",
+      "amount": 350,
+      "details": "Verified ZiniPay payment (ZINIPAY) via Manual Verification — TrxID: ZPMWKPJU99E294 for Order #PF-TEST-991 (৳350 BDT)",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794920884463-7a8ef0",
+      "created_at": "2026-11-17T13:08:04.463Z"
+    },
+    {
+      "invoice_id": "1e15e904-3421-4f53-a379-8fa55d635f30",
+      "order_id": "PF-TEST-991",
+      "order_code": "PF-TEST-991",
+      "event_type": "PAYMENT_INITIATED",
+      "actor": "customer",
+      "previous_status": "unpaid",
+      "new_status": "pending",
+      "amount": 350,
+      "details": "ZiniPay payment session initiated (REGULAR) for ৳350",
+      "ip_address": "127.0.0.1",
+      "id": "audit-1794920884444-b64345",
+      "created_at": "2026-11-17T13:08:04.444Z"
+    },
+    {
       "invoice_id": "862d5fc2-9786-43fe-a401-c1edb7144080",
       "order_code": "UNKNOWN",
       "event_type": "WEBHOOK_RECEIVED",
@@ -347,5 +429,7 @@
     }
   ],
   "slotHolds": [],
-  "consumedTrxIds": []
+  "consumedTrxIds": [
+    "ZPMWKPJU99E294"
+  ]
 }

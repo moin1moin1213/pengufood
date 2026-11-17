@@ -41,6 +41,15 @@ async function startServer() {
   // Mount the dedicated, isolated Backend API Service under /api
   app.use('/api', backendApiRouter);
 
+  // Catch body-parser / pre-router errors on /api/* as JSON (never HTML)
+  app.use('/api', (err: any, _req: Request, res: Response, _next: express.NextFunction) => {
+    const status = typeof err?.status === 'number' && err.status >= 400 ? err.status : 400;
+    res.status(status).json({
+      success: false,
+      message: err?.message || 'Invalid API request payload',
+    });
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath, { index: false }));

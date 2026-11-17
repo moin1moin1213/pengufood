@@ -6,6 +6,7 @@ import {
   getAllPaymentTransactions,
   getPreorderSlotsAvailability,
   getTransactionByInvoiceOrOrder,
+  hydratePaymentStoreFromSupabase,
   initiateOrderPayment,
   isRealZiniPayKeyConfigured,
   recordPaymentAuditLog,
@@ -153,7 +154,8 @@ paymentRouter.post(['/zinipay/create', '/create'], async (req: Request, res: Res
  * 3. GET /api/payments/invoice/:invoiceId
  * Returns invoice details for the ZiniPay checkout/verification screen (never exposes API keys).
  */
-paymentRouter.get('/invoice/:invoiceId', (req: Request, res: Response) => {
+paymentRouter.get('/invoice/:invoiceId', async (req: Request, res: Response) => {
+  await hydratePaymentStoreFromSupabase();
   const invoiceId = String(req.params.invoiceId || '').trim();
   const tx = getTransactionByInvoiceOrOrder(invoiceId);
   if (!tx) {
@@ -398,6 +400,7 @@ paymentRouter.all(['/zinipay/webhook', '/webhook'], async (req: Request, res: Re
  */
 paymentRouter.post(['/zinipay/refund', '/refund'], async (req: Request, res: Response) => {
   try {
+    await hydratePaymentStoreFromSupabase();
     const body = req.body || {};
     const invoiceId = body.invoiceId || body.invoice_id;
     const orderCode = body.orderCode || body.order_code;
@@ -454,7 +457,8 @@ paymentRouter.post(['/zinipay/refund', '/refund'], async (req: Request, res: Res
  * 7. GET /api/payments/transactions
  * Returns all ZiniPay & COD payment transactions and security audit logs for the Admin Dashboard.
  */
-paymentRouter.get('/transactions', (_req: Request, res: Response) => {
+paymentRouter.get('/transactions', async (_req: Request, res: Response) => {
+  await hydratePaymentStoreFromSupabase();
   const transactions = getAllPaymentTransactions();
   const auditLogs = getAllPaymentAuditLogs();
 
