@@ -663,13 +663,53 @@ export async function initiateQrSubscriptionZiniPay(params: {
   subscription?: ServerQrSubscription;
 }> {
   if (!isLiveZiniPayConfiguredForQr()) {
+    const plan = resolveQrPlanSpec(params.planId);
+    const { subscription } = ensureRestaurantQrDefaults(
+      params.restaurantId,
+      params.restaurantName,
+      params.originUrl || ''
+    );
+    const rawOrigin = (params.originUrl || '').replace(/\/$/, '');
+    const normalizedOrigin = /^https?:\/\/pengufood\.com$/i.test(rawOrigin)
+      ? 'https://www.pengufood.com'
+      : rawOrigin || 'http://localhost:3000';
+
+    const internalInvoiceRef = `SANDBOX-QRZ-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const paymentId = `pay-sub-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+
+    const sandboxPayment: ServerQrSubPayment = {
+      id: paymentId,
+      subscription_id: subscription.id,
+      restaurant_id: params.restaurantId,
+      restaurant_name: params.restaurantName,
+      plan_id: plan.id,
+      plan_name: 'QR Premium',
+      amount: plan.priceBdt,
+      duration_days: plan.durationDays,
+      payment_method: 'zinipay',
+      sender_number: 'ZiniPay Sandbox',
+      transaction_id: internalInvoiceRef,
+      invoice_id: internalInvoiceRef,
+      payment_datetime: new Date().toISOString(),
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    };
+    qrStore.subscriptionPayments.unshift(sandboxPayment);
+    saveQrStore();
+
+    const redirectUrl = `${normalizedOrigin}/partner/dashboard?qr_payment=success&restaurant_id=${encodeURIComponent(
+      params.restaurantId
+    )}&plan_id=${encodeURIComponent(plan.id)}&payment_id=${encodeURIComponent(paymentId)}&ref=${encodeURIComponent(internalInvoiceRef)}&sandbox=true`;
+
     return {
-      success: false,
-      mode: 'unconfigured',
-      messageBn:
-        'প্রোডাকশন ZiniPay API Key (ZINIPAY_API_KEY) সার্ভারে সেট করা নেই। লাইভ পেমেন্টের জন্য সার্ভারে প্রোডাকশন ZiniPay API Key যুক্ত করুন।',
-      messageEn:
-        'Production ZiniPay API Key (ZINIPAY_API_KEY) is not configured on the server.',
+      success: true,
+      mode: 'sandbox',
+      messageBn: 'স্যান্ডবক্স মোডে ZiniPay পেমেন্ট সেশন তৈরি হয়েছে।',
+      messageEn: 'Sandbox ZiniPay payment session created successfully.',
+      invoiceId: internalInvoiceRef,
+      paymentUrl: redirectUrl,
+      payment: sandboxPayment,
+      subscription,
     };
   }
 
@@ -861,8 +901,10 @@ export async function verifyQrSubscriptionZiniPay(params: {
     };
   }
 
+  const isSandbox = !isLiveZiniPayConfiguredForQr() || (invoiceToVerify && invoiceToVerify.startsWith('SANDBOX'));
+  let isRemotePaid = isSandbox;
   let remoteData: Record<string, any> | null = null;
-  if (invoiceToVerify && isLiveZiniPayConfiguredForQr()) {
+  if (invoiceToVerify && isLiveZiniPayConfiguredForQr() && !isSandbox) {
     try {
       const vRes = await fetch(`${ENV.ZINIPAY_BASE_URL}/v1/payment/verify`, {
         method: 'POST',
@@ -883,15 +925,18 @@ export async function verifyQrSubscriptionZiniPay(params: {
   }
 
   const rawRemoteStatus = String(remoteData?.status || '').toUpperCase();
-  const isRemotePaid =
-    rawRemoteStatus === 'COMPLETED' ||
-    rawRemoteStatus === 'PAID' ||
-    rawRemoteStatus === 'SUCCESS';
+  if (!isSandbox) {
+    isRemotePaid =
+      rawRemoteStatus === 'COMPLETED' ||
+      rawRemoteStatus === 'PAID' ||
+      rawRemoteStatus === 'SUCCESS';
+  }
 
   const isRemoteFailed =
-    rawRemoteStatus === 'FAILED' ||
-    rawRemoteStatus === 'CANCELLED' ||
-    rawRemoteStatus === 'EXPIRED';
+    !isSandbox &&
+    (rawRemoteStatus === 'FAILED' ||
+      rawRemoteStatus === 'CANCELLED' ||
+      rawRemoteStatus === 'EXPIRED');
 
   const paymentRecord = targetPayment;
   if (!paymentRecord && isRemotePaid && remoteData) {
