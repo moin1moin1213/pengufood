@@ -288,8 +288,22 @@ export async function reverseGeocodeOsm(lat: number, lng: number): Promise<strin
     );
     if (!res.ok) return null;
     const { data } = await safeResponseJson<any>(res);
-    if (data && data.display_name) {
-      return String(data.display_name);
+    if (data) {
+      if (data.address) {
+        const addr = data.address;
+        const parts = [
+          addr.village || addr.suburb || addr.hamlet || addr.neighbourhood || addr.road || addr.residential || addr.quarter,
+          addr.town || addr.city || addr.municipality || addr.county,
+          addr.state_district || addr.state,
+        ].filter(Boolean);
+
+        if (parts.length > 0) {
+          return parts.join(', ');
+        }
+      }
+      if (data.display_name) {
+        return String(data.display_name);
+      }
     }
     return null;
   } catch {

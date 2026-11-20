@@ -196,17 +196,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
 
     // Reverse Geocode via OpenStreetMap Nominatim (Free, No API Key)
     const osmAddress = await reverseGeocodeOsm(newCoords.latitude, newCoords.longitude);
-    if (osmAddress) {
-      if (overwriteAddress || !addressRef.current.trim()) {
-        setAddress(osmAddress);
+    const areaLabel = lang === 'bn' ? selectedArea?.name_bn : selectedArea?.name;
+    const cityLabel = lang === 'bn' ? selectedCity?.name_bn : selectedCity?.name;
+
+    let finalAddress = osmAddress;
+    if (!finalAddress || finalAddress.length < 4 || finalAddress.toLowerCase().includes('bangladesh')) {
+      finalAddress = [areaLabel, cityLabel, lang === 'bn' ? 'মঠবাড়িয়া, পিরোজপুর' : 'Mathbaria, Pirojpur'].filter(Boolean).join(', ');
+    } else {
+      // Ensure city/area is included if missing
+      if (cityLabel && !finalAddress.includes(cityLabel)) {
+        finalAddress = `${finalAddress}, ${cityLabel}`;
       }
-    } else if (overwriteAddress || !addressRef.current.trim()) {
-      const areaLabel = lang === 'bn' ? selectedArea?.name_bn : selectedArea?.name;
-      const cityLabel = lang === 'bn' ? selectedCity?.name_bn : selectedCity?.name;
-      const fallbackText = [areaLabel, cityLabel].filter(Boolean).join(', ');
-      if (fallbackText) {
-        setAddress(fallbackText);
-      }
+    }
+
+    if (overwriteAddress || !addressRef.current.trim()) {
+      setAddress(finalAddress);
     }
   };
 

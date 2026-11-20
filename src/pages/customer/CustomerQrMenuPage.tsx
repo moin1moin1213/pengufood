@@ -910,43 +910,7 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
                 </div>
               </div>
 
-              {/* Customer Info (Mandatory for Takeaway, Optional for Dine-in) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    {lang === 'bn' ? 'আপনার নাম' : 'Your Name'}{' '}
-                    {orderType === 'takeaway' && <span className="text-rose-500">*</span>}
-                  </label>
-                  <div className="relative">
-                    <User className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      required={orderType === 'takeaway'}
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder={lang === 'bn' ? 'নাম লিখুন' : 'Enter name'}
-                      className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    {lang === 'bn' ? 'মোবাইল নম্বর' : 'Mobile Number'}{' '}
-                    {orderType === 'takeaway' && <span className="text-rose-500">*</span>}
-                  </label>
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      required={orderType === 'takeaway'}
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="01XXXXXXXXX"
-                      className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono font-semibold"
-                    />
-                  </div>
-                </div>
-              </div>
+
 
               {/* Special Instructions */}
               <div>
@@ -966,95 +930,22 @@ export const CustomerQrMenuPage: React.FC<CustomerQrMenuPageProps> = ({
                 />
               </div>
 
-              {/* 2. Payment Method: Cash at Counter vs Online bKash Payment */}
-              <div className="space-y-2.5">
+              {/* Payment Method: Cash at Counter (Only) */}
+              <div className="space-y-2">
                 <label className="block text-xs font-black text-slate-700">
-                  {lang === 'bn' ? '২. পেমেন্ট মেথড নির্বাচন করুন' : '2. Select Payment Method'}
+                  {lang === 'bn' ? 'পেমেন্ট মেথড' : 'Payment Method'}
                 </label>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('cash_at_counter')}
-                  className={`w-full px-4 py-3 rounded-2xl border-2 flex items-center justify-between cursor-pointer ${
-                    paymentMethod === 'cash_at_counter'
-                      ? 'border-[#FF6B1A] bg-orange-50/40'
-                      : 'border-slate-200 bg-white'
-                  }`}
-                >
+                <div className="w-full px-4 py-3 rounded-2xl border-2 border-[#FF6B1A] bg-orange-50/40 flex items-center justify-between">
                   <span className="text-xs sm:text-sm font-extrabold text-[#202124] flex items-center gap-2">
                     <Banknote className="w-4 h-4 text-[#FF6B1A]" />
                     <span>
-                      {lang === 'bn'
-                        ? 'Cash at Counter (কাউন্টারে ক্যাশ পেমেন্ট)'
-                        : 'Cash at Counter'}
+                      {lang === 'bn' ? 'Cash at Counter (কাউন্টারে ক্যাশ পেমেন্ট)' : 'Cash at Counter'}
                     </span>
                   </span>
-                  <span
-                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center ${
-                      paymentMethod === 'cash_at_counter'
-                        ? 'bg-[#FF6B1A] border-[#FF6B1A] text-white'
-                        : 'border-slate-300'
-                    }`}
-                  >
-                    {paymentMethod === 'cash_at_counter' && <Check className="w-3.5 h-3.5" />}
+                  <span className="w-5 h-5 rounded-md bg-[#FF6B1A] text-white flex items-center justify-center">
+                    <Check className="w-3.5 h-3.5" />
                   </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('bkash_online')}
-                  className={`w-full px-4 py-3 rounded-2xl border-2 flex items-center justify-between cursor-pointer ${
-                    paymentMethod === 'bkash_online'
-                      ? 'border-pink-600 bg-pink-50/40'
-                      : 'border-slate-200 bg-white'
-                  }`}
-                >
-                  <span className="text-xs sm:text-sm font-extrabold text-[#202124] flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-pink-600" />
-                    <span>
-                      {lang === 'bn'
-                        ? 'Online bKash Payment (অনলাইন বিকাশ পেমেন্ট)'
-                        : 'Online bKash Payment'}
-                    </span>
-                  </span>
-                  <span
-                    className={`w-5 h-5 rounded-md border-2 flex items-center justify-center ${
-                      paymentMethod === 'bkash_online'
-                        ? 'bg-pink-600 border-pink-600 text-white'
-                        : 'border-slate-300'
-                    }`}
-                  >
-                    {paymentMethod === 'bkash_online' && <Check className="w-3.5 h-3.5" />}
-                  </span>
-                </button>
-
-                {paymentMethod === 'bkash_online' && (
-                  <div className="p-3.5 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2.5">
-                    <p className="text-xs font-bold text-pink-900">
-                      {lang === 'bn'
-                        ? `রেস্তোরাঁর বিকাশ নম্বরে (${merchantBkash}) ৳${cartSubtotal} পেমেন্ট করে নিচের তথ্য দিন:`
-                        : `Send ৳${cartSubtotal} via bKash to restaurant number (${merchantBkash}) and verify below:`}
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="tel"
-                        required
-                        value={bkashSender}
-                        onChange={(e) => setBkashSender(e.target.value)}
-                        placeholder={lang === 'bn' ? 'আপনার বিকাশ নম্বর' : 'Your bKash Number'}
-                        className="px-3 py-2 rounded-xl bg-white border border-pink-200 text-xs font-mono font-bold"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={bkashTrxId}
-                        onChange={(e) => setBkashTrxId(e.target.value.toUpperCase())}
-                        placeholder="Transaction ID (TrxID)"
-                        className="px-3 py-2 rounded-xl bg-white border border-pink-200 text-xs font-mono font-bold uppercase"
-                      />
-                    </div>
-                  </div>
-                )}
+                </div>
               </div>
 
               {/* Cart Items & Total Summary (0% Commission, ৳0 Delivery Charge) */}

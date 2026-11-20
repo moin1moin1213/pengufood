@@ -22,11 +22,14 @@ import {
   Download,
   Edit2,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Headphones,
   Home as HomeIcon,
   Info,
   LogOut,
+  Lock,
   MapPin,
   Menu,
   Navigation,
@@ -123,6 +126,36 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
   const [activeTab, setActiveTab] = useState<
     'home' | 'orders' | 'menu' | 'qr' | 'kitchen' | 'analytics' | 'wallet' | 'settings'
   >('home');
+  const [isKitchenLockModalOpen, setIsKitchenLockModalOpen] = useState(false);
+  const [pendingTabChange, setPendingTabChange] = useState<typeof activeTab | null>(null);
+  const [kitchenLockPassword, setKitchenLockPassword] = useState('');
+  const [kitchenLockError, setKitchenLockError] = useState('');
+  const [showKitchenPassword, setShowKitchenPassword] = useState(false);
+
+  const handleTabChange = (newTab: typeof activeTab) => {
+    if (activeTab === 'kitchen' && newTab !== 'kitchen' && activeStaffRole !== 'kitchen_staff') {
+      setPendingTabChange(newTab);
+      setKitchenLockPassword('');
+      setKitchenLockError('');
+      setIsKitchenLockModalOpen(true);
+      return;
+    }
+    setActiveTab(newTab);
+  };
+
+  const verifyKitchenUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    const correctPassword = restaurant?.account_password || '123456';
+    if (kitchenLockPassword.trim() !== correctPassword) {
+      setKitchenLockError('ভুল পাসওয়ার্ড! কিচেন প্যানেল থেকে বের হতে সঠিক পাসওয়ার্ড দিন।');
+      return;
+    }
+    setIsKitchenLockModalOpen(false);
+    if (pendingTabChange) {
+      setActiveTab(pendingTabChange);
+      setPendingTabChange(null);
+    }
+  };
   const [activeStaffRole, setActiveStaffRole] = useState<RestaurantStaffRole>('owner');
   const [qrBundle, setQrBundle] = useState<RestaurantQrBundleResponse | null>(null);
   const [qrInitialSubTab, setQrInitialSubTab] = useState<'tables' | 'orders' | 'subscription'>('tables');
@@ -4812,13 +4845,13 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
               ];
             })().map((tab) => {
               const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
+               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => {
-                    setActiveTab(tab.id);
+                    handleTabChange(tab.id);
                     if (typeof window !== 'undefined') {
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }
@@ -4845,6 +4878,82 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
             })}
           </div>
         </nav>
+      )}
+
+      {/* KITCHEN PANEL LOCKOUT UNLOCK MODAL */}
+      {isKitchenLockModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <h3 className="text-sm font-black text-slate-900">কিচেন প্যানেল লকআউট</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsKitchenLockModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              কিচেন প্যানেল থেকে বের হতে বা অন্য ট্যাবে যেতে অনুগ্রহ করে রেস্তোরাঁ পাসওয়ার্ড (পিন) দিন।
+            </p>
+
+            {kitchenLockError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{kitchenLockError}</span>
+              </div>
+            )}
+
+            <form onSubmit={verifyKitchenUnlock} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  রেস্তোরাঁ পাসওয়ার্ড *
+                </label>
+                <div className="relative">
+                  <input
+                    type={showKitchenPassword ? 'text' : 'password'}
+                    required
+                    autoFocus
+                    value={kitchenLockPassword}
+                    onChange={(e) => setKitchenLockPassword(e.target.value)}
+                    placeholder="পাসওয়ার্ড দিন (ডিফল্ট: 123456)"
+                    className="w-full pl-3 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-[#FF6B1A]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKitchenPassword((p) => !p)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showKitchenPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsKitchenLockModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#FF6B1A] text-white text-xs font-bold cursor-pointer"
+                >
+                  আনলক করুন
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

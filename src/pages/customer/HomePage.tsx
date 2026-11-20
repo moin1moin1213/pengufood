@@ -1,4 +1,5 @@
 import {
+  Bike,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -10,11 +11,15 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Smile,
+  Sparkles,
   Star,
   Store as StoreIcon,
+  Truck,
   Utensils,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollReveal } from '../../components/common/ScrollReveal';
@@ -335,42 +340,39 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
             </section>
           )}
 
-          {/* 3. জনপ্রিয় আইটেম / Recommended for you (Directly below Categories matching Home Reference) */}
-          {popularFoods.length > 0 && (
-            <ScrollReveal>
-              <section>
-                <div className="flex items-center justify-between mb-3.5">
-                  <h2 className="text-base sm:text-xl font-extrabold text-[#202124] flex items-center gap-2">
-                    <Star className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#FF6B1A]" />
-                    <span>
-                      {lang === 'bn' ? 'আপনার জন্য জনপ্রিয়' : 'Recommended for you'}
-                    </span>
-                  </h2>
-                  <button
-                    onClick={() => navigate('/popular')}
-                    className="text-xs sm:text-sm font-semibold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <span>{t('home.view_all')}</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+          {/* 3. Track Your Order Banner Card */}
+          <ScrollReveal yOffset={10}>
+            <div
+              onClick={() => navigate('/orders')}
+              className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-amber-50 via-orange-50 to-amber-100 p-4 sm:p-5 border border-orange-200/60 shadow-[0_6px_20px_-6px_rgba(255,107,26,0.15)] flex items-center justify-between cursor-pointer group hover:shadow-[0_10px_28px_-6px_rgba(255,107,26,0.25)] transition-all"
+            >
+              <div className="space-y-1.5 z-10">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FF6B1A] text-white text-[10px] font-bold">
+                  <Truck className="w-3 h-3" />
+                  <span>{lang === 'bn' ? 'লাইভ ট্র্যাকিং' : 'Live Tracking'}</span>
                 </div>
-
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-                  {popularFoods.map((food, idx) => (
-                    <ScrollReveal key={food.id} delayMs={Math.min(idx * 45, 220)} yOffset={16}>
-                      <FoodCard
-                        food={food}
-                        onSelect={onSelectFood}
-                        onSelectRestaurant={(restId) => navigate(`/restaurant/${restId}`)}
-                      />
-                    </ScrollReveal>
-                  ))}
+                <h3 className="text-sm sm:text-lg font-extrabold text-[#202124]">
+                  {lang === 'bn' ? 'আপনার অর্ডার ট্র্যাক করুন' : 'Track Your Order'}
+                </h3>
+                <p className="text-xs text-slate-600">
+                  {lang === 'bn' ? 'আপনার খাবার এখন কোথায় আছে জেনে নিন!' : 'Know where your food is!'}
+                </p>
+                <div className="pt-1">
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#FF6B1A] group-hover:translate-x-1 transition-transform">
+                    <span>{lang === 'bn' ? 'এখনই দেখুন' : 'Track Now'}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
                 </div>
-              </section>
-            </ScrollReveal>
-          )}
+              </div>
+              <div className="shrink-0 flex items-center gap-3">
+                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/90 p-2 shadow-sm flex items-center justify-center">
+                  <Bike className="w-10 h-10 sm:w-12 sm:h-12 text-[#FF6B1A] group-hover:scale-110 transition-transform" />
+                </div>
+              </div>
+            </div>
+          </ScrollReveal>
 
-          {/* 4. রেস্টুরেন্ট সমূহ (Featured Restaurants Horizontal Slider) */}
+          {/* 4. Popular Restaurants (Featured Restaurants Horizontal Slider) */}
           <ScrollReveal>
             <section className="space-y-3.5">
               <div className="flex items-center justify-between">
@@ -426,6 +428,206 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                 </div>
               )}
             </section>
+          </ScrollReveal>
+
+          {/* 5. 50% Discount on Delivery Charge! Banner */}
+          <ScrollReveal yOffset={10}>
+            <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#FF5500] via-[#FF620D] to-[#FF6B1A] p-4 sm:p-6 text-white shadow-[0_10px_30px_-8px_rgba(255,107,26,0.35)] flex items-center justify-between">
+              <div className="space-y-1 z-10 max-w-[65%]">
+                <span className="text-xs sm:text-sm font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full">
+                  {lang === 'bn' ? 'স্পেশাল অফার' : 'Special Discount'}
+                </span>
+                <h3 className="text-xl sm:text-3xl font-black tracking-tight">
+                  50% <span className="text-amber-200">Discount</span>
+                </h3>
+                <p className="text-xs sm:text-sm font-medium text-white/90">
+                  {lang === 'bn' ? 'ডেলিভারি চার্জে বিশাল ছাড়!' : 'on Delivery Charge!'}
+                </p>
+              </div>
+              <div className="shrink-0 z-10">
+                <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20 shadow-inner">
+                  <img
+                    src="/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png"
+                    alt="Megaphone Penguin"
+                    className="w-full h-full object-contain scale-125"
+                  />
+                </div>
+              </div>
+            </div>
+          </ScrollReveal>
+
+          {/* 6. Best Selling Foods */}
+          {popularFoods.length > 0 && (
+            <ScrollReveal>
+              <section className="space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base sm:text-xl font-extrabold text-[#202124] flex items-center gap-2">
+                    <Flame className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#FF6B1A]" />
+                    <span>
+                      {lang === 'bn' ? 'সেরা বিক্রীত খাবার' : 'Best Selling Foods'}
+                    </span>
+                  </h2>
+                  <button
+                    onClick={() => navigate('/popular')}
+                    className="text-xs sm:text-sm font-semibold text-[#FF6B1A] hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <span>{t('home.view_all')}</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                  {popularFoods.slice(0, 4).map((food, idx) => (
+                    <ScrollReveal key={food.id} delayMs={Math.min(idx * 45, 220)} yOffset={16}>
+                      <FoodCard
+                        food={food}
+                        onSelect={onSelectFood}
+                        onSelectRestaurant={(restId) => navigate(`/restaurant/${restId}`)}
+                      />
+                    </ScrollReveal>
+                  ))}
+                </div>
+              </section>
+            </ScrollReveal>
+          )}
+
+          {/* 7. New on PenguFood */}
+          <ScrollReveal>
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base sm:text-xl font-extrabold text-[#202124] flex items-center gap-2">
+                  <Sparkles className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#FF6B1A]" />
+                  <span>
+                    {lang === 'bn' ? 'নতুন রেস্তোরাঁ' : 'New on PenguFood'}
+                  </span>
+                </h2>
+              </div>
+
+              <div className="space-y-4 sm:space-y-6">
+                {displayRestaurants.slice(0, 3).map((rest) => {
+                  const restName = lang === 'bn' ? rest.name_bn : rest.name;
+                  const catText = rest.restaurant_category || (lang === 'bn' ? 'রেস্তোরাঁ ও ক্যাফে' : 'Restaurant & Cafe');
+                  return (
+                    <div
+                      key={rest.id}
+                      onClick={() => navigate(`/restaurant/${rest.id}`)}
+                      className="bg-white rounded-3xl overflow-hidden shadow-[0_10px_30px_-8px_rgba(15,23,42,0.08)] hover:shadow-[0_16px_40px_-10px_rgba(255,107,26,0.2)] transition-all duration-300 cursor-pointer group"
+                    >
+                      <div className="relative w-full h-48 sm:h-64 overflow-hidden bg-slate-100">
+                        <img
+                          src={rest.image_url}
+                          alt={restName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                          }}
+                          className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full bg-white/90 backdrop-blur-xs shadow-md flex items-center justify-center text-slate-700 hover:text-rose-500 transition-colors"
+                          aria-label="Favorite"
+                        >
+                          <Heart className="w-5 h-5" />
+                        </button>
+                      </div>
+                      <div className="p-4 sm:p-5 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-base sm:text-lg font-black text-slate-900 group-hover:text-[#FF6B1A] transition-colors">
+                            {restName}
+                          </h3>
+                          <div className="flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full shrink-0">
+                            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                            <span>{rest.rating || 4.5}</span>
+                            <span className="text-slate-400 font-normal">({rest.review_count || '1.5k+'})</span>
+                          </div>
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-500 font-medium flex items-center gap-2">
+                          <span>{rest.delivery_time || '20-30 min'}</span>
+                          <span>•</span>
+                          <span>৳</span>
+                          <span>•</span>
+                          <span>{catText}</span>
+                        </p>
+                        {((rest.discount_percent || 0) > 0) && (
+                          <div className="pt-1">
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-600 text-xs font-bold">
+                              <span>🔥</span>
+                              <span>
+                                {lang === 'bn'
+                                  ? `${rest.discount_percent}% পর্যন্ত ছাড়`
+                                  : `${rest.discount_percent}% OFF`}
+                              </span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </ScrollReveal>
+
+          {/* 8. Feature Badges Strip */}
+          <ScrollReveal yOffset={10}>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-gradient-to-r from-amber-50/80 via-orange-50/60 to-amber-50/80 p-4 sm:p-5 rounded-3xl border border-orange-100/80 shadow-[0_4px_16px_-4px_rgba(15,23,42,0.05)]">
+              <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                  <Zap className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                    {lang === 'bn' ? 'দ্রুত ডেলিভারি' : 'Fast Delivery'}
+                  </h4>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {lang === 'bn' ? 'নির্ধারিত এলাকায় দ্রুততম সময়ে' : 'Within Your Area'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                    {lang === 'bn' ? 'নিরাপদ পেমেন্ট' : 'Safe Payments'}
+                  </h4>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {lang === 'bn' ? 'ক্যাশ অন ডেলিভারি' : '100% Secure COD'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                  <Phone className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                    {lang === 'bn' ? '২৪/৭ সাপোর্ট' : '24/7 Support'}
+                  </h4>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {lang === 'bn' ? 'হটলাইন ও হোয়াটসঅ্যাপ' : 'Always Here'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 bg-white p-3 rounded-2xl shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                  <Smile className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-extrabold text-slate-900 truncate">
+                    {lang === 'bn' ? 'সুলভ মূল্য' : 'Affordable Delivery'}
+                  </h4>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {lang === 'bn' ? 'স্বল্পতম ডেলিভারি চার্জ' : 'Best Rates'}
+                  </p>
+                </div>
+              </div>
+            </div>
           </ScrollReveal>
         </div>
       </div>

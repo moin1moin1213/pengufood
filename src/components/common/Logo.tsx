@@ -62,11 +62,11 @@ export const Logo: React.FC<LogoProps> = ({
     >
       <div className="relative shrink-0 flex items-center justify-center">
         <img
-          src="/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png"
+          src="/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png"
           alt="PenguFood Logo Mascot"
           className={`${iconSizes[size]} object-contain drop-shadow-sm group-hover:scale-105 transition-transform duration-200`}
           onError={(e) => {
-            // Fallback to square logo
+            // Fallback
             (e.target as HTMLImageElement).src = '/assets/aistudio/20261025_154748_5f8d8822.png';
           }}
         />
