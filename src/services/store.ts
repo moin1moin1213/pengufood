@@ -3643,6 +3643,17 @@ export const Store = {
 
     data.orders.unshift(newOrder);
     data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
+
+    // Award +50 PenguPoints to customer on order placement
+    const customerPhone = String(newOrder.customer_phone || '').trim().replace(/[-\s+]/g, '');
+    const custProfile = (data.profiles || []).find(
+      (p) => String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)) || p.id === newOrder.customer_id
+    );
+    if (custProfile) {
+      custProfile.points = (custProfile.points ?? 100) + 50;
+      custProfile.updated_at = now;
+    }
+
     saveLocalData(data);
     pushToBackendHub(data, 'ORDER_CREATED', true);
 

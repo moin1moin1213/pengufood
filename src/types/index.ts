@@ -40,6 +40,8 @@ export interface Profile {
   last_active_at?: string;
   created_at: string;
   updated_at?: string;
+  points?: number;
+  claimed_vouchers?: any[];
 }
 
 export type RestaurantCardLayout = 'overlay' | 'split' | 'circle' | 'compact' | 'offer';

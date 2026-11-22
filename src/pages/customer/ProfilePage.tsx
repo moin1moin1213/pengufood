@@ -136,6 +136,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   );
   const [editAvatar, setEditAvatar] = useState(currentUser?.avatar_url || '');
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [claimedSuccessVoucher, setClaimedSuccessVoucher] = useState<any | null>(null);
 
   useEffect(() => {
     if (currentUser) {
@@ -159,6 +160,63 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
   const myOrdersCount = Store.getCustomerVisibleOrders(currentUser).length;
   const userPoints = (currentUser as any)?.points ?? 650;
+  const claimedVouchers = (currentUser as any)?.claimed_vouchers || [];
+
+  const handleClaimReward = (rew: {
+    id: string;
+    titleBn: string;
+    titleEn: string;
+    points: number;
+    code: string;
+    discountType: 'fixed' | 'free_delivery';
+    discountValue: number;
+    minOrder: number;
+  }) => {
+    if (!isLoggedIn || !currentUser) {
+      setActiveView('auth');
+      return;
+    }
+    if (userPoints < rew.points) {
+      alert(
+        lang === 'bn'
+          ? `পর্যাপ্ত পেঙ্গুপয়েন্টস নেই! এই রিওয়ার্ড পেতে আরও ${rew.points - userPoints} পয়েন্ট প্রয়োজন।`
+          : `Not enough PenguPoints! You need ${rew.points - userPoints} more points.`
+      );
+      return;
+    }
+    const newPoints = userPoints - rew.points;
+    const uniqueCode = `${rew.code}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const newVoucher = {
+      id: `v-${Date.now()}`,
+      code: uniqueCode,
+      titleBn: rew.titleBn,
+      titleEn: rew.titleEn,
+      discountType: rew.discountType,
+      discountValue: rew.discountValue,
+      minOrder: rew.minOrder,
+      claimedAt: new Date().toISOString(),
+      used: false,
+    };
+
+    Store.savePromotion({
+      id: `promo-${Date.now()}`,
+      code: uniqueCode,
+      title: rew.titleEn,
+      title_bn: rew.titleBn,
+      discount_type: rew.discountType,
+      discount_value: rew.discountValue,
+      min_order: rew.minOrder,
+      is_active: true,
+      created_at: new Date().toISOString(),
+    });
+
+    updateCurrentUser({
+      points: newPoints,
+      claimed_vouchers: [...claimedVouchers, newVoucher],
+    });
+
+    setClaimedSuccessVoucher(newVoucher);
+  };
 
   const formatAuthError = (msg?: string, fallbackBn = 'ব্যর্থ হয়েছে', fallbackEn = 'Action failed') => {
     if (!msg) return lang === 'bn' ? fallbackBn : fallbackEn;
@@ -639,7 +697,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'rewards') {
     return (
-      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6 relative">
         <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
@@ -682,10 +740,56 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             <div className="pt-2 border-t border-white/20 flex items-center justify-between text-xs text-amber-50">
               <span>{lang === 'bn' ? 'পরবর্তী টার্গেট: ১০০০ পয়েন্ট' : 'Next Milestone: 1000 pts'}</span>
               <span className="font-bold font-mono">
-                {lang === 'bn' ? '৩৫০ পয়েন্ট বাকি' : '350 pts left'}
+                {lang === 'bn' ? `${Math.max(0, 1000 - userPoints)} পয়েন্ট বাকি` : `${Math.max(0, 1000 - userPoints)} pts left`}
               </span>
             </div>
           </div>
+
+          {/* Claimed Vouchers Section */}
+          {claimedVouchers.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-sm font-extrabold text-slate-900 px-1 flex items-center justify-between">
+                <span>{lang === 'bn' ? 'আপনার রিডিম করা কুপনসমূহ' : 'Your Claimed Vouchers'}</span>
+                <span className="text-xs font-mono font-bold text-[#FF6B1A] bg-orange-100 px-2 py-0.5 rounded-full">
+                  {claimedVouchers.length}
+                </span>
+              </h3>
+              <div className="space-y-2.5">
+                {claimedVouchers.map((v: any) => (
+                  <div key={v.id} className="bg-gradient-to-r from-orange-50 to-amber-50 p-4 rounded-2xl border border-orange-200 flex items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
+                        <Gift className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-extrabold text-slate-900">
+                          {lang === 'bn' ? v.titleBn : v.titleEn}
+                        </h4>
+                        <div className="flex items-center gap-2 mt-1">
+                          <span className="text-xs font-mono font-extrabold text-[#FF6B1A] bg-white px-2 py-0.5 rounded border border-orange-200">
+                            {v.code}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {lang === 'bn' ? 'কার্টে ব্যবহার করুন' : 'Use in Cart'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(v.code);
+                        alert(lang === 'bn' ? `কুপন কোড ${v.code} কপি করা হয়েছে!` : `Voucher code ${v.code} copied!`);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-white text-[#FF6B1A] hover:bg-[#FF6B1A] hover:text-white text-xs font-bold transition-all shadow-xs cursor-pointer border border-orange-200"
+                    >
+                      {lang === 'bn' ? 'কপি করুন' : 'Copy'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3">
             <h3 className="text-sm font-extrabold text-slate-900 px-1">
@@ -693,9 +797,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </h3>
 
             {[
-              { id: 'r1', titleBn: '৳১০০ ক্যাশব্যাক ভাউচার', titleEn: '৳100 Cashback Voucher', points: 1000, descBn: 'যেকোনো রেস্তোরাঁ অর্ডারে প্রযোজ্য (সর্বনিম্ন অর্ডার ৳৫০০)', descEn: 'Valid on orders over ৳500' },
-              { id: 'r2', titleBn: 'ফ্রি ডেলিভারি কুপন', titleEn: 'Free Delivery Coupon', points: 500, descBn: 'সম্পূর্ণ ডেলিভারি চার্জ ফ্রি', descEn: 'Zero delivery charge on your next order' },
-              { id: 'r3', titleBn: '৳২৫০ ডিসকাউন্ট কুপন', titleEn: '৳250 Discount Voucher', points: 2000, descBn: 'বড় অর্ডারে ইনস্ট্যান্ট ছাড়', descEn: 'Instant discount on family meals' },
+              { id: 'r1', titleBn: '৳১০০ ক্যাশব্যাক ভাউচার', titleEn: '৳100 Cashback Voucher', points: 1000, descBn: 'যেকোনো রেস্তোরাঁ অর্ডারে প্রযোজ্য (সর্বনিম্ন অর্ডার ৳৫০০)', descEn: 'Valid on orders over ৳500', code: 'PENGU100', discountType: 'fixed' as const, discountValue: 100, minOrder: 500 },
+              { id: 'r2', titleBn: 'ফ্রি ডেলিভারি কুপন', titleEn: 'Free Delivery Coupon', points: 500, descBn: 'সম্পূর্ণ ডেলিভারি চার্জ ফ্রি (সর্বনিম্ন অর্ডার ৳২০০)', descEn: 'Zero delivery charge on your next order', code: 'FREEDEL', discountType: 'free_delivery' as const, discountValue: 0, minOrder: 200 },
+              { id: 'r3', titleBn: '৳২৫০ ডিসকাউন্ট কুপন', titleEn: '৳250 Discount Voucher', points: 2000, descBn: 'বড় অর্ডারে ইনস্ট্যান্ট ছাড় (সর্বনিম্ন অর্ডার ৳১০০০)', descEn: 'Instant discount on family meals', code: 'PENGU250', discountType: 'fixed' as const, discountValue: 250, minOrder: 1000 },
             ].map((rew) => {
               const canClaim = userPoints >= rew.points;
               return (
@@ -720,13 +824,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                   <button
                     type="button"
                     disabled={!canClaim}
-                    onClick={() => {
-                      alert(
-                        lang === 'bn'
-                          ? 'অভিনন্দন! রিওয়ার্ড সফলভাবে রিডিম হয়েছে।'
-                          : 'Congratulations! Reward redeemed successfully.'
-                      );
-                    }}
+                    onClick={() => handleClaimReward(rew)}
                     className={`px-4 py-2.5 rounded-full text-xs font-extrabold transition-all shrink-0 cursor-pointer ${
                       canClaim
                         ? 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white shadow-[0_6px_16px_-4px_rgba(255,107,26,0.4)]'
@@ -740,6 +838,57 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             })}
           </div>
         </div>
+
+        {/* Success Modal Popup when a voucher is successfully claimed */}
+        {claimedSuccessVoucher && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+            <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl relative overflow-hidden">
+              <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-inner">
+                <Check className="w-8 h-8 stroke-[3]" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-lg font-black text-slate-900">
+                  {lang === 'bn' ? 'অভিনন্দন! রিওয়ার্ড সফলভাবে রিডিম হয়েছে' : 'Reward Claimed Successfully!'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {lang === 'bn' ? 'আপনার কুপন কোড নিচে দেওয়া হলো। কার্টে এটি ব্যবহার করুন:' : 'Use this coupon code in your cart during checkout:'}
+                </p>
+              </div>
+
+              <div className="bg-orange-50 border border-orange-200 p-3.5 rounded-2xl">
+                <span className="text-xl font-black font-mono text-[#FF6B1A] tracking-wider">
+                  {claimedSuccessVoucher.code}
+                </span>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  {lang === 'bn' ? claimedSuccessVoucher.titleBn : claimedSuccessVoucher.titleEn}
+                </p>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(claimedSuccessVoucher.code);
+                    alert(lang === 'bn' ? 'কোড কপি করা হয়েছে!' : 'Code copied to clipboard!');
+                  }}
+                  className="flex-1 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold transition-colors cursor-pointer"
+                >
+                  {lang === 'bn' ? 'কোড কপি করুন' : 'Copy Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClaimedSuccessVoucher(null);
+                    navigate('/cart');
+                  }}
+                  className="flex-1 py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold transition-colors shadow-md cursor-pointer"
+                >
+                  {lang === 'bn' ? 'কার্টে যান' : 'Go to Cart'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1069,64 +1218,106 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
         )}
 
         {/* 2. PenguPoints Card (Directly below profile card) */}
-        <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-100 p-5 rounded-3xl border border-orange-200/60 shadow-[0_6px_24px_-6px_rgba(255,107,26,0.12)] relative overflow-hidden flex items-center justify-between gap-4">
-          <div className="space-y-2 z-10 flex-1">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
-                <Trophy className="w-3.5 h-3.5" />
+        {isLoggedIn && currentUser ? (
+          <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-100 p-5 rounded-3xl border border-orange-200/60 shadow-[0_6px_24px_-6px_rgba(255,107,26,0.12)] relative overflow-hidden flex items-center justify-between gap-4">
+            <div className="space-y-2 z-10 flex-1">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                  <Trophy className="w-3.5 h-3.5" />
+                </div>
+                <span className="text-xs font-extrabold text-slate-800 tracking-wide">
+                  {lang === 'bn' ? 'পেঙ্গুপয়েন্টস' : 'PenguPoints'}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  {lang === 'bn' ? 'অ্যাক্টিভ' : 'Active'}
+                </span>
               </div>
-              <span className="text-xs font-extrabold text-slate-800 tracking-wide">
-                {lang === 'bn' ? 'পেঙ্গুপয়েন্টস' : 'PenguPoints'}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                {lang === 'bn' ? 'অ্যাক্টিভ' : 'Active'}
-              </span>
+
+              <div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-3xl font-black text-slate-900 font-mono tracking-tight">{userPoints}</span>
+                  <span className="text-sm font-extrabold text-slate-700">{lang === 'bn' ? 'পয়েন্টস' : 'Points'}</span>
+                </div>
+              </div>
+
+              {/* Progress bar */}
+              <div className="space-y-1">
+                <div className="w-full h-2 rounded-full bg-orange-200/70 overflow-hidden">
+                  <div
+                    className="h-full bg-[#FF6B1A] rounded-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, (userPoints / 1000) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-[11px] font-bold text-slate-600">
+                  {lang === 'bn'
+                    ? `৳১০০ রিওয়ার্ড পেতে আর ${Math.max(0, 1000 - userPoints)} পয়েন্ট প্রয়োজন`
+                    : `${Math.max(0, 1000 - userPoints)} more points to unlock ৳100 reward`}
+                </p>
+              </div>
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveView('rewards')}
+                  className="px-4 py-2 rounded-full bg-white hover:bg-orange-50 text-[#FF6B1A] text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <span>{lang === 'bn' ? 'রিওয়ার্ডস দেখুন' : 'View Rewards'}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
-            <div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-3xl font-black text-slate-900 font-mono tracking-tight">{userPoints}</span>
-                <span className="text-sm font-extrabold text-slate-700">{lang === 'bn' ? 'পয়েন্টস' : 'Points'}</span>
-              </div>
-            </div>
-
-            {/* Progress bar */}
-            <div className="space-y-1">
-              <div className="w-full h-2 rounded-full bg-orange-200/70 overflow-hidden">
-                <div
-                  className="h-full bg-[#FF6B1A] rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, (userPoints / 1000) * 100)}%` }}
+            <div className="shrink-0 z-10 hidden sm:block">
+              <div className="w-24 h-24 rounded-full bg-white/80 p-2 shadow-inner flex items-center justify-center">
+                <img
+                  src={MASCOT_AVATAR_URL}
+                  alt="PenguPoints"
+                  className="w-full h-full object-contain scale-110"
                 />
               </div>
-              <p className="text-[11px] font-bold text-slate-600">
+            </div>
+          </div>
+        ) : (
+          <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-100 p-5 rounded-3xl border border-orange-200/60 shadow-[0_6px_24px_-6px_rgba(255,107,26,0.12)] relative overflow-hidden flex items-center justify-between gap-4">
+            <div className="space-y-2.5 z-10 flex-1">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                  <Trophy className="w-3.5 h-3.5" />
+                </div>
+                <span className="text-xs font-extrabold text-slate-800 tracking-wide">
+                  {lang === 'bn' ? 'পেঙ্গুপয়েন্টস ও রিওয়ার্ডস' : 'PenguPoints & Rewards'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 font-medium">
                 {lang === 'bn'
-                  ? `৳১০০ রিওয়ার্ড পেতে আর ${Math.max(0, 1000 - userPoints)} পয়েন্ট প্রয়োজন`
-                  : `${Math.max(0, 1000 - userPoints)} more points to unlock ৳100 reward`}
+                  ? 'লগইন করুন এবং প্রতিটি অর্ডারে পেঙ্গুপয়েন্টস অর্জন করে ফ্রি ভাউচার ও ডিসকাউন্ট উপভোগ করুন।'
+                  : 'Sign in to earn PenguPoints on every order and unlock free vouchers & discounts.'}
               </p>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setActiveView('auth');
+                  }}
+                  className="px-4 py-2 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold shadow-sm inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <span>{lang === 'bn' ? 'লগইন বা সাইন আপ করুন' : 'Login / Register'}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setActiveView('rewards')}
-                className="px-4 py-2 rounded-full bg-white hover:bg-orange-50 text-[#FF6B1A] text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
-              >
-                <span>{lang === 'bn' ? 'রিওয়ার্ডস দেখুন' : 'View Rewards'}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+            <div className="shrink-0 z-10 hidden sm:block">
+              <div className="w-24 h-24 rounded-full bg-white/80 p-2 shadow-inner flex items-center justify-center">
+                <img
+                  src={MASCOT_AVATAR_URL}
+                  alt="PenguPoints"
+                  className="w-full h-full object-contain scale-110"
+                />
+              </div>
             </div>
           </div>
-
-          <div className="shrink-0 z-10 hidden sm:block">
-            <div className="w-24 h-24 rounded-full bg-white/80 p-2 shadow-inner flex items-center justify-center">
-              <img
-                src={MASCOT_AVATAR_URL}
-                alt="PenguPoints"
-                className="w-full h-full object-contain scale-110"
-              />
-            </div>
-          </div>
-        </div>
+        )}
 
         {/* 3. Quick Access Icon Grid (4 columns, icon-only) */}
         <div className="grid grid-cols-4 gap-3">

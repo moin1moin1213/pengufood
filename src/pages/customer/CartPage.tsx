@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useState } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Store } from '../../services/store';
@@ -25,6 +26,7 @@ interface CartPageProps {
 
 export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
   const { lang, t, formatPrice } = useLanguage();
+  const { currentUser } = useAuth();
   const {
     items,
     subtotal,
@@ -377,6 +379,32 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                       </span>
                     </button>
                   ))}
+                </div>
+              )}
+
+              {/* User's Claimed PenguPoints Vouchers */}
+              {currentUser && ((currentUser as any)?.claimed_vouchers || []).length > 0 && !appliedPromo && (
+                <div className="pt-2 border-t border-orange-100 space-y-1.5">
+                  <span className="text-[11px] font-extrabold text-[#FF6B1A] flex items-center gap-1">
+                    <Ticket className="w-3.5 h-3.5" />
+                    <span>{lang === 'bn' ? 'আপনার রিডিম করা পেঙ্গুপয়েন্টস কুপনসমূহ:' : 'Your Claimed Token Vouchers:'}</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {((currentUser as any)?.claimed_vouchers || []).map((v: any) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => handleApplyPromo(v.code)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-extrabold transition-colors cursor-pointer shadow-xs"
+                      >
+                        <Tag className="w-3 h-3 text-[#FF6B1A]" />
+                        <span className="font-mono">{v.code}</span>
+                        <span className="text-slate-700 font-normal">
+                          ({lang === 'bn' ? v.titleBn : v.titleEn})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
