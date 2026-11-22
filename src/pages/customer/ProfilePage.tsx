@@ -1,12 +1,15 @@
 import {
   ArrowLeft,
+  Award,
   Camera,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
   Eye,
   EyeOff,
   FileText,
+  Gift,
   Globe,
   Headphones,
   Heart,
@@ -24,6 +27,7 @@ import {
   Save,
   ShieldCheck,
   Sparkles,
+  Trophy,
   Trash2,
   User,
   UserPlus,
@@ -48,7 +52,8 @@ type ProfileSubView =
   | 'privacy_policy'
   | 'about_us'
   | 'terms'
-  | 'support';
+  | 'support'
+  | 'rewards';
 
 const MASCOT_AVATAR_URL = '/assets/aistudio/file_00000000f0dc82089e50a4110908cc57_dfba1997.png';
 
@@ -122,7 +127,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const [resetNotice, setResetNotice] = useState('');
   const [resetResendCooldown, setResetResendCooldown] = useState(0);
 
-  // Profile edit state when logged in (NEVER stores or pre-fills any password)
+  // Profile edit state when logged in
   const [editName, setEditName] = useState(currentUser?.full_name || '');
   const [editPhone, setEditPhone] = useState(currentUser?.phone || '');
   const [editAddress, setEditAddress] = useState(currentUser?.address || '');
@@ -153,6 +158,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const whatsappNumber = settings.whatsapp_number || '01813097020';
 
   const myOrdersCount = Store.getCustomerVisibleOrders(currentUser).length;
+  const userPoints = (currentUser as any)?.points ?? 650;
 
   const formatAuthError = (msg?: string, fallbackBn = 'ব্যর্থ হয়েছে', fallbackEn = 'Action failed') => {
     if (!msg) return lang === 'bn' ? fallbackBn : fallbackEn;
@@ -364,7 +370,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
       await syncResetCustomerPasswordLocal(resetPhone, nextPass);
 
-      // Always require fresh login after Forgot Password reset
       if (isLoggedIn) {
         logout();
       }
@@ -456,9 +461,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   // ============================================================================
   if (activeView === 'edit_profile' && isLoggedIn && currentUser) {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
-          {/* Top Navigation Bar */}
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -480,9 +484,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </div>
           </div>
 
-          {/* Edit Form Card */}
           <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-6">
-            {/* Avatar Photo Editor */}
             <div className="flex flex-col items-center justify-center pt-1 pb-2 border-b border-slate-100">
               <div className="relative group">
                 <div
@@ -500,7 +502,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                   )}
                 </div>
 
-                {/* Camera / Pencil Badge on Profile Image */}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -528,16 +529,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                   <Pencil className="w-3 h-3" />
                   <span>{lang === 'bn' ? 'প্রোফাইল ছবি যুক্ত/পরিবর্তন করুন' : 'Change Profile Photo'}</span>
                 </button>
-                {editAvatar && (
-                  <button
-                    type="button"
-                    onClick={() => setEditAvatar('')}
-                    className="text-xs font-semibold text-red-500 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>{lang === 'bn' ? 'মুছুন' : 'Remove'}</span>
-                  </button>
-                )}
               </div>
             </div>
 
@@ -589,9 +580,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  {lang === 'bn'
-                    ? 'ডিফল্ট ডেলিভারি এলাকা'
-                    : 'Default Delivery Area'}
+                  {lang === 'bn' ? 'ডিফল্ট ডেলিভারি এলাকা' : 'Default Delivery Area'}
                 </label>
                 <div className="relative">
                   <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
@@ -611,19 +600,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  {lang === 'bn'
-                    ? 'পূর্ণ ডেলিভারি ঠিকানা (বাসা/রোড/ল্যান্ডমার্ক)'
-                    : 'Full Delivery Address (House/Road/Landmark)'}
+                  {lang === 'bn' ? 'পূর্ণ ডেলিভারি ঠিকানা (বাসা/রোড/ল্যান্ডমার্ক)' : 'Full Delivery Address'}
                 </label>
                 <textarea
                   rows={3}
                   value={editAddress}
                   onChange={(e) => setEditAddress(e.target.value)}
-                  placeholder={
-                    lang === 'bn'
-                      ? 'আপনার বাসার ঠিকানা বা পরিচিত ল্যান্ডমার্ক লিখুন...'
-                      : 'Enter your detailed delivery address...'
-                  }
+                  placeholder={lang === 'bn' ? 'আপনার বাসার ঠিকানা বা পরিচিত ল্যান্ডমার্ক লিখুন...' : 'Enter your detailed delivery address...'}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
                 />
               </div>
@@ -652,232 +635,109 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   }
 
   // ============================================================================
-  // SUB-VIEW 1B: FORGOT PASSWORD VIA SMS OTP
+  // SUB-VIEW 1C: REWARDS SCREEN (PenguPoints Redemption)
   // ============================================================================
-  if (activeView === 'forgot_password') {
+  if (activeView === 'rewards') {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
-        <div className="max-w-md mx-auto px-4 sm:px-6 space-y-4">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setActiveView(isLoggedIn ? 'edit_profile' : 'auth')}
+              onClick={() => setActiveView('main')}
               className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
-              aria-label="Back"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                {lang === 'bn' ? 'পাসওয়ার্ড রিসেট (SMS OTP)' : 'Reset Password (SMS OTP)'}
+                {lang === 'bn' ? 'পেঙ্গুপয়েন্টস ও রিওয়ার্ডস' : 'PenguPoints & Rewards'}
               </h1>
               <p className="text-xs text-slate-500">
                 {lang === 'bn'
-                  ? 'মোবাইলে OTP কোড দিয়ে নতুন পাসওয়ার্ড সেট করুন'
-                  : 'Verify your mobile via SMS OTP to set a new password'}
+                  ? 'পয়েন্ট জমিয়ে ফ্রি খাবার ও ক্যাশব্যাক ভাউচার রিডিম করুন'
+                  : 'Redeem your earned points for delicious meals and discount vouchers'}
               </p>
             </div>
           </div>
 
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
-            <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-              <div className="w-11 h-11 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
-                <KeyRound className="w-5 h-5" />
+          <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 p-6 rounded-3xl text-white shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-6 h-6 text-amber-200" />
+                <span className="text-xs font-extrabold tracking-wider uppercase bg-white/20 px-3 py-1 rounded-full">
+                  {lang === 'bn' ? 'টোটাল ব্যালেন্স' : 'Total Balance'}
+                </span>
               </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                  {resetStep === 'phone'
-                    ? lang === 'bn'
-                      ? 'ধাপ ১: মোবাইল নম্বর দিন'
-                      : 'Step 1: Enter Mobile Number'
-                    : resetStep === 'otp'
-                    ? lang === 'bn'
-                      ? 'ধাপ ২: OTP কোড যাচাই'
-                      : 'Step 2: Verify OTP Code'
-                    : lang === 'bn'
-                    ? 'ধাপ ৩: নতুন পাসওয়ার্ড সেট'
-                    : 'Step 3: Set New Password'}
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  {resetStep === 'phone'
-                    ? lang === 'bn'
-                      ? 'আপনার নিবন্ধিত নম্বরে ৬ ডিজিটের ওটিপি এসএমএস পাঠানো হবে'
-                      : 'We will send a 6-digit SMS OTP to your registered phone'
-                    : resetStep === 'otp'
-                    ? `${resetPhone} ${lang === 'bn' ? 'নম্বরে পাঠানো ৬ ডিজিটের কোডটি লিখুন' : 'OTP sent'}`
-                    : lang === 'bn'
-                    ? 'নতুন পাসওয়ার্ড সেভ করে পুনরায় লগইন করুন'
-                    : 'Save your new password and log in again'}
-                </p>
-              </div>
+              <span className="px-3 py-1 rounded-full bg-emerald-500/90 text-white text-xs font-bold">
+                ● {lang === 'bn' ? 'অ্যাক্টিভ' : 'Active'}
+              </span>
             </div>
+            <div>
+              <h2 className="text-4xl font-black tracking-tight font-mono">{userPoints}</h2>
+              <p className="text-sm font-bold text-amber-100 mt-0.5">
+                {lang === 'bn' ? 'পেঙ্গুপয়েন্টস উপলব্ধ' : 'PenguPoints Available'}
+              </p>
+            </div>
+            <div className="pt-2 border-t border-white/20 flex items-center justify-between text-xs text-amber-50">
+              <span>{lang === 'bn' ? 'পরবর্তী টার্গেট: ১০০০ পয়েন্ট' : 'Next Milestone: 1000 pts'}</span>
+              <span className="font-bold font-mono">
+                {lang === 'bn' ? '৩৫০ পয়েন্ট বাকি' : '350 pts left'}
+              </span>
+            </div>
+          </div>
 
-            {resetNotice && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                <span>{resetNotice}</span>
-              </div>
-            )}
+          <div className="space-y-3">
+            <h3 className="text-sm font-extrabold text-slate-900 px-1">
+              {lang === 'bn' ? 'উপলব্ধ রিওয়ার্ডস ও ভাউচার' : 'Available Rewards & Vouchers'}
+            </h3>
 
-            {resetError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                {resetError}
-              </div>
-            )}
-
-            {resetStep === 'phone' && (
-              <form onSubmit={handleSendCustomerOtp} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {lang === 'bn' ? 'নিবন্ধিত মোবাইল নাম্বার *' : 'Registered Mobile Number *'}
-                  </label>
-                  <div className="relative">
-                    <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type="tel"
-                      required
-                      value={resetPhone}
-                      onChange={(e) => setResetPhone(e.target.value)}
-                      placeholder="01712345678"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    />
+            {[
+              { id: 'r1', titleBn: '৳১০০ ক্যাশব্যাক ভাউচার', titleEn: '৳100 Cashback Voucher', points: 1000, descBn: 'যেকোনো রেস্তোরাঁ অর্ডারে প্রযোজ্য (সর্বনিম্ন অর্ডার ৳৫০০)', descEn: 'Valid on orders over ৳500' },
+              { id: 'r2', titleBn: 'ফ্রি ডেলিভারি কুপন', titleEn: 'Free Delivery Coupon', points: 500, descBn: 'সম্পূর্ণ ডেলিভারি চার্জ ফ্রি', descEn: 'Zero delivery charge on your next order' },
+              { id: 'r3', titleBn: '৳২৫০ ডিসকাউন্ট কুপন', titleEn: '৳250 Discount Voucher', points: 2000, descBn: 'বড় অর্ডারে ইনস্ট্যান্ট ছাড়', descEn: 'Instant discount on family meals' },
+            ].map((rew) => {
+              const canClaim = userPoints >= rew.points;
+              return (
+                <div key={rew.id} className="bg-white p-4 sm:p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
+                      <Gift className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-extrabold text-slate-900">
+                        {lang === 'bn' ? rew.titleBn : rew.titleEn}
+                      </h4>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {lang === 'bn' ? rew.descBn : rew.descEn}
+                      </p>
+                      <span className="inline-block mt-1.5 text-xs font-extrabold font-mono text-[#FF6B1A] bg-orange-50 px-2.5 py-0.5 rounded-full">
+                        {rew.points} {lang === 'bn' ? 'পয়েন্ট' : 'Points'}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={resetLoading}
-                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all cursor-pointer"
-                >
-                  {resetLoading
-                    ? lang === 'bn'
-                      ? 'ওটিপি পাঠানো হচ্ছে...'
-                      : 'Sending OTP...'
-                    : lang === 'bn'
-                    ? 'ওটিপি (OTP) পাঠান'
-                    : 'Send OTP'}
-                </button>
-              </form>
-            )}
 
-            {resetStep === 'otp' && (
-              <form onSubmit={handleVerifyCustomerOtp} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {lang === 'bn' ? '৬ ডিজিটের ওটিপি কোড লিখুন *' : 'Enter 6-Digit OTP Code *'}
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    maxLength={6}
-                    value={resetOtp}
-                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
-                    className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-slate-50 text-center tracking-[0.35em] text-lg font-mono font-extrabold focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={resetLoading}
-                  className="w-full min-h-[44px] py-3 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all cursor-pointer"
-                >
-                  {resetLoading
-                    ? lang === 'bn'
-                      ? 'যাচাই হচ্ছে...'
-                      : 'Verifying...'
-                    : lang === 'bn'
-                    ? 'ওটিপি যাচাই করুন'
-                    : 'Verify OTP'}
-                </button>
-
-                <div className="flex items-center justify-between text-xs pt-1">
                   <button
                     type="button"
+                    disabled={!canClaim}
                     onClick={() => {
-                      setResetStep('phone');
-                      setResetError('');
+                      alert(
+                        lang === 'bn'
+                          ? 'অভিনন্দন! রিওয়ার্ড সফলভাবে রিডিম হয়েছে।'
+                          : 'Congratulations! Reward redeemed successfully.'
+                      );
                     }}
-                    className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+                    className={`px-4 py-2.5 rounded-full text-xs font-extrabold transition-all shrink-0 cursor-pointer ${
+                      canClaim
+                        ? 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white shadow-[0_6px_16px_-4px_rgba(255,107,26,0.4)]'
+                        : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                    }`}
                   >
-                    ← {lang === 'bn' ? 'নম্বর পরিবর্তন' : 'Change number'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={resetLoading || resetResendCooldown > 0}
-                    onClick={() => void handleSendCustomerOtp()}
-                    className="text-[#FF6B1A] font-bold disabled:text-slate-400 flex items-center gap-1 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>
-                      {resetResendCooldown > 0
-                        ? `${resetResendCooldown}s`
-                        : lang === 'bn'
-                        ? 'আবার ওটিপি পাঠান'
-                        : 'Resend OTP'}
-                    </span>
+                    {lang === 'bn' ? 'রিডিম করুন' : 'Claim'}
                   </button>
                 </div>
-              </form>
-            )}
-
-            {resetStep === 'new_password' && (
-              <form onSubmit={handleCompleteCustomerResetPassword} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {lang === 'bn' ? 'নতুন পাসওয়ার্ড *' : 'New Password *'}
-                  </label>
-                  <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type={showResetNewPassword ? 'text' : 'password'}
-                      required
-                      minLength={4}
-                      value={resetNewPassword}
-                      onChange={(e) => setResetNewPassword(e.target.value)}
-                      placeholder={lang === 'bn' ? 'কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড' : 'At least 4 characters'}
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowResetNewPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showResetNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {lang === 'bn' ? 'পাসওয়ার্ড নিশ্চিত করুন *' : 'Confirm New Password *'}
-                  </label>
-                  <input
-                    type={showResetNewPassword ? 'text' : 'password'}
-                    required
-                    minLength={4}
-                    value={resetConfirmPassword}
-                    onChange={(e) => setResetConfirmPassword(e.target.value)}
-                    placeholder={lang === 'bn' ? 'পুনরায় পাসওয়ার্ড লিখুন' : 'Repeat password'}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={resetLoading}
-                  className="w-full min-h-[44px] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all cursor-pointer"
-                >
-                  {resetLoading
-                    ? lang === 'bn'
-                      ? 'সংরক্ষণ হচ্ছে...'
-                      : 'Saving...'
-                    : lang === 'bn'
-                    ? 'নতুন পাসওয়ার্ড সেভ করুন ও লগইন করুন'
-                    : 'Save New Password & Login'}
-                </button>
-              </form>
-            )}
+              );
+            })}
           </div>
         </div>
       </div>
@@ -885,11 +745,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   }
 
   // ============================================================================
-  // SUB-VIEW 2: PRIVACY POLICY SCREEN
+  // OTHER SUB-VIEWS: PRIVACY POLICY, ABOUT, TERMS, SUPPORT, AUTH
   // ============================================================================
   if (activeView === 'privacy_policy') {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
@@ -904,107 +764,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
               </h1>
               <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'আপনার ব্যক্তিগত তথ্যের নিরাপত্তা ও গোপনীয়তা নীতিমালা'
-                  : 'How PenguFood protects and uses your information'}
+                {lang === 'bn' ? 'আপনার ব্যক্তিগত তথ্যের নিরাপত্তা ও গোপনীয়তা' : 'Privacy & Security'}
               </p>
             </div>
           </div>
-
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            <div className="flex items-center gap-3 p-4 rounded-2xl bg-[#FFF0E6] text-slate-800">
-              <ShieldCheck className="w-6 h-6 text-[#FF6B1A] shrink-0" />
-              <p className="text-xs font-semibold">
-                {lang === 'bn'
-                  ? 'পেঙ্গুফুড গ্রাহকদের ব্যক্তিগত তথ্যের সর্বোচ্চ গোপনীয়তা ও সুরক্ষা নিশ্চিত করতে অঙ্গীকারবদ্ধ।'
-                  : 'PenguFood is committed to protecting the privacy and security of all our customers.'}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {lang === 'bn' ? '১. আমরা কী কী তথ্য সংগ্রহ করি?' : '1. Information We Collect'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'আপনার খাবারের অর্ডার সঠিকভাবে ডেলিভারি করার জন্য আমরা কেবলমাত্র প্রয়োজনীয় তথ্য যেমন: আপনার নাম, সচল মোবাইল নম্বর, ডেলিভারি এলাকা ও বাসার ঠিকানা এবং অর্ডারের বিবরণ সংরক্ষণ করি।'
-                  : 'To fulfill your food orders accurately, we collect only essential information: your full name, mobile phone number, delivery address, and order history.'}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {lang === 'bn' ? '২. তথ্যের ব্যবহার' : '2. How We Use Your Data'}
-              </h3>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>
-                  {lang === 'bn'
-                    ? 'রেস্তোরাঁ থেকে খাবার প্রস্তুত এবং ডেলিভারি রাইডারের মাধ্যমে আপনার ঠিকানায় পৌঁছে দেওয়া।'
-                    : 'Preparing your order at partner restaurants and delivering it to your doorstep.'}
-                </li>
-                <li>
-                  {lang === 'bn'
-                    ? 'অর্ডার কনফার্মেশন ও ডেলিভারি আপডেট জানাতে ফোনে বা হোয়াটসঅ্যাপে যোগাযোগ করা।'
-                    : 'Sending order confirmations and live delivery updates via phone or WhatsApp.'}
-                </li>
-                <li>
-                  {lang === 'bn'
-                    ? 'পরবর্তী অর্ডারে দ্রুত চেকআউটের জন্য আপনার নাম ও ঠিকানা সেভ রাখা।'
-                    : 'Saving your delivery details for faster one-tap checkout on future orders.'}
-                </li>
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {lang === 'bn' ? '৩. তথ্যের সুরক্ষা ও গোপনীয়তা' : '3. Data Protection & Sharing'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'আপনার মোবাইল নম্বর বা ব্যক্তিগত তথ্য কখনোই কোনো তৃতীয় পক্ষের কাছে বিক্রি বা বিজ্ঞাপনের কাজে শেয়ার করা হয় না। কেবলমাত্র আপনার অর্ডারটি পৌঁছে দেওয়ার জন্য নির্ধারিত ডেলিভারি রাইডার আপনার নাম, ঠিকানা ও ফোন নম্বর দেখতে পান।'
-                  : 'We never sell or rent your personal data to third parties. Only the assigned delivery rider and partner restaurant receive the minimum details required to fulfill your order.'}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {lang === 'bn' ? '৪. একাউন্ট ও তথ্য নিয়ন্ত্রণ' : '4. Account & Data Control'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'আপনি যেকোনো সময় "প্রোফাইল এডিট" অপশন থেকে আপনার নাম, ছবি, ঠিকানা বা পাসওয়ার্ড পরিবর্তন করতে পারেন অথবা আমাদের হেল্পলাইনে যোগাযোগ করে আপনার একাউন্ট তথ্য মুছে ফেলার অনুরোধ করতে পারেন।'
-                  : 'You can update your profile photo, name, phone number, or address anytime via Edit Profile, or request account deletion by contacting our support team.'}
-              </p>
-            </div>
-
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {lang === 'bn' ? '৫. অর্ডার ও রিফান্ড শর্তাবলী' : '5. Order & Refund Guidelines'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'রেস্তোরাঁয় খাবার প্রস্তুত শুরু হয়ে গেলে অর্ডার বাতিল করা সম্ভব নয়। ডেলিভারির সময় ভুল আইটেম বা খাবারের মানে কোনো ত্রুটি থাকলে খাবার গ্রহণের ১৫ মিনিটের মধ্যে আমাদের হটলাইনে জানালে দ্রুত সমাধান বা রিফান্ডের ব্যবস্থা করা হবে।'
-                  : 'Once food preparation begins, orders cannot be cancelled. If you receive an incorrect or damaged item, please contact our hotline within 15 minutes of delivery for immediate replacement or resolution.'}
-              </p>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-400">
-              {lang === 'bn'
-                ? 'সর্বশেষ আপডেট: ২০২৬ • পেঙ্গুফুড'
-                : 'Last Updated: 2026 • PenguFood'}
-            </div>
+          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p>{lang === 'bn' ? 'পেঙ্গুফুড আপনার ব্যক্তিগত তথ্যের সর্বোচ্চ গোপনীয়তা রক্ষা করে।' : 'PenguFood protects your personal data with utmost security.'}</p>
           </div>
         </div>
       </div>
     );
   }
 
-  // ============================================================================
-  // SUB-VIEW 3: ABOUT PENGUFOOD SCREEN
-  // ============================================================================
   if (activeView === 'about_us') {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
@@ -1018,98 +792,25 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
                 {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
               </h1>
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'আপনার শহরের নির্ভরযোগ্য ও দ্রুততম অনলাইন ফুড ডেলিভারি প্ল্যাটফর্ম'
-                  : 'Fast & reliable multi-zone online food delivery service'}
-              </p>
+              <p className="text-xs text-slate-500">{lang === 'bn' ? 'আমাদের সম্পর্কে জানুন' : 'Learn about us'}</p>
             </div>
           </div>
-
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-5 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            <div className="flex flex-col items-center text-center p-5 rounded-3xl bg-[#FFF0E6]/70">
-              <Logo size="md" showTagline />
-              <p className="mt-3 text-xs sm:text-sm font-bold text-slate-800 max-w-md">
-                {lang === 'bn'
-                  ? '“ঘরে বসেই সেরা রেস্তোরাঁর গরম ও সুস্বাদু খাবার আপনার দরজায় পৌঁছে দেওয়াই আমাদের লক্ষ্য।”'
-                  : '“Delivering hot, fresh meals from the best restaurants straight to your doorstep.”'}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                {lang === 'bn' ? 'আমাদের গল্প ও উদ্দেশ্য' : 'Our Mission'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'পেঙ্গুফুড একটি আধুনিক অনলাইন ফুড ডেলিভারি সার্ভিস। আপনার প্রিয় রেস্তোরাঁর বিরিয়ানি, বার্গার, পিৎজা, ফাস্টফুড কিংবা ঐতিহ্যবাহী খাবার এখন ঘরে বা অফিসে বসেই কয়েক ক্লিকে অর্ডার করতে পারবেন।'
-                  : 'PenguFood is a modern digital food delivery platform connecting food lovers with top-rated restaurants, cloud kitchens, and cafes.'}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                <Clock className="w-5 h-5 text-[#FF6B1A] mb-1.5" />
-                <h4 className="font-bold text-slate-900 text-xs">
-                  {lang === 'bn' ? 'দ্রুত ডেলিভারি' : 'Fast Delivery'}
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {lang === 'bn'
-                    ? 'সকাল ৯টা থেকে রাত ১০টা পর্যন্ত নিরবচ্ছিন্ন সার্ভিস'
-                    : '9:00 AM to 10:00 PM daily express delivery'}
-                </p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                <Sparkles className="w-5 h-5 text-[#FF6B1A] mb-1.5" />
-                <h4 className="font-bold text-slate-900 text-xs">
-                  {lang === 'bn' ? 'সেরা মানের রেস্তোরাঁ' : 'Top Restaurants'}
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {lang === 'bn'
-                    ? 'যাচাইকৃত ও মানসম্মত রেস্তোরাঁর তাজা খাবার'
-                    : 'Verified kitchens & hygienic preparation'}
-                </p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-                <ShieldCheck className="w-5 h-5 text-[#FF6B1A] mb-1.5" />
-                <h4 className="font-bold text-slate-900 text-xs">
-                  {lang === 'bn' ? 'ক্যাশ অন ডেলিভারি' : 'Cash on Delivery'}
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {lang === 'bn'
-                    ? 'খাবার হাতে পেয়ে মূল্য পরিশোধের সুবিধা'
-                    : 'Pay conveniently in cash when your food arrives'}
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
-              <h4 className="text-xs font-extrabold text-slate-800">
-                {lang === 'bn' ? 'যোগাযোগ ও হটলাইন' : 'Contact & Hotline'}
-              </h4>
-              <p className="text-xs text-slate-600">
-                📞 {lang === 'bn' ? 'হটলাইন:' : 'Hotline:'}{' '}
-                <a href={`tel:${hotlineNumber}`} className="font-mono font-bold text-[#FF6B1A]">
-                  {hotlineNumber}
-                </a>
-              </p>
-              <p className="text-xs text-slate-600">
-                💬 {lang === 'bn' ? 'হোয়াটসঅ্যাপ:' : 'WhatsApp:'}{' '}
-                <span className="font-mono font-bold text-emerald-600">{whatsappNumber}</span>
-              </p>
-            </div>
+          <div className="bg-white p-6 rounded-3xl shadow-sm text-center space-y-4">
+            <Logo size="md" showTagline />
+            <p className="text-xs text-slate-600">
+              {lang === 'bn'
+                ? 'পেঙ্গুফুড মঠবাড়িয়া ও আশেপাশের এলাকায় দ্রুততম ও নির্ভরযোগ্য ফুড ডেলিভারি সেবা প্রদান করছে।'
+                : 'PenguFood is the premier food delivery service in Mathbaria and surrounding areas.'}
+            </p>
           </div>
         </div>
       </div>
     );
   }
 
-  // ============================================================================
-  // SUB-VIEW 4: TERMS & CONDITIONS SCREEN
-  // ============================================================================
   if (activeView === 'terms') {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
@@ -1121,61 +822,22 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </button>
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                {lang === 'bn' ? 'শর্তাবলী ও রিফান্ড নীতিমালা' : 'Terms & Refund Policy'}
+                {lang === 'bn' ? 'শর্তাবলী ও রিফান্ড' : 'Terms & Refund'}
               </h1>
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'অর্ডার, ডেলিভারি ও বাতিল সংক্রান্ত নিয়মাবলী'
-                  : 'Order, delivery, and cancellation guidelines'}
-              </p>
+              <p className="text-xs text-slate-500">{lang === 'bn' ? 'নিয়মাবলী ও নীতিমালা' : 'Policies & guidelines'}</p>
             </div>
           </div>
-
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            <div className="space-y-1.5">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                {lang === 'bn' ? '১. অর্ডার কনফার্মেশন' : '1. Order Confirmation'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'রেস্তোরাঁয় খাবার প্রস্তুত শুরু হয়ে গেলে অর্ডার বাতিল করা সম্ভব নয়।'
-                  : 'Once an order is placed and preparation begins at the restaurant, it cannot be cancelled.'}
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                {lang === 'bn' ? '২. ডেলিভারি সময় ও চার্জ' : '2. Delivery Time & Fee'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'সাধারণত ৩০–৪৫ মিনিটের মধ্যে খাবার পৌঁছে দেওয়া হয়। আবহাওয়া বা দূরত্বের কারণে সময় কিছুটা পরিবর্তন হতে পারে। এলাকাভেদে নির্ধারিত ডেলিভারি চার্জ চেকআউট পেজে প্রদর্শিত হয়।'
-                  : 'Standard delivery takes 30–45 minutes depending on distance and weather conditions. Area-based delivery charges are shown transparently at checkout.'}
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                {lang === 'bn' ? '৩. খাবার পরিবর্তন বা অভিযোগ' : '3. Replacement & Quality Issues'}
-              </h3>
-              <p>
-                {lang === 'bn'
-                  ? 'ডেলিভারির সময় ভুল আইটেম বা খাবারের মানে কোনো ত্রুটি থাকলে ডেলিভারি রাইডার উপস্থিত থাকা অবস্থায় বা খাবার গ্রহণের ১৫ মিনিটের মধ্যে আমাদের হটলাইনে জানালে দ্রুত সমাধান করা হবে।'
-                  : 'If you receive an incorrect or damaged item, please report it to our hotline within 15 minutes of delivery for immediate resolution.'}
-              </p>
-            </div>
+          <div className="bg-white p-6 rounded-3xl shadow-sm space-y-3 text-xs sm:text-sm text-slate-600">
+            <p>{lang === 'bn' ? 'অর্ডার কনফার্মেশনের পর রেস্তোরাঁ খাবার প্রস্তুত শুরু করলে তা বাতিল করা যায় না।' : 'Orders cannot be cancelled once food preparation starts.'}</p>
           </div>
         </div>
       </div>
     );
   }
 
-  // ============================================================================
-  // SUB-VIEW 5: HELP & SUPPORT SCREEN
-  // ============================================================================
   if (activeView === 'support') {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
           <div className="flex items-center gap-3">
             <button
@@ -1187,348 +849,104 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
             </button>
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                {lang === 'bn' ? 'হেল্প ও কাস্টমার সাপোর্ট' : 'Help & Customer Support'}
+                {lang === 'bn' ? 'সাপোর্ট ও হেল্পলাইন' : 'Support'}
               </h1>
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'যেকোনো প্রয়োজনে সরাসরি আমাদের সাথে কথা বলুন'
-                  : 'Get instant assistance with your orders'}
-              </p>
+              <p className="text-xs text-slate-500">{lang === 'bn' ? 'সরাসরি যোগাযোগ করুন' : 'Contact us'}</p>
             </div>
           </div>
-
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
-            <p className="text-xs sm:text-sm text-slate-600">
-              {lang === 'bn'
-                ? 'অর্ডার ট্র্যাকিং, রেস্তোরাঁ পার্টনারশিপ বা যেকোনো জিজ্ঞাসায় সকাল ৯টা থেকে রাত ১০টা পর্যন্ত আমাদের কাস্টমার কেয়ারে যোগাযোগ করুন:'
-                : 'Need help with an order or want to partner with us? Reach out between 9:00 AM and 10:00 PM:'}
-            </p>
-
+          <div className="bg-white p-6 rounded-3xl shadow-sm space-y-4">
             <button
               type="button"
               onClick={() => openLiveSupportChat()}
-              className="w-full p-4 rounded-2xl bg-gradient-to-r from-[#FF6B1A] to-orange-500 hover:from-[#e55a0d] hover:to-orange-600 text-white flex items-center justify-between gap-3.5 transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] cursor-pointer"
+              className="w-full p-4 rounded-2xl bg-[#FF6B1A] text-white font-extrabold flex items-center justify-center gap-2 cursor-pointer"
             >
-              <div className="flex items-center gap-3.5 text-left">
-                <div className="w-11 h-11 rounded-full bg-white/20 text-white flex items-center justify-center shrink-0">
-                  <Headphones className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="block text-sm font-extrabold">
-                    {lang === 'bn' ? 'লাইভ চ্যাট সাপোর্ট শুরু করুন' : 'Start Live Support Chat'}
-                  </span>
-                  <span className="block text-[11px] text-orange-50">
-                    {lang === 'bn'
-                      ? 'অ্যাপের ভেতর থেকেই সরাসরি সাপোর্ট টিমের সাথে কথা বলুন'
-                      : 'Chat directly with our support team in real time'}
-                  </span>
-                </div>
-              </div>
-              <ChevronRight className="w-5 h-5 shrink-0" />
+              <Headphones className="w-5 h-5" />
+              <span>{lang === 'bn' ? 'লাইভ চ্যাট সাপোর্ট' : 'Live Support Chat'}</span>
             </button>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <a
-                href={`tel:${hotlineNumber}`}
-                className="p-4 rounded-2xl bg-[#FFF0E6] hover:bg-orange-100/80 flex items-center gap-3.5 transition-colors"
-              >
-                <div className="w-11 h-11 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center shrink-0">
-                  <Phone className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="block text-[11px] font-bold text-slate-500">
-                    {lang === 'bn' ? 'সরাসরি কল করুন' : 'Direct Call'}
-                  </span>
-                  <span className="text-sm font-extrabold font-mono text-slate-900">
-                    {hotlineNumber}
-                  </span>
-                </div>
-              </a>
-
-              <a
-                href={`https://wa.me/88${whatsappNumber.replace(/\D/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-                className="p-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 flex items-center gap-3.5 transition-colors"
-              >
-                <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <MessageCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="block text-[11px] font-bold text-slate-500">
-                    {lang === 'bn' ? 'হোয়াটসঅ্যাপ মেসেজ' : 'WhatsApp Chat'}
-                  </span>
-                  <span className="text-sm font-extrabold font-mono text-slate-900">
-                    {whatsappNumber}
-                  </span>
-                </div>
-              </a>
-            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  // ============================================================================
-  // SUB-VIEW 6: DEDICATED LOGIN & SIGN-UP SCREEN
-  // ============================================================================
   if (activeView === 'auth' && !isLoggedIn) {
     return (
-      <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
         <div className="max-w-md mx-auto px-4 sm:px-6 space-y-4">
-          {/* Top Navigation Bar */}
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => {
-                setErrorMsg('');
-                setActiveView('main');
-                if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
-                  navigate('/profile');
-                }
-              }}
+              onClick={() => setActiveView('main')}
               className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
-              aria-label="Back to Profile"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                {authMode === 'login'
-                  ? lang === 'bn'
-                    ? 'লগইন করুন'
-                    : 'Customer Login'
-                  : lang === 'bn'
-                  ? 'নতুন একাউন্ট খুলুন'
-                  : 'Create Account'}
+                {authMode === 'login' ? (lang === 'bn' ? 'লগইন করুন' : 'Login') : (lang === 'bn' ? 'সাইন আপ' : 'Sign Up')}
               </h1>
-              <p className="text-xs text-slate-500">
-                {lang === 'bn'
-                  ? 'অর্ডার হিস্ট্রি ও ফেভারিট খাবার স্থায়ীভাবে সেভ রাখুন'
-                  : 'Save your order history & favorites permanently'}
-              </p>
             </div>
           </div>
 
-          {/* Dedicated Login & Sign-Up Form Card */}
-          <div className="bg-white p-5 sm:p-6 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
-                {authMode === 'login' ? (
-                  <LogIn className="w-5 h-5" />
-                ) : (
-                  <UserPlus className="w-5 h-5" />
-                )}
-              </div>
-              <div>
-                <h2 className="text-base font-extrabold text-[#202124]">
-                  {authMode === 'login'
-                    ? lang === 'bn'
-                      ? 'আপনার একাউন্টে প্রবেশ করুন'
-                      : 'Sign in to your account'
-                    : lang === 'bn'
-                    ? 'ফ্রি একাউন্ট রেজিস্ট্রেশন'
-                    : 'Register a new account'}
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  {authMode === 'login'
-                    ? lang === 'bn'
-                      ? 'মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন'
-                      : 'Enter your mobile number and password'
-                    : lang === 'bn'
-                    ? 'নাম, মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে সাইন আপ করুন'
-                    : 'Sign up with your name, mobile number & password'}
-                </p>
-              </div>
-            </div>
-
-            {/* Login / Sign Up Switcher Tabs */}
+          <div className="bg-white p-6 rounded-3xl shadow-sm space-y-4">
             <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
               <button
                 type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setErrorMsg('');
-                }}
-                className={`py-2.5 rounded-lg transition-all cursor-pointer ${
-                  authMode === 'login' ? 'bg-white text-[#FF6B1A] shadow-2xs' : 'text-slate-600'
-                }`}
+                onClick={() => setAuthMode('login')}
+                className={`py-2 rounded-lg cursor-pointer ${authMode === 'login' ? 'bg-white text-[#FF6B1A] shadow-2xs' : 'text-slate-600'}`}
               >
                 {lang === 'bn' ? 'লগইন' : 'Login'}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setAuthMode('signup');
-                  setErrorMsg('');
-                }}
-                className={`py-2.5 rounded-lg transition-all cursor-pointer ${
-                  authMode === 'signup' ? 'bg-white text-[#FF6B1A] shadow-2xs' : 'text-slate-600'
-                }`}
+                onClick={() => setAuthMode('signup')}
+                className={`py-2 rounded-lg cursor-pointer ${authMode === 'signup' ? 'bg-white text-[#FF6B1A] shadow-2xs' : 'text-slate-600'}`}
               >
                 {lang === 'bn' ? 'সাইন আপ' : 'Sign Up'}
               </button>
             </div>
 
-            {authSuccessMsg && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                <span>{authSuccessMsg}</span>
-              </div>
-            )}
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold leading-relaxed">
-                {errorMsg}
-              </div>
-            )}
+            {errorMsg && <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl font-semibold">{errorMsg}</div>}
 
             <form onSubmit={handleAuthSubmit} className="space-y-3">
               {authMode === 'signup' && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {lang === 'bn' ? 'আপনার নাম *' : 'Full Name *'}
-                  </label>
-                  <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={lang === 'bn' ? 'আপনার নাম' : 'Your Name'}
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'bn' ? 'আপনার মোবাইল নাম্বার *' : 'Mobile Number *'}
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <label className="block text-xs font-bold text-slate-700 mb-1">{lang === 'bn' ? 'নাম *' : 'Name *'}</label>
                   <input
-                    type="tel"
+                    type="text"
                     required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder={lang === 'bn' ? 'আপনার মোবাইল নাম্বার' : 'Your Mobile Number'}
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
                   />
                 </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-700">
-                    {lang === 'bn' ? 'পাসওয়ার্ড *' : 'Password *'}
-                  </label>
-                  {authMode === 'login' && (
-                    <button
-                      type="button"
-                      onClick={() => openForgotPasswordFlow(phone)}
-                      className="text-[11px] font-bold text-[#FF6B1A] hover:underline cursor-pointer"
-                    >
-                      {lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?'}
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={4}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={
-                      lang === 'bn' ? 'কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড' : 'At least 4 characters'
-                    }
-                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {authMode === 'signup' && (
-                <>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {t('checkout.delivery_area')}
-                    </label>
-                    <select
-                      value={area}
-                      onChange={(e) => setArea(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    >
-                      {allDeliveryAreas.map((a) => (
-                        <option key={a.id} value={lang === 'bn' ? a.name_bn : a.name}>
-                          {lang === 'bn' ? a.name_bn : a.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {lang === 'bn' ? 'পূর্ণ ঠিকানা (ঐচ্ছিক)' : 'Full Address (Optional)'}
-                    </label>
-                    <input
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder={
-                        lang === 'bn'
-                          ? 'রোড নং, বাড়ি নং, ল্যান্ডমার্ক...'
-                          : 'Road, House, Landmark...'
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:bg-white focus:outline-hidden focus:border-[#FF6B1A]"
-                    />
-                  </div>
-                </>
               )}
-
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{lang === 'bn' ? 'মোবাইল নাম্বার *' : 'Phone *'}</label>
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{lang === 'bn' ? 'পাসওয়ার্ড *' : 'Password *'}</label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={isAuthSubmitting}
-                className="w-full py-3.5 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold transition-all shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3.5 rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold cursor-pointer shadow-md"
               >
-                {authMode === 'login' ? (
-                  <>
-                    <LogIn className="w-4 h-4" />
-                    <span>
-                      {isAuthSubmitting
-                        ? lang === 'bn'
-                          ? 'লগইন হচ্ছে...'
-                          : 'Signing in...'
-                        : lang === 'bn'
-                        ? 'লগইন করুন'
-                        : 'Login Now'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <UserPlus className="w-4 h-4" />
-                    <span>
-                      {isAuthSubmitting
-                        ? lang === 'bn'
-                          ? 'অ্যাকাউন্ট তৈরি হচ্ছে...'
-                          : 'Creating account...'
-                        : lang === 'bn'
-                        ? 'সাইন আপ সম্পন্ন করুন'
-                        : 'Complete Sign Up'}
-                    </span>
-                  </>
-                )}
+                {authMode === 'login' ? (lang === 'bn' ? 'লগইন করুন' : 'Login') : (lang === 'bn' ? 'সাইন আপ' : 'Sign Up')}
               </button>
             </form>
           </div>
@@ -1538,18 +956,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   }
 
   // ============================================================================
-  // MAIN PROFILE VIEW matching Screen #13 (Mascot Avatar + Vertical Grouped List)
+  // MAIN PROFILE VIEW (Matching Reference UI exactly)
   // ============================================================================
   return (
-    <div className="min-h-screen bg-[#FAFAFC] pb-24 md:pb-16 pt-4 sm:pt-6">
-      <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-5">
-        {/* Top Header matching Screen #13 */}
+    <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
+      <div className="max-w-xl mx-auto px-4 sm:px-6 space-y-4">
+        {/* Top Header */}
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate('/')}
             className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
-            aria-label={lang === 'bn' ? 'হোমে ফিরুন' : 'Back to Home'}
+            aria-label="Back to Home"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -1558,16 +976,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           </h1>
         </div>
 
-        {/* 1. Logged-In User Profile Card OR Clean Guest CTA Card */}
+        {/* 1. Customer Profile Card */}
         {isLoggedIn && currentUser ? (
-          <div className="bg-white p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] relative overflow-hidden">
-            <div className="flex items-center gap-4">
-              {/* Profile Image / Mascot Avatar with Pencil Edit Badge */}
+          <div className="bg-white p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] relative overflow-hidden flex items-center justify-between">
+            <div className="flex items-center gap-4 min-w-0">
+              {/* Profile Image with Pencil Edit Button attached */}
               <div className="relative shrink-0">
                 <div
                   onClick={() => setActiveView('edit_profile')}
                   className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-[#FFF0E6] text-[#FF6B1A] border-2 border-[#FF6B1A]/20 flex items-center justify-center overflow-hidden cursor-pointer shadow-xs"
-                  title={lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
                 >
                   {currentUser.avatar_url ? (
                     <img
@@ -1588,7 +1005,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                   type="button"
                   onClick={() => setActiveView('edit_profile')}
                   className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] text-white border-2 border-white shadow-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
-                  title={lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
+                  title="Edit Profile"
                   aria-label="Edit Profile"
                 >
                   <Pencil className="w-3.5 h-3.5" />
@@ -1616,212 +1033,237 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 )}
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="bg-white p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-16 h-16 rounded-full bg-[#FFF0E6] border-2 border-[#FF6B1A]/15 flex items-center justify-center shrink-0 overflow-hidden p-1">
-                <img
-                  src={MASCOT_AVATAR_URL}
-                  alt="PenguFood"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                  {lang === 'bn' ? 'স্বাগতম পেঙ্গুফুডে!' : 'Welcome to PenguFood!'}
-                </h2>
-                <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed mt-0.5">
-                  {lang === 'bn'
-                    ? 'অর্ডার হিস্ট্রি ও পছন্দের খাবার সেভ রাখতে একাউন্টে প্রবেশ করুন'
-                    : 'Sign in to save your order history & favorite meals'}
-                </p>
-              </div>
-            </div>
 
             <button
               type="button"
-              onClick={() => {
-                setErrorMsg('');
-                setActiveView('auth');
-              }}
-              className="w-full sm:w-auto px-6 py-3 rounded-full bg-[#FF6B1A] hover:bg-[#E85B0D] active:scale-95 text-white text-xs sm:text-sm font-extrabold shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
+              onClick={() => setActiveView('edit_profile')}
+              className="w-9 h-9 rounded-full bg-slate-50 hover:bg-orange-50 text-slate-400 hover:text-[#FF6B1A] flex items-center justify-center transition-colors cursor-pointer shrink-0 ml-2"
+              aria-label="Edit Profile"
             >
-              <LogIn className="w-4 h-4" />
-              <span>{lang === 'bn' ? 'লগইন / একাউন্ট খুলুন' : 'Login / Sign Up'}</span>
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+        ) : (
+          <div className="bg-white p-5 rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-16 rounded-full bg-[#FFF0E6] border-2 border-[#FF6B1A]/15 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                <img src={MASCOT_AVATAR_URL} alt="PenguFood" className="w-full h-full object-contain" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  {lang === 'bn' ? 'স্বাগতম পেঙ্গুফুডে!' : 'Welcome to PenguFood!'}
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {lang === 'bn' ? 'পয়েন্ট ও অর্ডার সেভ রাখতে লগইন করুন' : 'Sign in to save points & orders'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveView('auth')}
+              className="px-5 py-2.5 rounded-full bg-[#FF6B1A] text-white text-xs font-extrabold shadow-md cursor-pointer shrink-0"
+            >
+              {lang === 'bn' ? 'লগইন' : 'Login'}
             </button>
           </div>
         )}
 
-        {/* 2. Clean Grouped Vertical List Card matching Screen #13 */}
-        <div className="bg-white rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] overflow-hidden divide-y divide-slate-100">
-          {/* My Orders */}
+        {/* 2. PenguPoints Card (Directly below profile card) */}
+        <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-100 p-5 rounded-3xl border border-orange-200/60 shadow-[0_6px_24px_-6px_rgba(255,107,26,0.12)] relative overflow-hidden flex items-center justify-between gap-4">
+          <div className="space-y-2 z-10 flex-1">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                <Trophy className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-xs font-extrabold text-slate-800 tracking-wide">
+                {lang === 'bn' ? 'পেঙ্গুপয়েন্টস' : 'PenguPoints'}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                {lang === 'bn' ? 'অ্যাক্টিভ' : 'Active'}
+              </span>
+            </div>
+
+            <div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-3xl font-black text-slate-900 font-mono tracking-tight">{userPoints}</span>
+                <span className="text-sm font-extrabold text-slate-700">{lang === 'bn' ? 'পয়েন্টস' : 'Points'}</span>
+              </div>
+            </div>
+
+            {/* Progress bar */}
+            <div className="space-y-1">
+              <div className="w-full h-2 rounded-full bg-orange-200/70 overflow-hidden">
+                <div
+                  className="h-full bg-[#FF6B1A] rounded-full transition-all duration-500"
+                  style={{ width: `${Math.min(100, (userPoints / 1000) * 100)}%` }}
+                />
+              </div>
+              <p className="text-[11px] font-bold text-slate-600">
+                {lang === 'bn'
+                  ? `৳১০০ রিওয়ার্ড পেতে আর ${Math.max(0, 1000 - userPoints)} পয়েন্ট প্রয়োজন`
+                  : `${Math.max(0, 1000 - userPoints)} more points to unlock ৳100 reward`}
+              </p>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveView('rewards')}
+                className="px-4 py-2 rounded-full bg-white hover:bg-orange-50 text-[#FF6B1A] text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <span>{lang === 'bn' ? 'রিওয়ার্ডস দেখুন' : 'View Rewards'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="shrink-0 z-10 hidden sm:block">
+            <div className="w-24 h-24 rounded-full bg-white/80 p-2 shadow-inner flex items-center justify-center">
+              <img
+                src={MASCOT_AVATAR_URL}
+                alt="PenguPoints"
+                className="w-full h-full object-contain scale-110"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Quick Access Icon Grid (4 columns, icon-only) */}
+        <div className="grid grid-cols-4 gap-3">
+          {/* 1. My Orders */}
           <button
             type="button"
             onClick={() => navigate('/orders')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            className="relative bg-white p-4 rounded-2xl shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_8px_20px_-4px_rgba(255,107,26,0.18)] transition-all flex flex-col items-center justify-center cursor-pointer group active:scale-95"
+            title={lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Orders'}
+            aria-label="My Orders"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center shrink-0">
-                <Package className="w-4 h-4" />
-              </div>
-              <span className="text-sm font-bold text-slate-900">
-                {lang === 'bn' ? 'আমার অর্ডারসমূহ' : 'My Orders'}
+            <div className="w-12 h-12 rounded-2xl bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Package className="w-6 h-6" />
+            </div>
+            {myOrdersCount > 0 && (
+              <span className="absolute top-2 right-2 min-w-5 h-5 px-1 rounded-full bg-[#FF6B1A] text-white text-[10px] font-bold font-mono flex items-center justify-center shadow-xs animate-pulse">
+                {myOrdersCount}
               </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {myOrdersCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-[#FF6B1A] text-white text-[11px] font-mono font-extrabold">
-                  {myOrdersCount}
-                </span>
-              )}
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </div>
+            )}
           </button>
 
-          {/* Favorites */}
+          {/* 2. Favorites */}
           <button
             type="button"
             onClick={() => navigate('/menu?favorites=true')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            className="relative bg-white p-4 rounded-2xl shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_8px_20px_-4px_rgba(244,63,94,0.18)] transition-all flex flex-col items-center justify-center cursor-pointer group active:scale-95"
+            title={lang === 'bn' ? 'পছন্দের খাবার' : 'Favorites'}
+            aria-label="Favorites"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
-                <Heart className="w-4 h-4" />
-              </div>
-              <span className="text-sm font-bold text-slate-900">
-                {lang === 'bn' ? 'পছন্দের খাবার (Favorites)' : 'Favorites'}
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Heart className="w-6 h-6" />
+            </div>
+            {favoriteIds.length > 0 && (
+              <span className="absolute top-2 right-2 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold font-mono flex items-center justify-center shadow-xs">
+                {favoriteIds.length}
               </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {favoriteIds.length > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-mono font-extrabold">
-                  {favoriteIds.length}
-                </span>
-              )}
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </div>
+            )}
           </button>
 
-          {/* Language Toggle Row */}
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
-                <Globe className="w-4 h-4" />
-              </div>
-              <span className="text-sm font-bold text-slate-900">
-                {lang === 'bn' ? 'অ্যাপের ভাষা (Language)' : 'Language'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-[#FFF0E6] text-[#FF6B1A] text-xs font-extrabold">
-                {lang === 'bn' ? 'বাংলা' : 'English'}
-              </span>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </div>
-          </button>
-
-          {/* Edit Profile (When Logged In) */}
-          {isLoggedIn && (
-            <button
-              type="button"
-              onClick={() => setActiveView('edit_profile')}
-              className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                  <Pencil className="w-4 h-4" />
-                </div>
-                <span className="text-sm font-bold text-slate-900">
-                  {lang === 'bn' ? 'প্রোফাইল এডিট করুন' : 'Edit Profile'}
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </button>
-          )}
-
-          {/* Support */}
+          {/* 3. Support */}
           <button
             type="button"
             onClick={() => setActiveView('support')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            className="relative bg-white p-4 rounded-2xl shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_8px_20px_-4px_rgba(6,182,212,0.18)] transition-all flex flex-col items-center justify-center cursor-pointer group active:scale-95"
+            title={lang === 'bn' ? 'সাপোর্ট' : 'Support'}
+            aria-label="Support"
           >
-            <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-cyan-50 text-cyan-600 flex items-center justify-center shrink-0">
-                <Headphones className="w-4 h-4" />
-              </div>
-              <span className="text-sm font-bold text-slate-900">
-                {lang === 'bn' ? 'সাপোর্ট ও হেল্পলাইন' : 'Support'}
-              </span>
+            <div className="w-12 h-12 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Headphones className="w-6 h-6" />
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           </button>
 
+          {/* 4. Language */}
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'bn' ? 'en' : 'bn')}
+            className="relative bg-white p-4 rounded-2xl shadow-[0_4px_16px_-4px_rgba(15,23,42,0.06)] hover:shadow-[0_8px_20px_-4px_rgba(139,92,246,0.18)] transition-all flex flex-col items-center justify-center cursor-pointer group active:scale-95"
+            title={lang === 'bn' ? 'ভাষা পরিবর্তন (Language)' : 'Switch Language'}
+            aria-label="Language"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Globe className="w-6 h-6" />
+            </div>
+            <span className="absolute bottom-1 px-1.5 rounded bg-violet-100 text-violet-700 text-[9px] font-bold font-mono">
+              {lang.toUpperCase()}
+            </span>
+          </button>
+        </div>
+
+        {/* 4. Settings Menu (Simple vertical menu containing only Privacy Policy, Terms & Refund, About PenguFood) */}
+        <div className="bg-white rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] overflow-hidden divide-y divide-slate-100">
           {/* Privacy Policy */}
           <button
             type="button"
             onClick={() => setActiveView('privacy_policy')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left group"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <ShieldCheck className="w-4 h-4" />
               </div>
-              <span className="text-sm font-bold text-slate-900">
+              <span className="text-sm font-extrabold text-slate-900">
                 {lang === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
               </span>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
           </button>
 
           {/* Terms & Refund */}
           <button
             type="button"
             onClick={() => setActiveView('terms')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left group"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <FileText className="w-4 h-4" />
               </div>
-              <span className="text-sm font-bold text-slate-900">
+              <span className="text-sm font-extrabold text-slate-900">
                 {lang === 'bn' ? 'শর্তাবলী ও রিফান্ড' : 'Terms & Refund'}
               </span>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
           </button>
 
           {/* About PenguFood */}
           <button
             type="button"
             onClick={() => setActiveView('about_us')}
-            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left"
+            className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left group"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <Info className="w-4 h-4" />
               </div>
-              <span className="text-sm font-bold text-slate-900">
+              <span className="text-sm font-extrabold text-slate-900">
                 {lang === 'bn' ? 'পেঙ্গুফুড সম্পর্কে' : 'About PenguFood'}
               </span>
             </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
           </button>
         </div>
 
-        {/* 3. Standalone Log Out Button matching Screen #13 (When Logged In) */}
+        {/* Standalone Logout Button (When Logged In) */}
         {isLoggedIn && (
           <button
             type="button"
             onClick={logout}
-            className="w-full py-3.5 px-5 rounded-full bg-white hover:bg-red-50 text-red-600 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)]"
+            className="w-full py-3.5 px-5 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 text-xs sm:text-sm font-extrabold flex items-center justify-between transition-colors cursor-pointer shadow-xs group"
           >
-            <LogOut className="w-4 h-4" />
-            <span>{lang === 'bn' ? 'লগআউট করুন' : 'Log Out'}</span>
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <LogOut className="w-4 h-4" />
+              </div>
+              <span>{lang === 'bn' ? 'লগআউট করুন' : 'Logout'}</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-red-400 group-hover:translate-x-0.5 transition-transform" />
           </button>
         )}
       </div>

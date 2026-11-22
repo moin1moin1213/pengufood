@@ -200,13 +200,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     const cityLabel = lang === 'bn' ? selectedCity?.name_bn : selectedCity?.name;
 
     let finalAddress = osmAddress;
-    if (!finalAddress || finalAddress.length < 4 || finalAddress.toLowerCase().includes('bangladesh')) {
+    if (!finalAddress || finalAddress.length < 3) {
       finalAddress = [areaLabel, cityLabel, lang === 'bn' ? 'মঠবাড়িয়া, পিরোজপুর' : 'Mathbaria, Pirojpur'].filter(Boolean).join(', ');
-    } else {
-      // Ensure city/area is included if missing
-      if (cityLabel && !finalAddress.includes(cityLabel)) {
-        finalAddress = `${finalAddress}, ${cityLabel}`;
-      }
     }
 
     if (overwriteAddress || !addressRef.current.trim()) {
@@ -934,6 +929,55 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 />
                 {locationHint && (
                   <p className="mt-1 text-[11px] font-medium text-amber-700">{locationHint}</p>
+                )}
+
+                {/* Quick Locality Selector (Sapleja, Kachubaria, etc.) */}
+                {selectedCity.id === 'city-mathbaria' && (
+                  <div className="space-y-1.5 pt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {lang === 'bn' ? 'সঠিক এলাকা এক ক্লিকে সিলেক্ট করুন:' : 'Quick Select Locality:'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { name: 'সাপলেজা (Sapleza)', nameEn: 'Sapleza', areaId: 'area-sapleza' },
+                        { name: 'কচুবড়িয়া (Kachubaria)', nameEn: 'Kachubaria', areaId: 'area-kachubaria' },
+                        { name: 'সদর বাজার (Sadar)', nameEn: 'Sadar Bazar', areaId: 'area-sadar' },
+                        { name: 'তুষখালী (Tuskhali)', nameEn: 'Tuskhali', areaId: 'area-tuskhali' },
+                        { name: 'বন্দর রোড (Bandar)', nameEn: 'Bandar Road', areaId: 'area-bandar' },
+                        { name: 'হাসপাতাল রোড (Hospital)', nameEn: 'Hospital Rd', areaId: 'area-hospital' },
+                        { name: 'মিরুখালী (Mirukhali)', nameEn: 'Mirukhali', areaId: 'area-mirukhali' },
+                        { name: 'বেতমোড় (Betmore)', nameEn: 'Betmore', areaId: 'area-betmore' },
+                      ].map((loc) => {
+                        const isSelected = selectedArea.id === loc.areaId;
+                        return (
+                          <button
+                            key={loc.areaId}
+                            type="button"
+                            onClick={() => {
+                              const foundArea = availableAreas.find((a) => a.id === loc.areaId);
+                              if (foundArea) {
+                                setSelectedArea(foundArea);
+                                setAddress(
+                                  lang === 'bn'
+                                    ? `${loc.name}, মঠবাড়িয়া, পিরোজপুর`
+                                    : `${loc.nameEn}, Mathbaria, Pirojpur`
+                                );
+                              }
+                            }}
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-2xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-orange-300'
+                            }`}
+                          >
+                            {lang === 'bn' ? loc.name : loc.nameEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
 

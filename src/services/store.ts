@@ -757,6 +757,15 @@ export const MATHBARIA_DELIVERY_AREAS: DeliveryArea[] = [
     estimatedTimeBn: '৫০-৬৫ মিনিট',
   },
   {
+    id: 'area-kachubaria',
+    city_id: 'city-mathbaria',
+    name: 'Kachubaria & Sapleza',
+    name_bn: 'কচুবড়িয়া ও সাপলেজা',
+    tierId: 'tier-3',
+    estimatedTime: '45-60 mins',
+    estimatedTimeBn: '৪৫-৬০ মিনিট',
+  },
+  {
     id: 'area-betmore',
     city_id: 'city-mathbaria',
     name: 'Betmore Rajpara',
