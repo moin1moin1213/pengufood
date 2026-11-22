@@ -228,6 +228,28 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-5 space-y-5">
         {activeTab === 'menu' && (
           <>
+            {restaurant.discount_percent && restaurant.discount_percent > 0 && (
+              <div className="rounded-2xl bg-gradient-to-r from-rose-600 via-rose-500 to-orange-500 text-white p-4 shadow-[0_10px_26px_-8px_rgba(225,29,72,0.4)] flex items-center justify-between gap-3 mb-4">
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-extrabold bg-white/25 px-2.5 py-0.5 rounded-full">
+                    <span>🔥</span>
+                    <span>{lang === 'bn' ? 'স্পেশাল ডিসকাউন্ট' : 'Special Discount'}</span>
+                  </span>
+                  <h3 className="text-sm sm:text-base font-extrabold leading-snug mt-1">
+                    {lang === 'bn'
+                      ? `${restaurant.discount_percent}% ছাড় এই রেস্তোরাঁর সকল খাবারে!`
+                      : `${restaurant.discount_percent}% OFF on all items in this restaurant!`}
+                  </h3>
+                  <p className="text-[11px] text-rose-100">
+                    {lang === 'bn' ? 'অর্ডারের সময় স্বয়ংক্রিয়ভাবে প্রযোজ্য' : 'Applied automatically on your order'}
+                  </p>
+                </div>
+                <div className="px-3.5 py-2 rounded-full bg-white text-rose-600 text-xs font-black shrink-0 font-mono shadow-md">
+                  {restaurant.discount_percent}% OFF
+                </div>
+              </div>
+            )}
+
             {/* Orange Promo Strip matching Screen #7 */}
             {topPromo && (
               <div className="rounded-2xl bg-gradient-to-r from-[#D94100] via-[#EE5108] to-[#FF6B1A] text-white p-4 shadow-[0_10px_26px_-8px_rgba(255,107,26,0.4)] flex items-center justify-between gap-3">

@@ -394,14 +394,19 @@ export const RestaurantSliderCard: React.FC<RestaurantSliderCardProps> = ({
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
 
-        {design.badgeText && (
+        {restaurant.discount_percent && restaurant.discount_percent > 0 ? (
+          <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-white bg-rose-600 shadow-xs z-10 flex items-center gap-1">
+            <span>🔥</span>
+            <span>{lang === 'bn' ? `${restaurant.discount_percent}% ছাড়` : `${restaurant.discount_percent}% OFF`}</span>
+          </span>
+        ) : design.badgeText ? (
           <span
             className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-white shadow-xs truncate max-w-[60%]"
             style={{ backgroundColor: useColoredSurface ? design.badgeColor || '#1E293B' : '#FF6B1A' }}
           >
             {design.badgeText}
           </span>
-        )}
+        ) : null}
 
         <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
           {shareBtn}

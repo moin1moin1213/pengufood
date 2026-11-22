@@ -2327,6 +2327,23 @@ export const Store = {
     saveLocalData(data);
     notifyStoreChange('FOODS_UPDATED_REALTIME');
     notifyStoreChange('RESTAURANTS_UPDATED_REALTIME');
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('restaurants').update({ discount_percent: cleanPercent }).eq('id', restaurantId).then();
+        data.foods.forEach((item) => {
+          if (item.restaurant_id === restaurantId) {
+            client.from('foods').update({
+              price: item.price,
+              discount_percent: item.discount_percent,
+              original_price: item.original_price
+            }).eq('id', item.id).then();
+          }
+        });
+      }
+    }
+
     return updatedCount;
   },
 
@@ -2360,6 +2377,23 @@ export const Store = {
     saveLocalData(data);
     notifyStoreChange('FOODS_UPDATED_REALTIME');
     notifyStoreChange('CATEGORIES_UPDATED_REALTIME');
+
+    if (isSupabaseConnected()) {
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('categories').update({ discount_percent: cleanPercent }).eq('id', categoryId).then();
+        data.foods.forEach((item) => {
+          if (item.category_id === categoryId) {
+            client.from('foods').update({
+              price: item.price,
+              discount_percent: item.discount_percent,
+              original_price: item.original_price
+            }).eq('id', item.id).then();
+          }
+        });
+      }
+    }
+
     return updatedCount;
   },
 
