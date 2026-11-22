@@ -1258,7 +1258,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
               <div className="pt-1">
                 <button
                   type="button"
-                  onClick={() => setActiveView('rewards')}
+                  onClick={() => navigate('/pengupoints')}
                   className="px-4 py-2 rounded-full bg-white hover:bg-orange-50 text-[#FF6B1A] text-xs font-extrabold shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
                 >
                   <span>{lang === 'bn' ? 'রিওয়ার্ডস দেখুন' : 'View Rewards'}</span>

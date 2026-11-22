@@ -20,6 +20,11 @@ import {
   RestaurantReview,
   Rider,
   SiteSettings,
+  PointsTransaction,
+  Reward,
+  RewardRedemption,
+  PointsEarningRule,
+  PointsCampaign,
 } from '../types';
 import {
   supabase,
@@ -907,6 +912,11 @@ interface InitialState {
   restaurant_payouts?: RestaurantPayoutRecord[];
   rider_payouts?: RiderPayoutRecord[];
   restaurant_reviews?: RestaurantReview[];
+  points_transactions?: PointsTransaction[];
+  rewards?: Reward[];
+  reward_redemptions?: RewardRedemption[];
+  points_earning_rules?: PointsEarningRule;
+  points_campaigns?: PointsCampaign[];
 }
 
 const BENGALI_TO_ENGLISH_DIGITS: Record<string, string> = {
@@ -1124,6 +1134,22 @@ const DEFAULT_SEED_DATA: InitialState = {
   campaigns: [],
   custom_notifications: [],
   restaurant_reviews: [],
+  points_transactions: [],
+  rewards: [
+    { id: 'rew-1', required_points: 200, discount_amount: 10, title_en: '৳10 Discount Voucher', title_bn: '৳১০ ডিসকাউন্ট কুপন', min_order: 150, is_active: true, created_at: new Date().toISOString() },
+    { id: 'rew-2', required_points: 500, discount_amount: 40, title_en: '৳40 Discount Voucher', title_bn: '৳৪০ ডিসকাউন্ট কুপন', min_order: 300, is_active: true, created_at: new Date().toISOString() },
+    { id: 'rew-3', required_points: 1000, discount_amount: 100, title_en: '৳100 Discount Voucher', title_bn: '৳১০০ ডিসকাউন্ট কুপন', min_order: 500, is_active: true, created_at: new Date().toISOString() },
+    { id: 'rew-4', required_points: 2000, discount_amount: 200, title_en: '৳200 Discount Voucher', title_bn: '৳২০০ ডিসকাউন্ট কুপন', min_order: 1000, is_active: true, created_at: new Date().toISOString() },
+  ],
+  reward_redemptions: [],
+  points_earning_rules: {
+    points_per_10_bdt: 1,
+    review_bonus: 5,
+    first_order_bonus: 20,
+    referral_bonus: 20,
+    is_enabled: true,
+  },
+  points_campaigns: [],
 };
 
 function getDeletedRestaurantIds(): Set<string> {
@@ -5974,6 +6000,261 @@ CREATE INDEX IF NOT EXISTS idx_delivery_areas_location
 
 COMMIT;
 `;
+  },
+
+  getDatabaseSchemaSql(): string {
+    return `-- ============================================================================
+-- PENGUFOOD SUPABASE MIGRATION: PENGUPOINTS & LOYALTY SYSTEM
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE IF NOT EXISTS public.points_transactions (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    customer_id TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    type TEXT NOT NULL,
+    points INT NOT NULL,
+    description TEXT NOT NULL,
+    description_bn TEXT,
+    order_code TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    expiry_date TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS public.rewards (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    required_points INT NOT NULL,
+    discount_amount NUMERIC(10,2) NOT NULL,
+    title_en TEXT NOT NULL,
+    title_bn TEXT NOT NULL,
+    min_order NUMERIC(10,2) NOT NULL DEFAULT 100,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.reward_redemptions (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    customer_id TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    reward_id TEXT NOT NULL,
+    coupon_code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'unused',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.points_earning_rules (
+    id TEXT PRIMARY KEY DEFAULT 'default-rules',
+    points_per_10_bdt INT DEFAULT 1,
+    review_bonus INT DEFAULT 5,
+    first_order_bonus INT DEFAULT 20,
+    referral_bonus INT DEFAULT 20,
+    is_enabled BOOLEAN DEFAULT TRUE,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+COMMIT;
+`;
+  },
+
+  getPointsTransactions(customerIdOrPhone?: string): PointsTransaction[] {
+    const data = getLocalData();
+    const list = data.points_transactions || [];
+    if (!customerIdOrPhone) return list;
+    const clean = String(customerIdOrPhone).trim().toLowerCase();
+    return list.filter(
+      (tx) =>
+        String(tx.customer_id || '').toLowerCase() === clean ||
+        String(tx.customer_phone || '').includes(clean.slice(-10))
+    );
+  },
+
+  getRewards(): Reward[] {
+    const data = getLocalData();
+    return (data.rewards || []).filter((r) => r.is_active);
+  },
+
+  getAllRewards(): Reward[] {
+    const data = getLocalData();
+    return data.rewards || [];
+  },
+
+  saveReward(reward: Reward): void {
+    const data = getLocalData();
+    data.rewards = data.rewards || [];
+    const idx = data.rewards.findIndex((r) => r.id === reward.id);
+    if (idx >= 0) {
+      data.rewards[idx] = reward;
+    } else {
+      data.rewards.push(reward);
+    }
+    saveLocalData(data);
+    notifyStoreChange('REWARD_SAVED', reward);
+  },
+
+  deleteReward(id: string): void {
+    const data = getLocalData();
+    data.rewards = (data.rewards || []).filter((r) => r.id !== id);
+    saveLocalData(data);
+    notifyStoreChange('REWARD_DELETED', { id });
+  },
+
+  getPointsEarningRules(): PointsEarningRule {
+    const data = getLocalData();
+    return data.points_earning_rules || {
+      points_per_10_bdt: 1,
+      review_bonus: 5,
+      first_order_bonus: 20,
+      referral_bonus: 20,
+      is_enabled: true,
+    };
+  },
+
+  savePointsEarningRules(rules: PointsEarningRule): void {
+    const data = getLocalData();
+    data.points_earning_rules = rules;
+    saveLocalData(data);
+    notifyStoreChange('POINTS_RULES_SAVED', rules);
+  },
+
+  getRewardRedemptions(customerId?: string): RewardRedemption[] {
+    const data = getLocalData();
+    const list = data.reward_redemptions || [];
+    if (!customerId) return list;
+    return list.filter((r) => r.customer_id === customerId);
+  },
+
+  awardOrderPoints(order: Order): void {
+    const data = getLocalData();
+    const rules = Store.getPointsEarningRules();
+    if (!rules.is_enabled) return;
+
+    const customerPhone = String(order.customer_phone || '').trim().replace(/[-\s+]/g, '');
+    const custProfile = (data.profiles || []).find(
+      (p) => String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)) || p.id === order.customer_id
+    );
+    if (!custProfile) return;
+
+    data.points_transactions = data.points_transactions || [];
+    const alreadyAwarded = data.points_transactions.some(
+      (tx) => tx.order_code === order.order_code && tx.type === 'purchase'
+    );
+    if (alreadyAwarded) return;
+
+    const foodSubtotal = (order.items || []).reduce((sum, item) => sum + (item.total_price || (item.unit_price * item.quantity)), 0);
+    const purchasePoints = Math.floor(foodSubtotal / 10) * rules.points_per_10_bdt;
+
+    const now = new Date().toISOString();
+    const expiryDate = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+
+    if (purchasePoints > 0) {
+      custProfile.points = (custProfile.points ?? 0) + purchasePoints;
+      data.points_transactions.unshift({
+        id: `tx-${Date.now()}-p`,
+        customer_id: custProfile.id,
+        customer_phone: custProfile.phone,
+        type: 'purchase',
+        points: purchasePoints,
+        description: `Earned ${purchasePoints} points from order ${order.order_code}`,
+        description_bn: `অর্ডার ${order.order_code} থেকে ${purchasePoints} পয়েন্ট অর্জন করেছেন`,
+        order_code: order.order_code,
+        created_at: now,
+        expiry_date: expiryDate,
+      });
+    }
+
+    const customerOrders = (data.orders || []).filter(
+      (o) => String(o.customer_phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)) && o.status === 'delivered'
+    );
+    if (customerOrders.length <= 1 && rules.first_order_bonus > 0) {
+      const firstBonusAlready = data.points_transactions.some(
+        (tx) => tx.customer_id === custProfile.id && tx.type === 'first_order'
+      );
+      if (!firstBonusAlready) {
+        custProfile.points = (custProfile.points ?? 0) + rules.first_order_bonus;
+        data.points_transactions.unshift({
+          id: `tx-${Date.now()}-f`,
+          customer_id: custProfile.id,
+          customer_phone: custProfile.phone,
+          type: 'first_order',
+          points: rules.first_order_bonus,
+          description: `First Order Bonus (+${rules.first_order_bonus} pts)`,
+          description_bn: `প্রথম অর্ডার বোনাস (+${rules.first_order_bonus} পয়েন্ট)`,
+          order_code: order.order_code,
+          created_at: now,
+          expiry_date: expiryDate,
+        });
+      }
+    }
+
+    saveLocalData(data);
+    notifyStoreChange('POINTS_AWARDED', { order_code: order.order_code });
+  },
+
+  awardReviewPoints(customerId: string, orderCode: string, foodId: string): boolean {
+    const data = getLocalData();
+    const rules = Store.getPointsEarningRules();
+    if (!rules.is_enabled || rules.review_bonus <= 0) return false;
+
+    const custProfile = (data.profiles || []).find((p) => p.id === customerId);
+    if (!custProfile) return false;
+
+    data.points_transactions = data.points_transactions || [];
+    const duplicateReview = data.points_transactions.some(
+      (tx) => tx.customer_id === customerId && tx.type === 'review' && tx.description?.includes(foodId)
+    );
+    if (duplicateReview) return false;
+
+    const bonus = rules.review_bonus;
+    custProfile.points = (custProfile.points ?? 0) + bonus;
+    const now = new Date().toISOString();
+    const expiryDate = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+
+    data.points_transactions.unshift({
+      id: `tx-${Date.now()}-rev`,
+      customer_id: custProfile.id,
+      customer_phone: custProfile.phone,
+      type: 'review',
+      points: bonus,
+      description: `Review Bonus for product ${foodId} (Order ${orderCode})`,
+      description_bn: `পণ্য রিভিউ বোনাস (+${bonus} পয়েন্ট)`,
+      order_code: orderCode,
+      created_at: now,
+      expiry_date: expiryDate,
+    });
+
+    saveLocalData(data);
+    return true;
+  },
+
+  adminAdjustCustomerPoints(customerId: string, pointsDelta: number, reason: string): { success: boolean; message: string } {
+    const data = getLocalData();
+    const custProfile = (data.profiles || []).find((p) => p.id === customerId);
+    if (!custProfile) return { success: false, message: 'Customer not found' };
+    if (!reason || !reason.trim()) return { success: false, message: 'Mandatory reason required for adjustments' };
+
+    const currentPoints = custProfile.points ?? 0;
+    const newPoints = currentPoints + pointsDelta;
+    if (newPoints < 0) return { success: false, message: 'Points balance cannot be negative' };
+
+    custProfile.points = newPoints;
+    data.points_transactions = data.points_transactions || [];
+    const now = new Date().toISOString();
+
+    data.points_transactions.unshift({
+      id: `tx-${Date.now()}-adm`,
+      customer_id: custProfile.id,
+      customer_phone: custProfile.phone,
+      type: 'admin_adjustment',
+      points: pointsDelta,
+      description: `Admin Adjustment: ${reason}`,
+      description_bn: `অ্যাডমিন সমন্বয়: ${reason}`,
+      created_at: now,
+    });
+
+    saveLocalData(data);
+    notifyStoreChange('ADMIN_POINTS_ADJUSTED', { customer_id: customerId, pointsDelta });
+    return { success: true, message: 'Points successfully adjusted' };
   },
 };
 

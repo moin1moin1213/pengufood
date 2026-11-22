@@ -13,6 +13,7 @@ import {
   Settings,
   Store as StoreIcon,
   Truck,
+  Trophy,
   Users,
   UtensilsCrossed,
   X,
@@ -126,6 +127,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: MapPin,
       badge: null,
       badgeColor: '',
+    },
+    {
+      id: 'pengupoints',
+      label: lang === 'bn' ? 'পেঙ্গুপয়েন্টস ও লয়্যালটি' : 'PenguPoints & Loyalty',
+      route: '/admin/pengupoints',
+      icon: Trophy,
+      badge: 'PRO',
+      badgeColor: 'bg-amber-500',
     },
     {
       id: 'customers',

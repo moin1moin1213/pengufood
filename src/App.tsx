@@ -24,6 +24,7 @@ import { OrdersHistoryPage } from './pages/customer/OrdersHistoryPage';
 import { OrderTrackingPage } from './pages/customer/OrderTrackingPage';
 import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
+import { PenguPointsPage } from './pages/customer/PenguPointsPage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
 import { SearchPage } from './pages/customer/SearchPage';
 import { ZiniPayGatewayPage } from './pages/customer/ZiniPayGatewayPage';
@@ -42,6 +43,7 @@ import { AdminRestaurantsPage } from './pages/admin/AdminRestaurantsPage';
 import { AdminRiderMapPage } from './pages/admin/AdminRiderMapPage';
 import { AdminRidersPage } from './pages/admin/AdminRidersPage';
 import { AdminSupportPage } from './pages/admin/AdminSupportPage';
+import { AdminPenguPointsPage } from './pages/admin/AdminPenguPointsPage';
 import {
   RestaurantAuthPage,
   RESTAURANT_SESSION_KEY,
@@ -563,6 +565,10 @@ function AppContent() {
       return <OrderTrackingPage orderIdOrCode={orderCodeOrId} navigate={navigate} />;
     }
 
+    if (pathname === '/pengupoints') {
+      return <PenguPointsPage navigate={navigate} />;
+    }
+
     if (
       pathname === '/profile' ||
       pathname === '/login' ||
@@ -695,6 +701,9 @@ function AppContent() {
             )}
             {adminPathname.startsWith('/admin/finance') && <AdminFinancePage />}
             {adminPathname.startsWith('/admin/support') && <AdminSupportPage />}
+            {adminPathname.startsWith('/admin/pengupoints') && (
+              <AdminPenguPointsPage navigate={navigate} />
+            )}
           </main>
         </div>
       </div>

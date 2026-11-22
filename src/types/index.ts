@@ -809,4 +809,57 @@ export interface QrSubscriptionAuditLog {
   created_at: string;
 }
 
+export interface PointsTransaction {
+  id: string;
+  customer_id: string;
+  customer_phone: string;
+  type: 'purchase' | 'review' | 'first_order' | 'referral' | 'campaign' | 'redemption' | 'expiry' | 'admin_adjustment';
+  points: number;
+  description: string;
+  description_bn?: string;
+  order_code?: string;
+  created_at: string;
+  expiry_date?: string;
+}
+
+export interface Reward {
+  id: string;
+  required_points: number;
+  discount_amount: number;
+  title_en: string;
+  title_bn: string;
+  min_order: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface RewardRedemption {
+  id: string;
+  customer_id: string;
+  customer_phone: string;
+  reward_id: string;
+  coupon_code: string;
+  status: 'unused' | 'used' | 'expired' | 'cancelled';
+  created_at: string;
+}
+
+export interface PointsEarningRule {
+  points_per_10_bdt: number;
+  review_bonus: number;
+  first_order_bonus: number;
+  referral_bonus: number;
+  is_enabled: boolean;
+}
+
+export interface PointsCampaign {
+  id: string;
+  title: string;
+  title_bn: string;
+  bonus_points: number;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+  created_at: string;
+}
+
 
