@@ -11,6 +11,7 @@ import {
   Package,
   QrCode,
   Settings,
+  Sparkles,
   Store as StoreIcon,
   Truck,
   Trophy,
@@ -21,7 +22,7 @@ import {
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { Store } from '../../services/store';
+import { Store, subscribeToStore } from '../../services/store';
 import { fetchAllSupportConversations } from '../../services/supportChatClient';
 
 interface AdminSidebarProps {
@@ -60,8 +61,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     };
   }, [currentRoute]);
 
+  const [, setStoreTick] = useState(0);
+  useEffect(() => {
+    return subscribeToStore(() => setStoreTick((t) => t + 1));
+  }, []);
+
   const orders = Store.getOrders();
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
+  const isSpecialCardOn = Store.getSiteSettings().special_discount_active !== false;
 
   const navItems = [
     {
@@ -161,6 +168,14 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       badgeColor: '',
     },
     {
+      id: 'special-card',
+      label: lang === 'bn' ? 'স্পেশাল ডিসকাউন্ট কার্ড' : 'Special Discount Card',
+      route: '/admin/promotions/special-card',
+      icon: Sparkles,
+      badge: isSpecialCardOn ? 'ON' : 'OFF',
+      badgeColor: isSpecialCardOn ? 'bg-emerald-500' : 'bg-slate-600',
+    },
+    {
       id: 'notifications',
       label: lang === 'bn' ? 'নোটিফিকেশন পাঠান' : 'Notifications',
       route: '/admin/notifications',
@@ -250,6 +265,9 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
             const isActive =
               item.id === 'settings'
                 ? false
+                : item.id === 'promotions'
+                ? currentRoute.startsWith('/admin/promotions') &&
+                  !currentRoute.startsWith('/admin/promotions/special-card')
                 : item.route === '/admin'
                 ? currentRoute === '/admin'
                 : currentRoute.startsWith(item.route);

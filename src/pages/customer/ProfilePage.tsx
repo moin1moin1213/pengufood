@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -26,13 +27,16 @@ import {
   Phone,
   RefreshCw,
   Save,
+  Share2,
   ShieldCheck,
   Sparkles,
   Trophy,
   Trash2,
   User,
   UserPlus,
+  Users,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import React, { useEffect, useRef, useState } from 'react';
 import { Logo } from '../../components/common/Logo';
 import { openLiveSupportChat } from '../../components/customer/LiveSupportWidget';
@@ -51,6 +55,7 @@ type ProfileSubView =
   | 'auth'
   | 'forgot_password'
   | 'edit_profile'
+  | 'referral'
   | 'privacy_policy'
   | 'about_us'
   | 'terms'
@@ -65,6 +70,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     isLoggedIn,
     loginCustomer,
     registerCustomer,
+    completeGoogleLogin,
     syncResetCustomerPasswordLocal,
     logout,
     updateCurrentUser,
@@ -110,6 +116,26 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [address, setAddress] = useState('');
   const [area, setArea] = useState(defaultAreaName);
+  const [referralCodeInput, setReferralCodeInput] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const urlRef = new URLSearchParams(window.location.search).get('ref');
+      if (urlRef && urlRef.trim()) {
+        try {
+          localStorage.setItem('pengufood_pending_ref_v1', urlRef.trim().toUpperCase());
+        } catch {
+          // ignore
+        }
+        return urlRef.trim().toUpperCase();
+      }
+      try {
+        return localStorage.getItem('pengufood_pending_ref_v1') || '';
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  });
+  const [referralCopied, setReferralCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [authSuccessMsg, setAuthSuccessMsg] = useState('');
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
@@ -138,7 +164,30 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   );
   const [editAvatar, setEditAvatar] = useState(currentUser?.avatar_url || '');
   const [savedSuccess, setSavedSuccess] = useState(false);
-  const [claimedSuccessVoucher, setClaimedSuccessVoucher] = useState<any | null>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+
+  const copyTextSafely = (text: string) => {
+    const fallbackCopy = () => {
+      if (typeof document === 'undefined') return;
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // ignore
+      }
+    };
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  };
 
   useEffect(() => {
     if (currentUser) {
@@ -161,64 +210,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   const whatsappNumber = settings.whatsapp_number || '01813097020';
 
   const myOrdersCount = Store.getCustomerVisibleOrders(currentUser).length;
-  const userPoints = (currentUser as any)?.points ?? 650;
-  const claimedVouchers = (currentUser as any)?.claimed_vouchers || [];
-
-  const handleClaimReward = (rew: {
-    id: string;
-    titleBn: string;
-    titleEn: string;
-    points: number;
-    code: string;
-    discountType: 'fixed' | 'free_delivery';
-    discountValue: number;
-    minOrder: number;
-  }) => {
-    if (!isLoggedIn || !currentUser) {
-      setActiveView('auth');
-      return;
-    }
-    if (userPoints < rew.points) {
-      alert(
-        lang === 'bn'
-          ? `পর্যাপ্ত পেঙ্গুপয়েন্টস নেই! এই রিওয়ার্ড পেতে আরও ${rew.points - userPoints} পয়েন্ট প্রয়োজন।`
-          : `Not enough PenguPoints! You need ${rew.points - userPoints} more points.`
-      );
-      return;
-    }
-    const newPoints = userPoints - rew.points;
-    const uniqueCode = `${rew.code}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const newVoucher = {
-      id: `v-${Date.now()}`,
-      code: uniqueCode,
-      titleBn: rew.titleBn,
-      titleEn: rew.titleEn,
-      discountType: rew.discountType,
-      discountValue: rew.discountValue,
-      minOrder: rew.minOrder,
-      claimedAt: new Date().toISOString(),
-      used: false,
-    };
-
-    Store.savePromotion({
-      id: `promo-${Date.now()}`,
-      code: uniqueCode,
-      title: rew.titleEn,
-      title_bn: rew.titleBn,
-      discount_type: rew.discountType,
-      discount_value: rew.discountValue,
-      min_order: rew.minOrder,
-      is_active: true,
-      created_at: new Date().toISOString(),
-    });
-
-    updateCurrentUser({
-      points: newPoints,
-      claimed_vouchers: [...claimedVouchers, newVoucher],
-    });
-
-    setClaimedSuccessVoucher(newVoucher);
-  };
+  const liveProfile =
+    currentUser && currentUser.id !== 'admin-master'
+      ? Store.getProfiles().find((p) => p.id === currentUser.id)
+      : null;
+  const userPoints = Math.max(0, liveProfile?.points ?? (currentUser as any)?.points ?? 0);
 
   const formatAuthError = (msg?: string, fallbackBn = 'ব্যর্থ হয়েছে', fallbackEn = 'Action failed') => {
     if (!msg) return lang === 'bn' ? fallbackBn : fallbackEn;
@@ -248,10 +244,22 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           }
         }
       } else {
-        const res = await registerCustomer(name, phone, password, address, area);
+        const res = await registerCustomer(
+          name,
+          phone,
+          password,
+          address,
+          area,
+          referralCodeInput
+        );
         if (!res.success) {
           setErrorMsg(formatAuthError(res.message, 'সাইন আপ ব্যর্থ হয়েছে', 'Sign up failed'));
         } else {
+          try {
+            localStorage.removeItem('pengufood_pending_ref_v1');
+          } catch {
+            // ignore
+          }
           setPassword('');
           setActiveView('main');
           if (typeof window !== 'undefined' && window.location.pathname !== '/profile') {
@@ -264,22 +272,147 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     }
   };
 
-  const handleGoogleLogin = () => {
-    const googlePhone = '018' + Math.floor(10000000 + Math.random() * 90000000);
-    const googlePass = 'google-oauth-secure-pass';
-    const googleName = lang === 'bn' ? 'গুগল ব্যবহারকারী' : 'Google User';
+  const oauthVerifyingRef = useRef(false);
+  const finalizeGoogleRef = useRef<(token: string) => Promise<void>>(async () => {});
 
-    registerCustomer(googleName, googlePhone, googlePass, 'Sadar Road, Mathbaria', defaultAreaName).then((res) => {
-      if (res.success) {
-        setActiveView('main');
-        navigate('/profile');
-      } else {
-        loginCustomer(googlePhone, googlePass).then(() => {
-          setActiveView('main');
-          navigate('/profile');
-        });
+  const finalizeGoogleOAuthToken = async (accessToken: string) => {
+    oauthVerifyingRef.current = true;
+    setErrorMsg('');
+    setIsAuthSubmitting(true);
+    try {
+      const resp = await fetch('/api/customer/google/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.success || !data?.profile) {
+        setErrorMsg(
+          formatAuthError(
+            data?.message,
+            'গুগল লগইন যাচাই করা যায়নি। আবার চেষ্টা করুন।',
+            'Could not verify Google login. Please try again.'
+          )
+        );
+        return;
       }
-    });
+
+      const pendingRef =
+        referralCodeInput ||
+        (typeof window !== 'undefined'
+          ? localStorage.getItem('pengufood_pending_ref_v1') || ''
+          : '');
+      completeGoogleLogin(data.profile, pendingRef);
+      try {
+        localStorage.removeItem('pengufood_pending_ref_v1');
+      } catch {
+        // ignore
+      }
+      setActiveView('main');
+      navigate('/profile');
+    } catch {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'গুগল লগইন সম্পন্ন করা যায়নি। ইন্টারনেট সংযোগ চেক করুন।'
+          : 'Failed to complete Google sign-in. Please check your connection.'
+      );
+    } finally {
+      oauthVerifyingRef.current = false;
+      setIsAuthSubmitting(false);
+    }
+  };
+  finalizeGoogleRef.current = finalizeGoogleOAuthToken;
+
+  // Listen for popup postMessage & handle same-tab redirect fallback from /auth/callback
+  useEffect(() => {
+    const handleOAuthMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+
+      if (event.data?.type === 'PENGUFOOD_GOOGLE_OAUTH_RESULT') {
+        if (event.data.error) {
+          oauthVerifyingRef.current = false;
+          setIsAuthSubmitting(false);
+          setErrorMsg(String(event.data.error));
+          return;
+        }
+        if (event.data.accessToken) {
+          void finalizeGoogleRef.current(String(event.data.accessToken));
+        } else {
+          oauthVerifyingRef.current = false;
+          setIsAuthSubmitting(false);
+        }
+      }
+    };
+
+    window.addEventListener('message', handleOAuthMessage);
+
+    // Check same-tab redirect fallback stored by /auth/callback
+    try {
+      const raw = sessionStorage.getItem('pengufood_google_oauth_result');
+      if (raw) {
+        sessionStorage.removeItem('pengufood_google_oauth_result');
+        const parsed = JSON.parse(raw);
+        if (parsed?.error) {
+          setErrorMsg(String(parsed.error));
+        } else if (parsed?.accessToken) {
+          void finalizeGoogleRef.current(String(parsed.accessToken));
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    return () => window.removeEventListener('message', handleOAuthMessage);
+  }, []);
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg('');
+    setIsAuthSubmitting(true);
+    try {
+      const originParam = encodeURIComponent(window.location.origin);
+      const resp = await fetch(`/api/customer/google/url?origin=${originParam}`);
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.url) {
+        throw new Error(data?.message || 'Unable to start Google Sign-In');
+      }
+
+      const width = 520;
+      const height = 650;
+      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+      const popup = window.open(
+        data.url,
+        'pengufood_google_oauth',
+        `width=${width},height=${height},left=${left},top=${top},noopener=no`
+      );
+
+      if (!popup) {
+        setIsAuthSubmitting(false);
+        setErrorMsg(
+          lang === 'bn'
+            ? 'পপআপ ব্লক করা হয়েছে। গুগল লগইনের জন্য ব্রাউজারে পপআপ অনুমতি দিন।'
+            : 'Popup was blocked. Please allow popups in your browser to sign in with Google.'
+        );
+        return;
+      }
+
+      // Reset loading state if user closes the popup manually without finishing
+      const closePoll = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(closePoll);
+          if (!oauthVerifyingRef.current) {
+            setIsAuthSubmitting(false);
+          }
+        }
+      }, 600);
+    } catch {
+      setIsAuthSubmitting(false);
+      setErrorMsg(
+        lang === 'bn'
+          ? 'গুগল লগইন শুরু করা যায়নি। আবার চেষ্টা করুন।'
+          : 'Could not start Google Sign-In. Please try again.'
+      );
+    }
   };
 
   const openForgotPasswordFlow = (prefillPhone = '') => {
@@ -518,7 +651,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editName.trim() || !editPhone.trim()) return;
+    if (!editName.trim()) return;
+    if (!editPhone.trim() && currentUser?.auth_provider !== 'google') return;
 
     updateCurrentUser({
       full_name: editName.trim(),
@@ -641,13 +775,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  {lang === 'bn' ? 'আপনার মোবাইল নাম্বার *' : 'Mobile Number *'}
+                  {lang === 'bn'
+                    ? `আপনার মোবাইল নাম্বার${currentUser?.auth_provider === 'google' ? '' : ' *'}`
+                    : `Mobile Number${currentUser?.auth_provider === 'google' ? '' : ' *'}`}
                 </label>
                 <div className="relative">
                   <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <input
                     type="tel"
-                    required
+                    required={currentUser?.auth_provider !== 'google'}
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
                     placeholder={lang === 'bn' ? 'আপনার মোবাইল নাম্বার' : 'Your Mobile Number'}
@@ -715,8 +851,346 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
 
 
   // ============================================================================
-  // OTHER SUB-VIEWS: PRIVACY POLICY, ABOUT, TERMS, SUPPORT, AUTH
+  // OTHER SUB-VIEWS: REFERRAL, PRIVACY POLICY, ABOUT, TERMS, SUPPORT, AUTH
   // ============================================================================
+  if (activeView === 'referral') {
+    const earningRules = Store.getPointsEarningRules();
+    const refBonus = earningRules.referral_bonus ?? 20;
+    const refMinOrder = earningRules.referral_min_order_amount ?? 300;
+    const activeProfile = isLoggedIn && currentUser ? liveProfile || currentUser : null;
+    const myRefCode = activeProfile ? Store.getReferralCode(activeProfile) : '';
+
+    const shareUrl =
+      typeof window !== 'undefined' && myRefCode
+        ? `${window.location.origin}/signup?ref=${encodeURIComponent(myRefCode)}`
+        : myRefCode
+        ? `/signup?ref=${encodeURIComponent(myRefCode)}`
+        : '';
+
+    const myPhoneDigits = activeProfile
+      ? String(activeProfile.phone || '').replace(/\D/g, '').slice(-10)
+      : '';
+    const myReferralTxs = activeProfile
+      ? Store.getPointsTransactions().filter((tx) => {
+          if (tx.type !== 'referral') return false;
+          if (tx.customer_id === activeProfile.id) return true;
+          const txDigits = String(tx.customer_phone || '').replace(/\D/g, '').slice(-10);
+          return Boolean(myPhoneDigits.length >= 10 && txDigits === myPhoneDigits);
+        })
+      : [];
+
+    const successfulReferrals = myReferralTxs.length;
+    const earnedReferralTokens = myReferralTxs.reduce(
+      (sum, tx) => sum + Math.max(0, tx.points || 0),
+      0
+    );
+
+    const totalInvitedProfiles = activeProfile
+      ? Store.getProfiles().filter((p) => {
+          if (p.id === activeProfile.id || !p.referred_by) return false;
+          const refVal = String(p.referred_by).trim().toUpperCase();
+          return p.referred_by === activeProfile.id || refVal === myRefCode.toUpperCase();
+        }).length
+      : 0;
+    const pendingReferrals = Math.max(0, totalInvitedProfiles - successfulReferrals);
+
+    const milestones = [5, 10, 25, 50];
+    const nextMilestone =
+      milestones.find((m) => successfulReferrals < m) ||
+      Math.ceil((successfulReferrals + 1) / 10) * 10;
+    const progressPct = Math.min(100, Math.round((successfulReferrals / nextMilestone) * 100));
+
+    const handleCopyLink = () => {
+      if (!shareUrl) return;
+      copyTextSafely(shareUrl);
+      setReferralCopied(true);
+      setTimeout(() => setReferralCopied(false), 2400);
+    };
+
+    const handleCopyCode = () => {
+      if (!myRefCode) return;
+      copyTextSafely(myRefCode);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2000);
+    };
+
+    const handleShareLink = () => {
+      if (!shareUrl || !myRefCode) return;
+      const shareText =
+        lang === 'bn'
+          ? `PenguFood-এ আমার রেফারেল কোড ${myRefCode} দিয়ে অ্যাকাউন্ট খুলে ন্যূনতম ৳${refMinOrder} টাকার ১ম অর্ডার করুন: ${shareUrl}`
+          : `Join PenguFood using my referral code ${myRefCode} and place a 1st order of at least ৳${refMinOrder}: ${shareUrl}`;
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        navigator
+          .share({ title: 'PenguFood Referral', text: shareText, url: shareUrl })
+          .catch(() => handleCopyLink());
+      } else {
+        handleCopyLink();
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 space-y-5">
+          {/* Header */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveView('main')}
+              className="w-10 h-10 rounded-full bg-white shadow-[0_4px_16px_-4px_rgba(15,23,42,0.08)] flex items-center justify-center text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                {lang === 'bn' ? 'রেফারেল প্রোগ্রাম' : 'Referral Program'}
+              </h1>
+              <p className="text-xs text-slate-500">
+                {lang === 'bn'
+                  ? `বন্ধুদের ইনভাইট করুন এবং প্রতি সফল রেফারে +${refBonus} টোকেন জিতুন`
+                  : `Invite friends and earn +${refBonus} tokens for every successful referral`}
+              </p>
+            </div>
+          </div>
+
+          {!activeProfile ? (
+            <div className="bg-white rounded-3xl p-6 shadow-sm text-center space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FFF0E6] text-[#FF6B1A] flex items-center justify-center">
+                <Gift className="w-7 h-7" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-extrabold text-slate-900">
+                  {lang === 'bn'
+                    ? `প্রতি রেফারে জিতুন +${refBonus} টোকেন`
+                    : `Earn +${refBonus} Tokens per Referral`}
+                </h2>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  {lang === 'bn'
+                    ? `আপনার নিজস্ব রেফারেল কোড ও লিংক পেতে লগইন করুন। রেফারকৃত বন্ধু ন্যূনতম ৳${refMinOrder} টাকার ১ম অর্ডার করলেই টোকেন পেয়ে যাবেন।`
+                    : `Sign in to get your unique referral code & link. Earn bonus tokens when your friend completes a 1st order of ৳${refMinOrder}+.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveView('auth')}
+                className="px-6 py-2.5 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold transition-colors cursor-pointer"
+              >
+                {lang === 'bn' ? 'লগইন / সাইন আপ করুন' : 'Sign In / Sign Up'}
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Referral Code & Copy Link Card */}
+              <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#FF6B1A] to-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Gift className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                        {lang === 'bn'
+                          ? `প্রতি সফল রেফারে +${refBonus} টোকেন`
+                          : `Earn +${refBonus} Tokens per Friend`}
+                      </h2>
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        {lang === 'bn'
+                          ? `নতুন অ্যাকাউন্টের ১ম অর্ডার ন্যূনতম ৳${refMinOrder} হতে হবে`
+                          : `Friend's 1st delivered order must be at least ৳${refMinOrder}`}
+                      </p>
+                    </div>
+                  </div>
+                  {earnedReferralTokens > 0 && (
+                    <span className="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 text-xs font-extrabold font-mono shrink-0">
+                      +{earnedReferralTokens}
+                    </span>
+                  )}
+                </div>
+
+                {/* Unique Code Display */}
+                <div className="bg-[#FAFAFC] rounded-2xl p-4 border border-slate-200/80 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        {lang === 'bn' ? 'আপনার ইউনিক রেফারেল কোড' : 'Your Unique Referral Code'}
+                      </span>
+                      <span className="text-xl font-black font-mono tracking-widest text-slate-900">
+                        {myRefCode}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyCode}
+                      className={`px-3 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+                        codeCopied
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-[#FF6B1A] hover:text-[#FF6B1A]'
+                      }`}
+                    >
+                      {codeCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>
+                        {codeCopied
+                          ? lang === 'bn'
+                            ? 'কপি হয়েছে'
+                            : 'Copied'
+                          : lang === 'bn'
+                          ? 'কোড কপি'
+                          : 'Copy Code'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className={`flex-1 py-3 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs ${
+                        referralCopied
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#FF6B1A] hover:bg-[#E85B0D] text-white'
+                      }`}
+                    >
+                      {referralCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      <span>
+                        {referralCopied
+                          ? lang === 'bn'
+                            ? 'রেফারেল লিংক কপি হয়েছে!'
+                            : 'Referral Link Copied!'
+                          : lang === 'bn'
+                          ? 'লিংক কপি করুন (Copy Link)'
+                          : 'Copy Link'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleShareLink}
+                      aria-label={lang === 'bn' ? 'শেয়ার করুন' : 'Share Link'}
+                      title={lang === 'bn' ? 'শেয়ার করুন' : 'Share Link'}
+                      className="p-3 rounded-xl bg-white border border-slate-200 hover:border-[#FF6B1A] text-slate-700 hover:text-[#FF6B1A] transition-colors cursor-pointer shrink-0"
+                    >
+                      <Share2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Successful Referrals Progress Card */}
+              <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#FF6B1A]" />
+                    <span>{lang === 'bn' ? 'সফল রেফারেল অগ্রগতি' : 'Successful Referrals'}</span>
+                  </h3>
+                  <motion.span
+                    key={`${successfulReferrals}-${nextMilestone}`}
+                    initial={{ scale: 0.85, opacity: 0.6 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+                    className="text-sm font-mono font-black text-slate-900"
+                  >
+                    {successfulReferrals} / {nextMilestone}
+                  </motion.span>
+                </div>
+
+                {/* Animated Progress Bar (Framer Motion) */}
+                <div className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden p-0.5">
+                  <motion.div
+                    initial={{ width: '0%' }}
+                    animate={{
+                      width: `${successfulReferrals > 0 ? Math.max(8, progressPct) : 0}%`,
+                    }}
+                    transition={{ type: 'spring', stiffness: 75, damping: 18, mass: 0.9 }}
+                    className="relative h-full rounded-full bg-gradient-to-r from-[#FF6B1A] to-amber-400 overflow-hidden"
+                  >
+                    {successfulReferrals > 0 && (
+                      <motion.div
+                        initial={{ x: '-100%' }}
+                        animate={{ x: '200%' }}
+                        transition={{
+                          repeat: Infinity,
+                          repeatDelay: 2.2,
+                          duration: 1.2,
+                          ease: 'easeInOut',
+                        }}
+                        className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+                      />
+                    )}
+                  </motion.div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                  <div className="bg-[#FAFAFC] rounded-2xl p-3 text-center border border-slate-100">
+                    <span className="text-lg font-black font-mono text-slate-900 block">
+                      {successfulReferrals}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {lang === 'bn' ? 'সফল রেফার' : 'Successful'}
+                    </span>
+                  </div>
+                  <div className="bg-[#FAFAFC] rounded-2xl p-3 text-center border border-slate-100">
+                    <span className="text-lg font-black font-mono text-amber-600 block">
+                      {pendingReferrals}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending'}
+                    </span>
+                  </div>
+                  <div className="bg-[#FAFAFC] rounded-2xl p-3 text-center border border-slate-100">
+                    <span className="text-lg font-black font-mono text-emerald-600 block">
+                      +{earnedReferralTokens}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {lang === 'bn' ? 'অর্জিত টোকেন' : 'Earned'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* How It Works */}
+              <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-3">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                  {lang === 'bn' ? 'কিভাবে কাজ করে' : 'How It Works'}
+                </h3>
+                <div className="space-y-2.5 text-xs font-semibold text-slate-700">
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-orange-50 text-[#FF6B1A] font-mono font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <span>
+                      {lang === 'bn'
+                        ? 'আপনার রেফারেল লিংক বা কোড বন্ধুকে শেয়ার করুন।'
+                        : 'Share your unique referral link or code with friends.'}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-orange-50 text-[#FF6B1A] font-mono font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <span>
+                      {lang === 'bn'
+                        ? `বন্ধু আপনার কোড দিয়ে নতুন অ্যাকাউন্ট খুলে ন্যূনতম ৳${refMinOrder} টাকার ১ম অর্ডার কমপ্লিট করবে।`
+                        : `Your friend signs up with your code and completes a 1st order of at least ৳${refMinOrder}.`}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="w-5 h-5 rounded-full bg-orange-50 text-[#FF6B1A] font-mono font-extrabold text-[11px] flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <span>
+                      {lang === 'bn'
+                        ? `অর্ডার ডেলিভারি হলেই আপনার অ্যাকাউন্টে +${refBonus} টোকেন যোগ হবে।`
+                        : `Once delivered, +${refBonus} tokens will be added to your account.`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (activeView === 'privacy_policy') {
     return (
       <div className="min-h-screen bg-[#F7F7F9] pb-24 md:pb-16 pt-4 sm:pt-6">
@@ -911,6 +1385,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
+              {authMode === 'signup' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'bn' ? 'রেফারেল কোড (ঐচ্ছিক)' : 'Referral Code (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={referralCodeInput}
+                    onChange={(e) => setReferralCodeInput(e.target.value.toUpperCase())}
+                    placeholder={lang === 'bn' ? 'যেমন: PF321466' : 'e.g. PF321466'}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono uppercase"
+                  />
+                </div>
+              )}
               <button
                 type="submit"
                 disabled={isAuthSubmitting}
@@ -1008,6 +1496,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                     <img
                       src={currentUser.avatar_url}
                       alt={currentUser.full_name}
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -1035,9 +1524,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
                 <h2 className="text-base sm:text-xl font-extrabold text-slate-900 truncate">
                   {currentUser.full_name}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 font-mono font-semibold flex items-center gap-1.5 mt-0.5">
+                <p className="text-xs sm:text-sm text-slate-500 font-mono font-semibold flex items-center gap-1.5 mt-0.5 truncate">
                   <Phone className="w-3.5 h-3.5 text-[#FF6B1A] shrink-0" />
-                  <span>{currentUser.phone}</span>
+                  <span className="truncate">
+                    {currentUser.phone || currentUser.email || (lang === 'bn' ? 'নম্বর যুক্ত করুন' : 'Add phone number')}
+                  </span>
                 </p>
 
                 {currentUser.delivery_area && (
@@ -1156,8 +1647,28 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
           </button>
         </div>
 
-        {/* 4. Settings Menu (Simple vertical menu containing only Privacy Policy, Terms & Refund, About PenguFood) */}
+        {/* 4. Settings Menu */}
         <div className="bg-white rounded-3xl shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] overflow-hidden divide-y divide-slate-100">
+          {/* Referral Program (Opens dedicated screen) */}
+          {Store.getPointsEarningRules().is_enabled &&
+            (Store.getPointsEarningRules().referral_bonus ?? 20) > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveView('referral')}
+                className="w-full px-5 py-4 flex items-center justify-between hover:bg-[#FAFAFC] transition-colors cursor-pointer text-left group"
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-9 h-9 rounded-full bg-orange-50 text-[#FF6B1A] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <Gift className="w-4 h-4" />
+                  </div>
+                  <span className="text-sm font-extrabold text-slate-900">
+                    {lang === 'bn' ? 'রেফারেল প্রোগ্রাম' : 'Referral Program'}
+                  </span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            )}
+
           {/* Privacy Policy */}
           <button
             type="button"

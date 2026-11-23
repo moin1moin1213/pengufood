@@ -26,7 +26,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DirectImageUpload } from '../../components/admin/DirectImageUpload';
 import { HeroBannerSlider } from '../../components/customer/HeroBannerSlider';
 import { useLanguage } from '../../context/LanguageContext';
@@ -183,17 +183,37 @@ export const AdminPromotionsPage: React.FC<AdminPromotionsPageProps> = ({
   const [activeSendMode, setActiveSendMode] = useState<'all_active' | 'selected_active'>('all_active');
 
   // Special Discount Card Form State
-  const [specialActive, setSpecialActive] = useState<boolean>(siteSettings.special_discount_active ?? true);
+  const [specialActive, setSpecialActive] = useState<boolean>(siteSettings.special_discount_active !== false);
   const [specialBadge, setSpecialBadge] = useState<string>(siteSettings.special_discount_badge || 'Special Discount');
   const [specialBadgeBn, setSpecialBadgeBn] = useState<string>(siteSettings.special_discount_badge_bn || 'স্পেশাল অফার');
   const [specialTitle, setSpecialTitle] = useState<string>(siteSettings.special_discount_title || '50% Discount');
+  const [specialTitleBn, setSpecialTitleBn] = useState<string>(siteSettings.special_discount_title_bn || '৫০% ডিসকাউন্ট');
   const [specialSubtitle, setSpecialSubtitle] = useState<string>(siteSettings.special_discount_subtitle || 'on Delivery Charge!');
   const [specialSubtitleBn, setSpecialSubtitleBn] = useState<string>(siteSettings.special_discount_subtitle_bn || 'ডেলিভারি চার্জে বিশাল ছাড়!');
   const [specialImageUrl, setSpecialImageUrl] = useState<string>(siteSettings.special_discount_image_url || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png');
+  const [specialTheme, setSpecialTheme] = useState<'orange' | 'emerald' | 'rose' | 'purple' | 'dark'>(
+    siteSettings.special_discount_theme || 'orange'
+  );
   const [specialLinkType, setSpecialLinkType] = useState<'food' | 'restaurant' | 'menu' | 'custom'>(siteSettings.special_discount_link_type || 'menu');
   const [specialLinkId, setSpecialLinkId] = useState<string>(siteSettings.special_discount_link_id || '');
   const [specialCustomUrl, setSpecialCustomUrl] = useState<string>(siteSettings.special_discount_custom_url || '/menu');
   const [specialSavedSuccess, setSpecialSavedSuccess] = useState<boolean>(false);
+  const [specialSavedMsg, setSpecialSavedMsg] = useState<string>('');
+  const specialFormDirtyRef = useRef<boolean>(false);
+
+  const handleToggleSpecialActive = () => {
+    const next = !specialActive;
+    setSpecialActive(next);
+    const updated = Store.updateSiteSettings({ special_discount_active: next });
+    setSiteSettings(updated);
+    setSpecialSavedMsg(
+      next
+        ? 'স্পেশাল ডিসকাউন্ট কার্ড হোমপেজে চালু (ON) করা হয়েছে!'
+        : 'স্পেশাল ডিসকাউন্ট কার্ড হোমপেজ থেকে বন্ধ (OFF) করা হয়েছে!'
+    );
+    setSpecialSavedSuccess(true);
+    setTimeout(() => setSpecialSavedSuccess(false), 3000);
+  };
 
   const handleSaveSpecialDiscount = (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,14 +222,18 @@ export const AdminPromotionsPage: React.FC<AdminPromotionsPageProps> = ({
       special_discount_badge: specialBadge.trim(),
       special_discount_badge_bn: specialBadgeBn.trim(),
       special_discount_title: specialTitle.trim(),
+      special_discount_title_bn: specialTitleBn.trim(),
       special_discount_subtitle: specialSubtitle.trim(),
       special_discount_subtitle_bn: specialSubtitleBn.trim(),
       special_discount_image_url: specialImageUrl.trim(),
+      special_discount_theme: specialTheme,
       special_discount_link_type: specialLinkType,
       special_discount_link_id: specialLinkId,
       special_discount_custom_url: specialCustomUrl.trim(),
     });
     setSiteSettings(updated);
+    specialFormDirtyRef.current = false;
+    setSpecialSavedMsg('স্পেশাল ডিসকাউন্ট কার্ড সফলভাবে আপডেট ও সেভ হয়েছে!');
     setSpecialSavedSuccess(true);
     setTimeout(() => setSpecialSavedSuccess(false), 3200);
   };
@@ -250,7 +274,22 @@ export const AdminPromotionsPage: React.FC<AdminPromotionsPageProps> = ({
       setCampaigns(Store.getCampaigns());
       setFoods(Store.getFoods());
       setRestaurants(Store.getRestaurants());
-      setSiteSettings(Store.getSiteSettings());
+      const latestSettings = Store.getSiteSettings();
+      setSiteSettings(latestSettings);
+      if (!specialFormDirtyRef.current) {
+        setSpecialActive(latestSettings.special_discount_active !== false);
+        setSpecialBadge(latestSettings.special_discount_badge || 'Special Discount');
+        setSpecialBadgeBn(latestSettings.special_discount_badge_bn || 'স্পেশাল অফার');
+        setSpecialTitle(latestSettings.special_discount_title || '50% Discount');
+        setSpecialTitleBn(latestSettings.special_discount_title_bn || '৫০% ডিসকাউন্ট');
+        setSpecialSubtitle(latestSettings.special_discount_subtitle || 'on Delivery Charge!');
+        setSpecialSubtitleBn(latestSettings.special_discount_subtitle_bn || 'ডেলিভারি চার্জে বিশাল ছাড়!');
+        setSpecialImageUrl(latestSettings.special_discount_image_url || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png');
+        setSpecialTheme(latestSettings.special_discount_theme || 'orange');
+        setSpecialLinkType(latestSettings.special_discount_link_type || 'menu');
+        setSpecialLinkId(latestSettings.special_discount_link_id || '');
+        setSpecialCustomUrl(latestSettings.special_discount_custom_url || '/menu');
+      }
       setCustomNotifications(Store.getCustomNotifications());
       setProfiles(Store.getProfiles());
       setOrders(Store.getOrders());
@@ -831,6 +870,19 @@ export const AdminPromotionsPage: React.FC<AdminPromotionsPageProps> = ({
           >
             <Sparkles className="w-4 h-4" />
             <span>স্পেশাল ডিসকাউন্ট কার্ড</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded font-black ${
+                specialActive
+                  ? mainPage === 'special_card'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-emerald-100 text-emerald-700'
+                  : mainPage === 'special_card'
+                  ? 'bg-black/25 text-white/80'
+                  : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {specialActive ? 'ON' : 'OFF'}
+            </span>
           </button>
         </div>
       </div>
@@ -2527,254 +2579,378 @@ export const AdminPromotionsPage: React.FC<AdminPromotionsPageProps> = ({
           </div>
         </div>
       )}
-      {mainPage === 'special_card' && (
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-6">
-          <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-            <div className="w-11 h-11 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-                হোমপেজ স্পেশাল ডিসকাউন্ট কার্ড কাস্টমাইজার
-              </h2>
-              <p className="text-xs text-slate-500">
-                হোমপেজের স্পেশাল ডিসকাউন্ট কার্ডের টেক্সট, ছবি ও লিংক (খাবার, রেস্তোরাঁ বা মেনু) সেট করুন
-              </p>
-            </div>
-          </div>
+      {mainPage === 'special_card' && (() => {
+        const themeOptions: { id: 'orange' | 'emerald' | 'rose' | 'purple' | 'dark'; label: string; gradient: string }[] = [
+          { id: 'orange', label: 'অরেঞ্জ (Default)', gradient: 'from-[#FF5500] via-[#FF620D] to-[#FF6B1A]' },
+          { id: 'emerald', label: 'সবুজ (Emerald)', gradient: 'from-[#059669] via-[#10B981] to-[#14B8A6]' },
+          { id: 'rose', label: 'লাল / রোজ', gradient: 'from-[#E11D48] via-[#F43F5E] to-[#FB7185]' },
+          { id: 'purple', label: 'পার্পল', gradient: 'from-[#6D28D9] via-[#7C3AED] to-[#9333EA]' },
+          { id: 'dark', label: 'ডার্ক ব্ল্যাক', gradient: 'from-[#18181B] via-[#27272A] to-[#3F3F46]' },
+        ];
+        const previewGradient =
+          themeOptions.find((t) => t.id === specialTheme)?.gradient || themeOptions[0].gradient;
 
-          {specialSavedSuccess && (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>স্পেশাল ডিসকাউন্ট কার্ড সফলভাবে আপডেট ও সেভ হয়েছে!</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSaveSpecialDiscount} className="space-y-5">
-            <div className="flex items-center gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-              <input
-                type="checkbox"
-                id="specialActiveCheck"
-                checked={specialActive}
-                onChange={(e) => setSpecialActive(e.target.checked)}
-                className="w-4 h-4 text-[#FF6B1A] rounded focus:ring-[#FF6B1A] cursor-pointer"
-              />
-              <label htmlFor="specialActiveCheck" className="text-xs font-extrabold text-slate-800 cursor-pointer select-none">
-                হোমপেজে স্পেশাল ডিসকাউন্ট কার্ড প্রদর্শন করুন (Show on Homepage)
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  ব্যাজ (English Badge)
-                </label>
-                <input
-                  type="text"
-                  value={specialBadge}
-                  onChange={(e) => setSpecialBadge(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
-                  placeholder="Special Discount"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  ব্যাজ (বাংলা Badge)
-                </label>
-                <input
-                  type="text"
-                  value={specialBadgeBn}
-                  onChange={(e) => setSpecialBadgeBn(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
-                  placeholder="স্পেশাল অফার"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                শিরোনাম / টাইটেল (যেমন: 50% Discount)
-              </label>
-              <input
-                type="text"
-                value={specialTitle}
-                onChange={(e) => setSpecialTitle(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
-                placeholder="50% Discount"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  সাবটাইটেল (English Subtitle)
-                </label>
-                <input
-                  type="text"
-                  value={specialSubtitle}
-                  onChange={(e) => setSpecialSubtitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
-                  placeholder="on Delivery Charge!"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  সাবটাইটেল (বাংলা Subtitle)
-                </label>
-                <input
-                  type="text"
-                  value={specialSubtitleBn}
-                  onChange={(e) => setSpecialSubtitleBn(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
-                  placeholder="ডেলিভারি চার্জে বিশাল ছাড়!"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                কার্ডের ডানপাশের ইলস্ট্রেশন ছবি (Image URL)
-              </label>
-              <div className="flex gap-2 items-center">
-                <input
-                  type="text"
-                  value={specialImageUrl}
-                  onChange={(e) => setSpecialImageUrl(e.target.value)}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
-                  placeholder="https://..."
-                />
-                <DirectImageUpload
-                  value={specialImageUrl}
-                  onChange={(url: string) => setSpecialImageUrl(url)}
-                />
-              </div>
-            </div>
-
-            {/* Linkage Section */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
-              <h3 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                <Link2 className="w-4 h-4 text-[#FF6B1A]" />
-                <span>কার্ডে ক্লিক করলে কোথায় যাবে? (Link Target)</span>
-              </h3>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { id: 'menu', label: 'মেনু পেজ (Menu)' },
-                  { id: 'food', label: 'নির্দিষ্ট খাবার (Food)' },
-                  { id: 'restaurant', label: 'নির্দিষ্ট রেস্তোরাঁ (Restaurant)' },
-                  { id: 'custom', label: 'কাস্টম লিংক (Custom URL)' },
-                ].map((lt) => (
-                  <button
-                    key={lt.id}
-                    type="button"
-                    onClick={() => setSpecialLinkType(lt.id as any)}
-                    className={`p-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
-                      specialLinkType === lt.id
-                        ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {lt.label}
-                  </button>
-                ))}
-              </div>
-
-              {specialLinkType === 'food' && (
-                <div>
-                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                    খাবার নির্বাচন করুন ({foods.length} টি খাবার)
-                  </label>
-                  <select
-                    value={specialLinkId}
-                    onChange={(e) => setSpecialLinkId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A] bg-white"
-                  >
-                    <option value="">-- খাবার সিলেক্ট করুন --</option>
-                    {foods.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} ({f.name_bn}) - {formatPrice(f.price)}
-                      </option>
-                    ))}
-                  </select>
+        return (
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-2xs space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-orange-100 text-[#FF6B1A] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5" />
                 </div>
-              )}
-
-              {specialLinkType === 'restaurant' && (
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                    রেস্তোরাঁ নির্বাচন করুন ({restaurants.length} টি রেস্তোরাঁ)
-                  </label>
-                  <select
-                    value={specialLinkId}
-                    onChange={(e) => setSpecialLinkId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A] bg-white"
-                  >
-                    <option value="">-- রেস্তোরাঁ সিলেক্ট করুন --</option>
-                    {restaurants.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} ({r.name_bn})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {specialLinkType === 'custom' && (
-                <div>
-                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                    কাস্টম রুট / ইউআরএল (যেমন: /menu, /popular, /pengupoints)
-                  </label>
-                  <input
-                    type="text"
-                    value={specialCustomUrl}
-                    onChange={(e) => setSpecialCustomUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A] bg-white"
-                    placeholder="/menu"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Live Card Preview */}
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-slate-500">লাইভ প্রিভিউ (Live Preview):</span>
-              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#FF5500] via-[#FF620D] to-[#FF6B1A] p-4 text-white shadow-md flex items-center justify-between">
-                <div className="space-y-1 z-10 max-w-[65%]">
-                  <span className="text-xs font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full inline-block">
-                    {specialBadge || 'Special Discount'}
-                  </span>
-                  <h3 className="text-xl font-black tracking-tight">
-                    {specialTitle || '50% Discount'}
-                  </h3>
-                  <p className="text-xs font-medium text-white/90">
-                    {specialSubtitle || 'on Delivery Charge!'}
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    হোমপেজ স্পেশাল ডিসকাউন্ট কার্ড কাস্টমাইজার
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    এখান থেকেই কার্ডটি On/Off করুন এবং লেখা, কালার, ছবি ও লিংক পরিবর্তন করুন
                   </p>
                 </div>
-                <div className="shrink-0 z-10">
-                  <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20">
-                    <img
-                      src={specialImageUrl || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png'}
-                      alt="Preview"
-                      className="w-full h-full object-contain scale-125"
-                      referrerPolicy="no-referrer"
-                    />
+              </div>
+
+              {/* Instant ON/OFF Toggle Switch */}
+              <div
+                className={`flex items-center justify-between sm:justify-end gap-3 px-4 py-2.5 rounded-xl border transition-colors ${
+                  specialActive
+                    ? 'bg-emerald-50 border-emerald-200'
+                    : 'bg-slate-100 border-slate-200'
+                }`}
+              >
+                <div>
+                  <p className="text-xs font-extrabold text-slate-900">
+                    {specialActive ? 'হোমপেজে চালু আছে (ON)' : 'হোমপেজে বন্ধ আছে (OFF)'}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {specialActive ? 'কাস্টমাররা কার্ডটি দেখতে পাচ্ছে' : 'কার্ডটি কাস্টমারদের কাছে লুকানো আছে'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={specialActive}
+                  onClick={handleToggleSpecialActive}
+                  className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    specialActive ? 'bg-emerald-500' : 'bg-slate-400'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5.5 w-5.5 transform rounded-full bg-white shadow-sm transition-transform ${
+                      specialActive ? 'translate-x-6.5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {specialSavedSuccess && (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{specialSavedMsg || 'স্পেশাল ডিসকাউন্ট কার্ড সফলভাবে আপডেট ও সেভ হয়েছে!'}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveSpecialDiscount} className="space-y-5">
+              {/* Live Card Preview at top for instant visual feedback */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-slate-700">লাইভ প্রিভিউ (Live Preview):</span>
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                      specialActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {specialActive ? 'কাস্টমার হোমপেজে দৃশ্যমান' : 'বর্তমানে বন্ধ (Hidden)'}
+                  </span>
+                </div>
+                <div
+                  className={`relative overflow-hidden rounded-2xl bg-gradient-to-r ${previewGradient} p-4 sm:p-5 text-white shadow-md flex items-center justify-between transition-opacity ${
+                    specialActive ? 'opacity-100' : 'opacity-45 grayscale-[35%]'
+                  }`}
+                >
+                  <div className="space-y-1 z-10 max-w-[65%]">
+                    <span className="text-xs font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full inline-block">
+                      {specialBadge || 'Special Discount'}
+                    </span>
+                    <h3 className="text-xl sm:text-2xl font-black tracking-tight">
+                      {specialTitle || '50% Discount'}
+                    </h3>
+                    <p className="text-xs sm:text-sm font-medium text-white/90">
+                      {specialSubtitle || 'on Delivery Charge!'}
+                    </p>
+                  </div>
+                  <div className="shrink-0 z-10">
+                    <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20">
+                      <img
+                        src={specialImageUrl || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png'}
+                        alt="Preview"
+                        className="w-full h-full object-contain scale-125"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="pt-2 flex justify-end">
-              <button
-                type="submit"
-                className="py-3 px-6 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] transition-colors cursor-pointer flex items-center gap-2"
-              >
-                <Check className="w-4 h-4" />
-                <span>পরিবর্তন সংরক্ষণ করুন (Save Changes)</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              {/* Card Color Theme Picker */}
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-2">
+                  কার্ডের রঙ (Card Color Theme)
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {themeOptions.map((theme) => (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() => {
+                        setSpecialTheme(theme.id);
+                        specialFormDirtyRef.current = true;
+                      }}
+                      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        specialTheme === theme.id
+                          ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/15'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className={`w-4 h-4 rounded-full bg-gradient-to-r ${theme.gradient} shrink-0`} />
+                      <span className="truncate text-slate-800">{theme.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    ব্যাজ (English Badge)
+                  </label>
+                  <input
+                    type="text"
+                    value={specialBadge}
+                    onChange={(e) => {
+                      setSpecialBadge(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="Special Discount"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    ব্যাজ (বাংলা Badge)
+                  </label>
+                  <input
+                    type="text"
+                    value={specialBadgeBn}
+                    onChange={(e) => {
+                      setSpecialBadgeBn(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="স্পেশাল অফার"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    টাইটেল (English Title — যেমন: 50% Discount)
+                  </label>
+                  <input
+                    type="text"
+                    value={specialTitle}
+                    onChange={(e) => {
+                      setSpecialTitle(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="50% Discount"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    টাইটেল (বাংলা Title — যেমন: ৫০% ডিসকাউন্ট)
+                  </label>
+                  <input
+                    type="text"
+                    value={specialTitleBn}
+                    onChange={(e) => {
+                      setSpecialTitleBn(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="৫০% ডিসকাউন্ট"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    সাবটাইটেল (English Subtitle)
+                  </label>
+                  <input
+                    type="text"
+                    value={specialSubtitle}
+                    onChange={(e) => {
+                      setSpecialSubtitle(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="on Delivery Charge!"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                    সাবটাইটেল (বাংলা Subtitle)
+                  </label>
+                  <input
+                    type="text"
+                    value={specialSubtitleBn}
+                    onChange={(e) => {
+                      setSpecialSubtitleBn(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="ডেলিভারি চার্জে বিশাল ছাড়!"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  কার্ডের ডানপাশের ছবি (Image URL বা আপলোড)
+                </label>
+                <div className="flex gap-2 items-center">
+                  <input
+                    type="text"
+                    value={specialImageUrl}
+                    onChange={(e) => {
+                      setSpecialImageUrl(e.target.value);
+                      specialFormDirtyRef.current = true;
+                    }}
+                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A]"
+                    placeholder="https://..."
+                  />
+                  <DirectImageUpload
+                    value={specialImageUrl}
+                    onChange={(url: string) => {
+                      setSpecialImageUrl(url);
+                      specialFormDirtyRef.current = true;
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Linkage Section */}
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
+                <h3 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <Link2 className="w-4 h-4 text-[#FF6B1A]" />
+                  <span>কার্ডে ক্লিক করলে কোথায় যাবে? (Link Target)</span>
+                </h3>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: 'menu', label: 'মেনু পেজ (Menu)' },
+                    { id: 'food', label: 'নির্দিষ্ট খাবার (Food)' },
+                    { id: 'restaurant', label: 'নির্দিষ্ট রেস্তোরাঁ (Restaurant)' },
+                    { id: 'custom', label: 'কাস্টম লিংক (Custom URL)' },
+                  ].map((lt) => (
+                    <button
+                      key={lt.id}
+                      type="button"
+                      onClick={() => {
+                        setSpecialLinkType(lt.id as 'food' | 'restaurant' | 'menu' | 'custom');
+                        specialFormDirtyRef.current = true;
+                      }}
+                      className={`p-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer text-center ${
+                        specialLinkType === lt.id
+                          ? 'bg-[#FF6B1A] text-white border-[#FF6B1A] shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {lt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {specialLinkType === 'food' && (
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                      খাবার নির্বাচন করুন ({foods.length} টি খাবার)
+                    </label>
+                    <select
+                      value={specialLinkId}
+                      onChange={(e) => {
+                        setSpecialLinkId(e.target.value);
+                        specialFormDirtyRef.current = true;
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A] bg-white"
+                    >
+                      <option value="">-- খাবার সিলেক্ট করুন --</option>
+                      {foods.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name} ({f.name_bn}) - {formatPrice(f.price)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {specialLinkType === 'restaurant' && (
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                      রেস্তোরাঁ নির্বাচন করুন ({restaurants.length} টি রেস্তোরাঁ)
+                    </label>
+                    <select
+                      value={specialLinkId}
+                      onChange={(e) => {
+                        setSpecialLinkId(e.target.value);
+                        specialFormDirtyRef.current = true;
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A] bg-white"
+                    >
+                      <option value="">-- রেস্তোরাঁ সিলেক্ট করুন --</option>
+                      {restaurants.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} ({r.name_bn})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {specialLinkType === 'custom' && (
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                      কাস্টম রুট / ইউআরএল (যেমন: /menu, /popular, /orders)
+                    </label>
+                    <input
+                      type="text"
+                      value={specialCustomUrl}
+                      onChange={(e) => {
+                        setSpecialCustomUrl(e.target.value);
+                        specialFormDirtyRef.current = true;
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-[#FF6B1A] bg-white"
+                      placeholder="/menu"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="submit"
+                  className="py-3 px-6 rounded-xl bg-[#FF6B1A] hover:bg-[#E85B0D] text-white text-xs font-extrabold shadow-[0_8px_20px_-6px_rgba(255,107,26,0.45)] transition-colors cursor-pointer flex items-center gap-2"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>পরিবর্তন সংরক্ষণ করুন (Save Changes)</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 };

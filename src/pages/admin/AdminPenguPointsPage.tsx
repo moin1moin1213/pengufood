@@ -43,6 +43,16 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
   const earningRules = Store.getPointsEarningRules();
   const [rulesForm, setRulesForm] = useState<PointsEarningRule>(earningRules);
 
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [confirmDeleteRewardId, setConfirmDeleteRewardId] = useState<string | null>(null);
+
+  const showFeedback = (type: 'success' | 'error', message: string) => {
+    setFeedback({ type, message });
+    setTimeout(() => {
+      setFeedback((prev) => (prev?.message === message ? null : prev));
+    }, 3500);
+  };
+
   useEffect(() => {
     const unsub = subscribeToStore(() => setTick((prev) => prev + 1));
     return () => unsub();
@@ -63,21 +73,27 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
   const handleSaveRules = (e: React.FormEvent) => {
     e.preventDefault();
     Store.savePointsEarningRules(rulesForm);
-    alert(lang === 'bn' ? 'পয়েন্ট অর্জনের নিয়ম সফলভাবে আপডেট হয়েছে!' : 'Earning rules updated successfully!');
+    showFeedback(
+      'success',
+      lang === 'bn' ? 'পয়েন্ট অর্জনের নিয়ম সফলভাবে আপডেট হয়েছে!' : 'Earning rules updated successfully!'
+    );
   };
 
   const handleCustomerAdjust = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomerId) {
-      alert(lang === 'bn' ? 'দয়া করে একজন গ্রাহক নির্বাচন করুন' : 'Please select a customer');
+      showFeedback('error', lang === 'bn' ? 'দয়া করে একজন গ্রাহক নির্বাচন করুন' : 'Please select a customer');
       return;
     }
     if (!adjustReason.trim()) {
-      alert(lang === 'bn' ? 'সমন্বয়ের কারণ (Reason) বাধ্যতামূলক' : 'Mandatory reason required for adjustments');
+      showFeedback(
+        'error',
+        lang === 'bn' ? 'সমন্বয়ের কারণ (Reason) বাধ্যতামূলক' : 'Mandatory reason required for adjustments'
+      );
       return;
     }
     const res = Store.adminAdjustCustomerPoints(selectedCustomerId, adjustDelta, adjustReason);
-    alert(res.message);
+    showFeedback(res.success ? 'success' : 'error', res.message);
     if (res.success) {
       setAdjustReason('');
       setSelectedCustomerId(null);
@@ -100,7 +116,10 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
     setEditingReward(null);
     setNewTitleEn('');
     setNewTitleBn('');
-    alert(lang === 'bn' ? 'রিওয়ার্ড সফলভাবে সংরক্ষিত হয়েছে!' : 'Reward saved successfully!');
+    showFeedback(
+      'success',
+      lang === 'bn' ? 'রিওয়ার্ড সফলভাবে সংরক্ষিত হয়েছে!' : 'Reward saved successfully!'
+    );
   };
 
   const filteredCustomers = profiles.filter(
@@ -111,6 +130,24 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
 
   return (
     <div className="space-y-6 pb-16">
+      {feedback && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-extrabold flex items-center justify-between gap-2 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span>{feedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-current opacity-70 hover:opacity-100 px-1 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -234,15 +271,75 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
           <div className="space-y-3 text-xs">
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                {lang === 'bn' ? 'প্রতি ১০ টাকায় পয়েন্ট (Food Purchase Ratio)' : 'Points per ৳10 spent on food'}
+                {lang === 'bn'
+                  ? 'সর্বনিম্ন অর্ডার অ্যামাউন্ট (৳) — এর কম হলে টোকেন পাবে না'
+                  : 'Minimum Order Amount (৳) to Earn Tokens'}
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={rulesForm.min_order_amount ?? 150}
+                onChange={(e) =>
+                  setRulesForm({ ...rulesForm, min_order_amount: Number(e.target.value) })
+                }
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                {lang === 'bn'
+                  ? 'প্রতি কত টাকায় ১টি টোকেন (BDT per 1 Token — যেমন ৳১৫ হলে ১৫০৳-এ ১০ টোকেন, ২০০৳-এ ১৩ টোকেন)'
+                  : 'BDT Spent per 1 Token (e.g. 15 => ৳150 = 10 tokens, ৳200 = 13 tokens)'}
               </label>
               <input
                 type="number"
                 min="1"
-                value={rulesForm.points_per_10_bdt}
-                onChange={(e) => setRulesForm({ ...rulesForm, points_per_10_bdt: Number(e.target.value) })}
+                value={rulesForm.bdt_per_token ?? 15}
+                onChange={(e) =>
+                  setRulesForm({ ...rulesForm, bdt_per_token: Number(e.target.value) })
+                }
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 font-mono"
               />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                {lang === 'bn'
+                  ? 'প্রতি ১০ টোকেনের মূল্য (৳) — যেমন ৳২ হলে ১০০ টোকেন = ৳২০'
+                  : 'Value per 10 Tokens (৳) — e.g. 2 => 10 tokens = ৳2, 100 tokens = ৳20'}
+              </label>
+              <input
+                type="number"
+                min="0.5"
+                step="0.5"
+                value={rulesForm.bdt_per_10_tokens ?? 2}
+                onChange={(e) =>
+                  setRulesForm({ ...rulesForm, bdt_per_10_tokens: Number(e.target.value) })
+                }
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 font-mono"
+              />
+            </div>
+
+            {/* Live Token Calculation Preview */}
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1 text-[11px] font-bold text-amber-900">
+              <div>
+                {lang === 'bn' ? 'লাইভ হিসাব প্রিভিউ:' : 'Live Calculation Preview:'}
+              </div>
+              <div className="font-mono text-slate-700">
+                ৳{Math.max(0, (rulesForm.min_order_amount ?? 150) - 10)} →{' '}
+                {Store.calculateEarnedTokens(
+                  Math.max(0, (rulesForm.min_order_amount ?? 150) - 10),
+                  rulesForm
+                )}{' '}
+                tokens • ৳150 → {Store.calculateEarnedTokens(150, rulesForm)} tokens • ৳200 →{' '}
+                {Store.calculateEarnedTokens(200, rulesForm)} tokens • ৳500 →{' '}
+                {Store.calculateEarnedTokens(500, rulesForm)} tokens
+              </div>
+              <div className="font-mono text-emerald-700">
+                10 tokens = ৳{Store.calculateTokenDiscount(10, rulesForm)} • 100 tokens = ৳
+                {Store.calculateTokenDiscount(100, rulesForm)}
+              </div>
             </div>
 
             <div>
@@ -282,6 +379,31 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
                 onChange={(e) => setRulesForm({ ...rulesForm, referral_bonus: Number(e.target.value) })}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 font-mono"
               />
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                {lang === 'bn'
+                  ? 'রেফারেল বোনাসের ন্যূনতম ১ম অর্ডার (৳)'
+                  : 'Referral Min 1st Order Amount (৳)'}
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={rulesForm.referral_min_order_amount ?? 300}
+                onChange={(e) =>
+                  setRulesForm({
+                    ...rulesForm,
+                    referral_min_order_amount: Math.max(0, Number(e.target.value)),
+                  })
+                }
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 font-mono"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {lang === 'bn'
+                  ? `রেফারকৃত অ্যাকাউন্ট থেকে ১ম অর্ডার কমপক্ষে ৳${rulesForm.referral_min_order_amount ?? 300} হলেই রেফারকারী বোনাস টোকেন পাবেন।`
+                  : `Referrer earns bonus tokens only when the referred account's 1st delivered order is at least ৳${rulesForm.referral_min_order_amount ?? 300}.`}
+              </p>
             </div>
 
             <div className="flex items-center gap-2 pt-2">
@@ -479,15 +601,39 @@ export const AdminPenguPointsPage: React.FC<AdminPenguPointsPageProps> = () => {
                   >
                     Edit
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (confirm('Delete this reward?')) Store.deleteReward(rew.id);
-                    }}
-                    className="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {confirmDeleteRewardId === rew.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          Store.deleteReward(rew.id);
+                          setConfirmDeleteRewardId(null);
+                          showFeedback(
+                            'success',
+                            lang === 'bn' ? 'রিওয়ার্ড মুছে ফেলা হয়েছে।' : 'Reward deleted.'
+                          );
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'নিশ্চিত' : 'Confirm'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteRewardId(null)}
+                        className="px-2 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteRewardId(rew.id)}
+                      className="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

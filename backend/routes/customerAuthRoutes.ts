@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router, type Request, type Response } from 'express';
+import { ENV } from '../config/env.ts';
 import { serverSupabase } from '../config/supabaseServer.ts';
 import {
   getCustomerAuthRecord,
@@ -416,5 +417,260 @@ customerAuthRouter.post('/reset-password', async (req: Request, res: Response) =
   res.json({
     success: true,
     message: 'পাসওয়ার্ড সফলভাবে রিসেট হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।',
+  });
+});
+
+// ============================================================================
+// GOOGLE OAUTH VIA SUPABASE AUTH (Popup-safe + Cryptographic Token Verification)
+// ============================================================================
+const DEFAULT_SUPABASE_AUTH_BASE = 'https://poucylcolmmxlkhvosjl.supabase.co';
+
+function getSupabaseAuthBaseUrl(): string {
+  const configured = (ENV.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  if (configured && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(configured)) {
+    return configured;
+  }
+  return DEFAULT_SUPABASE_AUTH_BASE;
+}
+
+function resolveSafeAppOrigin(req: Request, rawOrigin?: unknown): string {
+  const proto =
+    (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+  const reqHost =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
+    req.get('host') ||
+    'localhost:3000';
+  const requestOrigin = `${proto}://${reqHost}`;
+
+  const allowedHostnames = new Set<string>(['localhost', '127.0.0.1']);
+  try {
+    allowedHostnames.add(new URL(requestOrigin).hostname.toLowerCase());
+  } catch {
+    // ignore
+  }
+  if (process.env.APP_URL && process.env.APP_URL.trim()) {
+    try {
+      allowedHostnames.add(new URL(process.env.APP_URL.trim()).hostname.toLowerCase());
+    } catch {
+      // ignore
+    }
+  }
+
+  const isTrustedHost = (hostname: string): boolean => {
+    const h = hostname.toLowerCase();
+    return (
+      allowedHostnames.has(h) ||
+      h.endsWith('.run.app') ||
+      h.endsWith('.vercel.app')
+    );
+  };
+
+  const candidates: string[] = [];
+  if (typeof rawOrigin === 'string' && rawOrigin.trim()) {
+    candidates.push(rawOrigin.trim());
+  }
+  if (process.env.APP_URL && process.env.APP_URL.trim()) {
+    candidates.push(process.env.APP_URL.trim());
+  }
+  candidates.push(requestOrigin);
+
+  for (const c of candidates) {
+    try {
+      const parsed = new URL(c);
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        isTrustedHost(parsed.hostname)
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      // skip invalid
+    }
+  }
+  return 'http://localhost:3000';
+}
+
+function base64UrlDecodeToBuffer(str: string): Buffer {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (str.length % 4)) % 4);
+  return Buffer.from(padded, 'base64');
+}
+
+interface VerifiedSupabaseGoogleUser {
+  sub: string;
+  email: string;
+  full_name: string;
+  avatar_url: string;
+}
+
+let cachedJwks: { fetchedAt: number; keys: any[] } | null = null;
+
+async function fetchSupabaseJwks(supabaseBaseUrl: string): Promise<any[]> {
+  if (cachedJwks && Date.now() - cachedJwks.fetchedAt < 10 * 60 * 1000 && cachedJwks.keys.length > 0) {
+    return cachedJwks.keys;
+  }
+  const resp = await fetch(`${supabaseBaseUrl}/auth/v1/.well-known/jwks.json`);
+  if (!resp.ok) {
+    throw new Error('Failed to fetch Supabase JWKS keys');
+  }
+  const json = (await resp.json()) as { keys?: any[] };
+  const keys = Array.isArray(json?.keys) ? json.keys : [];
+  cachedJwks = { fetchedAt: Date.now(), keys };
+  return keys;
+}
+
+async function verifySupabaseAccessToken(
+  accessToken: string,
+  supabaseBaseUrl: string
+): Promise<VerifiedSupabaseGoogleUser | null> {
+  const token = String(accessToken || '').trim();
+  if (!token || token.split('.').length !== 3) return null;
+
+  // Path 1: Direct Supabase Auth /user verification when server API key is configured
+  if (ENV.SUPABASE_SERVICE_KEY) {
+    try {
+      const userResp = await fetch(`${supabaseBaseUrl}/auth/v1/user`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          apikey: ENV.SUPABASE_SERVICE_KEY,
+        },
+      });
+      if (userResp.ok) {
+        const u = (await userResp.json()) as any;
+        if (u?.id) {
+          const meta = u.user_metadata || {};
+          const rawAvatar = typeof meta.avatar_url === 'string'
+            ? meta.avatar_url
+            : typeof meta.picture === 'string'
+            ? meta.picture
+            : '';
+          return {
+            sub: String(u.id),
+            email: typeof u.email === 'string' ? u.email.trim().toLowerCase() : '',
+            full_name:
+              (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+              (typeof meta.name === 'string' && meta.name.trim()) ||
+              (typeof u.email === 'string' ? u.email.split('@')[0] : 'Google User'),
+            avatar_url: /^https:\/\//i.test(rawAvatar) ? rawAvatar : '',
+          };
+        }
+      }
+    } catch {
+      // fall through to JWKS verification
+    }
+  }
+
+  // Path 2: Cryptographic JWT signature verification against Supabase's public JWKS (ES256 / RS256)
+  try {
+    const [headerB64, payloadB64, sigB64] = token.split('.');
+    const header = JSON.parse(base64UrlDecodeToBuffer(headerB64).toString('utf8'));
+    const payload = JSON.parse(base64UrlDecodeToBuffer(payloadB64).toString('utf8'));
+
+    const expectedIssuer = `${supabaseBaseUrl}/auth/v1`;
+    if (payload.iss !== expectedIssuer) return null;
+    if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
+    if (!payload.sub) return null;
+
+    const keys = await fetchSupabaseJwks(supabaseBaseUrl);
+    const matchingKey = keys.find((k) => k && (!header.kid || k.kid === header.kid));
+    if (!matchingKey) return null;
+
+    const publicKey = crypto.createPublicKey({ key: matchingKey, format: 'jwk' });
+    const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, 'utf8');
+    const signature = base64UrlDecodeToBuffer(sigB64);
+
+    let isValid = false;
+    if (header.alg === 'ES256') {
+      isValid = crypto.verify(
+        'sha256',
+        signingInput,
+        { key: publicKey, dsaEncoding: 'ieee-p1363' },
+        signature
+      );
+    } else if (header.alg === 'RS256') {
+      isValid = crypto.verify('sha256', signingInput, publicKey, signature);
+    }
+    if (!isValid) return null;
+
+    const meta = payload.user_metadata || {};
+    const rawAvatar =
+      typeof meta.avatar_url === 'string'
+        ? meta.avatar_url
+        : typeof meta.picture === 'string'
+        ? meta.picture
+        : '';
+
+    return {
+      sub: String(payload.sub),
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      full_name:
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        (typeof payload.email === 'string' ? payload.email.split('@')[0] : 'Google User'),
+      avatar_url: /^https:\/\//i.test(rawAvatar) ? rawAvatar : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+// 7. GET /api/customer/google/url — Build direct Supabase Google OAuth authorize URL
+customerAuthRouter.get('/google/url', (req: Request, res: Response) => {
+  const supabaseBaseUrl = getSupabaseAuthBaseUrl();
+  const appOrigin = resolveSafeAppOrigin(req, req.query.origin);
+  const redirectTo = `${appOrigin}/auth/callback`;
+
+  const params = new URLSearchParams({
+    provider: 'google',
+    redirect_to: redirectTo,
+    prompt: 'select_account',
+  });
+
+  res.json({
+    success: true,
+    url: `${supabaseBaseUrl}/auth/v1/authorize?${params.toString()}`,
+    redirectTo,
+    supabaseCallbackUrl: `${supabaseBaseUrl}/auth/v1/callback`,
+  });
+});
+
+// 8. POST /api/customer/google/complete — Verify Supabase OAuth token & return verified Google customer profile
+customerAuthRouter.post('/google/complete', async (req: Request, res: Response) => {
+  const { accessToken } = req.body || {};
+  if (typeof accessToken !== 'string' || !accessToken.trim()) {
+    res.status(400).json({
+      success: false,
+      message: 'গুগল ভেরিফিকেশন টোকেন পাওয়া যায়নি / Missing Google OAuth token',
+    });
+    return;
+  }
+
+  const supabaseBaseUrl = getSupabaseAuthBaseUrl();
+  const verified = await verifySupabaseAccessToken(accessToken, supabaseBaseUrl);
+  if (!verified) {
+    res.status(401).json({
+      success: false,
+      message:
+        'গুগল সেশন যাচাই করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন। / Google session verification failed. Please try again.',
+    });
+    return;
+  }
+
+  const profileId = `google-${verified.sub}`;
+  const now = new Date().toISOString();
+  const safeProfile = sanitizeCustomerProfileForClient({
+    id: profileId,
+    full_name: verified.full_name,
+    email: verified.email,
+    phone: '',
+    avatar_url: verified.avatar_url || undefined,
+    auth_provider: 'google' as const,
+    role: 'customer' as const,
+    created_at: now,
+    updated_at: now,
+  });
+
+  res.json({
+    success: true,
+    profile: safeProfile,
   });
 });

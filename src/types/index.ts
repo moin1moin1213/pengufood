@@ -27,6 +27,8 @@ export interface Profile {
   id: string;
   full_name: string;
   phone: string;
+  email?: string;
+  auth_provider?: 'phone' | 'google';
   password?: string;
   password_verifier?: string;
   role: UserRole;
@@ -41,6 +43,8 @@ export interface Profile {
   created_at: string;
   updated_at?: string;
   points?: number;
+  referral_code?: string;
+  referred_by?: string;
   claimed_vouchers?: any[];
 }
 
@@ -232,6 +236,8 @@ export interface Order {
   delivery_charge: number;
   discount_amount?: number;
   promo_code?: string;
+  tokens_used?: number;
+  token_discount?: number;
   total_amount: number;
   status: OrderStatus;
   order_type?: OrderType;
@@ -468,9 +474,11 @@ export interface SiteSettings {
   special_discount_badge?: string;
   special_discount_badge_bn?: string;
   special_discount_title?: string;
+  special_discount_title_bn?: string;
   special_discount_subtitle?: string;
   special_discount_subtitle_bn?: string;
   special_discount_image_url?: string;
+  special_discount_theme?: 'orange' | 'emerald' | 'rose' | 'purple' | 'dark';
   special_discount_link_type?: 'food' | 'restaurant' | 'menu' | 'custom';
   special_discount_link_id?: string;
   special_discount_custom_url?: string;
@@ -855,9 +863,13 @@ export interface RewardRedemption {
 
 export interface PointsEarningRule {
   points_per_10_bdt: number;
+  min_order_amount?: number;
+  bdt_per_token?: number;
+  bdt_per_10_tokens?: number;
   review_bonus: number;
   first_order_bonus: number;
   referral_bonus: number;
+  referral_min_order_amount?: number;
   is_enabled: boolean;
 }
 

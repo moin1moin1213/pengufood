@@ -599,7 +599,10 @@ export function initSupabaseRealtime(): void {
         const { data: remoteSettings } = await client.from('site_settings').select('*').limit(1).maybeSingle();
         if (remoteSettings) {
           const data = getLocalData();
-          data.site_settings = { ...data.site_settings, ...remoteSettings };
+          const cleanedRemote = Object.fromEntries(
+            Object.entries(remoteSettings).filter(([, v]) => v !== null && v !== undefined)
+          );
+          data.site_settings = { ...data.site_settings, ...cleanedRemote };
           saveLocalData(data);
           notifyStoreChange('SITE_SETTINGS_UPDATED_REALTIME');
         }
@@ -1020,9 +1023,11 @@ const DEFAULT_SEED_DATA: InitialState = {
     special_discount_badge: 'Special Discount',
     special_discount_badge_bn: 'স্পেশাল অফার',
     special_discount_title: '50% Discount',
+    special_discount_title_bn: '৫০% ডিসকাউন্ট',
     special_discount_subtitle: 'on Delivery Charge!',
     special_discount_subtitle_bn: 'ডেলিভারি চার্জে বিশাল ছাড়!',
     special_discount_image_url: '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png',
+    special_discount_theme: 'orange',
     special_discount_link_type: 'menu',
     special_discount_link_id: '',
     special_discount_custom_url: '/menu',
@@ -1154,9 +1159,13 @@ const DEFAULT_SEED_DATA: InitialState = {
   reward_redemptions: [],
   points_earning_rules: {
     points_per_10_bdt: 1,
+    min_order_amount: 150,
+    bdt_per_token: 15,
+    bdt_per_10_tokens: 2,
     review_bonus: 5,
     first_order_bonus: 20,
     referral_bonus: 20,
+    referral_min_order_amount: 300,
     is_enabled: true,
   },
   points_campaigns: [],
@@ -1613,9 +1622,13 @@ function detectCurrentPortalActor(): string {
   if (p.startsWith('/admin') || /^admin\./i.test(h)) return 'admin_website';
   if (p.startsWith('/rider') || /^rider\./i.test(h)) return 'rider_website';
   if (
-    p.startsWith('/partner') ||
+    p === '/partner' ||
+    p.startsWith('/partner/') ||
     p.startsWith('/restaurant-portal') ||
-    p.startsWith('/restaurant/') ||
+    p === '/restaurant/login' ||
+    p === '/restaurant/register' ||
+    p === '/restaurant/dashboard' ||
+    p === '/restaurant/portal' ||
     /^(partner|restaurant|merchant)\./i.test(h)
   ) {
     return 'partner_website';
@@ -1726,6 +1739,9 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
     const merged: InitialState = {
       ...local,
       ...remoteState,
+      site_settings: remoteState.site_settings
+        ? { ...local.site_settings, ...remoteState.site_settings }
+        : local.site_settings,
       cities: Array.isArray(remoteState.cities)
         ? remoteState.cities.filter((c: ServiceCity) => c && !deletedCityIds.has(c.id))
         : local.cities,
@@ -1805,6 +1821,15 @@ async function pullFromBackendHub(initialPull = false): Promise<void> {
             )
           ).filter((rv) => !deletedReviewIds.has(rv.id))
         : (local.restaurant_reviews || []).filter((rv) => !deletedReviewIds.has(rv.id)),
+      points_earning_rules: remoteState.points_earning_rules
+        ? { ...local.points_earning_rules, ...remoteState.points_earning_rules }
+        : local.points_earning_rules,
+      points_transactions: Array.isArray(remoteState.points_transactions)
+        ? mergeEntitiesByTimestamp(
+            local.points_transactions || [],
+            remoteState.points_transactions.filter((tx: PointsTransaction) => Boolean(tx))
+          )
+        : local.points_transactions || [],
     };
 
     merged.foods = applyAutoFoodPopularity(merged.foods || [], merged.orders || []);
@@ -2594,6 +2619,19 @@ export const Store = {
     saveLocalData(data);
     notifyStoreChange('REVIEW_ADDED', newReview);
     pushToBackendHub(data, 'REVIEW_ADDED', true);
+
+    // Automatically award Review Bonus tokens to verified reviewer
+    try {
+      const reviewTargetKey = newReview.order_id || newReview.restaurant_id;
+      Store.awardReviewPoints(
+        newReview.customer_id || '',
+        newReview.order_id || newReview.restaurant_id,
+        reviewTargetKey,
+        newReview.customer_phone
+      );
+    } catch {
+      // ignore non-critical bonus errors
+    }
 
     if (isSupabaseConnected()) {
       const client = getSupabaseClient();
@@ -3742,14 +3780,40 @@ export const Store = {
     data.orders.unshift(newOrder);
     data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
 
-    // Award +50 PenguPoints to customer on order placement
-    const customerPhone = String(newOrder.customer_phone || '').trim().replace(/[-\s+]/g, '');
-    const custProfile = (data.profiles || []).find(
-      (p) => String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)) || p.id === newOrder.customer_id
-    );
-    if (custProfile) {
-      custProfile.points = (custProfile.points ?? 100) + 50;
-      custProfile.updated_at = now;
+    // Deduct redeemed tokens if customer applied tokens at checkout (idempotent by order_code)
+    const tokensUsed = Math.max(0, Math.floor(Number(newOrder.tokens_used || 0)));
+    if (tokensUsed > 0) {
+      const customerPhone = String(newOrder.customer_phone || '').trim().replace(/[-\s+]/g, '');
+      const custProfile = (data.profiles || []).find(
+        (p) =>
+          (newOrder.customer_id && p.id === newOrder.customer_id) ||
+          (customerPhone.length >= 10 &&
+            String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)))
+      );
+      data.points_transactions = data.points_transactions || [];
+      const alreadyRedeemed = data.points_transactions.some(
+        (tx) => tx.order_code === newOrder.order_code && tx.type === 'redemption'
+      );
+      if (custProfile && !alreadyRedeemed) {
+        const currentBal = Math.max(0, custProfile.points ?? 0);
+        const deductAmt = Math.min(currentBal, tokensUsed);
+        if (deductAmt > 0) {
+          custProfile.points = currentBal - deductAmt;
+          custProfile.updated_at = now;
+          const discountVal = Store.calculateTokenDiscount(deductAmt);
+          data.points_transactions.unshift({
+            id: `tx-${Date.now()}-red`,
+            customer_id: custProfile.id,
+            customer_phone: custProfile.phone,
+            type: 'redemption',
+            points: -deductAmt,
+            description: `Used ${deductAmt} tokens (৳${discountVal} off) on order ${newOrder.order_code}`,
+            description_bn: `অর্ডার ${newOrder.order_code}-এ ${deductAmt} টোকেন (৳${discountVal} ছাড়) ব্যবহার করেছেন`,
+            order_code: newOrder.order_code,
+            created_at: now,
+          });
+        }
+      }
     }
 
     saveLocalData(data);
@@ -3838,10 +3902,16 @@ export const Store = {
         }
       }
 
+      const justDelivered = status === 'delivered' && prevStatus !== 'delivered';
       data.foods = applyAutoFoodPopularity(data.foods || [], data.orders);
       saveLocalData(data);
       pushToBackendHub(data, 'ORDER_STATUS_CHANGED', true);
       notifyStoreChange('ORDER_STATUS_CHANGED', order);
+
+      // Automatically credit loyalty tokens once the order is delivered (min ৳150 order)
+      if (justDelivered) {
+        Store.awardOrderPoints(order);
+      }
 
       try {
         const notif = getOrderStatusNotificationContent(status, order.order_code);
@@ -5169,6 +5239,7 @@ export const Store = {
     const data = getLocalData();
     data.site_settings = { ...data.site_settings, ...updates };
     saveLocalData(data);
+    pushToBackendHub(data, 'SITE_SETTINGS_UPDATED', true);
     notifyStoreChange('SITE_SETTINGS_UPDATED', data.site_settings);
 
     if (isSupabaseConnected()) {
@@ -5471,7 +5542,10 @@ export const Store = {
         .limit(1)
         .maybeSingle();
       if (!setErr && remoteSettings) {
-        data.site_settings = { ...data.site_settings, ...remoteSettings };
+        const cleanedRemote = Object.fromEntries(
+          Object.entries(remoteSettings).filter(([, v]) => v !== null && v !== undefined)
+        );
+        data.site_settings = { ...data.site_settings, ...cleanedRemote };
         totalFetched += 1;
       }
 
@@ -6173,19 +6247,55 @@ COMMIT;
 
   getPointsEarningRules(): PointsEarningRule {
     const data = getLocalData();
-    return data.points_earning_rules || {
-      points_per_10_bdt: 1,
-      review_bonus: 5,
-      first_order_bonus: 20,
-      referral_bonus: 20,
-      is_enabled: true,
+    const saved = data.points_earning_rules;
+    return {
+      points_per_10_bdt: saved?.points_per_10_bdt ?? 1,
+      min_order_amount: saved?.min_order_amount ?? 150,
+      bdt_per_token: saved?.bdt_per_token ?? 15,
+      bdt_per_10_tokens: saved?.bdt_per_10_tokens ?? 2,
+      review_bonus: saved?.review_bonus ?? 5,
+      first_order_bonus: saved?.first_order_bonus ?? 20,
+      referral_bonus: saved?.referral_bonus ?? 20,
+      referral_min_order_amount: saved?.referral_min_order_amount ?? 300,
+      is_enabled: saved?.is_enabled ?? true,
     };
+  },
+
+  getReferralCode(profile?: Pick<Profile, 'id' | 'phone' | 'referral_code'> | null): string {
+    if (!profile) return '';
+    if (profile.referral_code && profile.referral_code.trim()) {
+      return profile.referral_code.trim().toUpperCase();
+    }
+    const digits = String(profile.phone || '').replace(/\D/g, '');
+    if (digits.length >= 6) {
+      return `PF${digits.slice(-6)}`;
+    }
+    const fallback = String(profile.id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase();
+    return fallback ? `PF${fallback}` : '';
+  },
+
+  calculateEarnedTokens(foodSubtotal: number, customRules?: PointsEarningRule): number {
+    const rules = customRules || Store.getPointsEarningRules();
+    if (!rules.is_enabled) return 0;
+    const minOrder = rules.min_order_amount ?? 150;
+    if (foodSubtotal < minOrder) return 0;
+    const bdtPerToken = rules.bdt_per_token && rules.bdt_per_token > 0 ? rules.bdt_per_token : 15;
+    return Math.floor(foodSubtotal / bdtPerToken);
+  },
+
+  calculateTokenDiscount(tokens: number, customRules?: PointsEarningRule): number {
+    const cleanTokens = Math.max(0, Math.floor(tokens || 0));
+    if (cleanTokens <= 0) return 0;
+    const rules = customRules || Store.getPointsEarningRules();
+    const bdtPer10 = rules.bdt_per_10_tokens && rules.bdt_per_10_tokens > 0 ? rules.bdt_per_10_tokens : 2;
+    return Number(((cleanTokens * bdtPer10) / 10).toFixed(2));
   },
 
   savePointsEarningRules(rules: PointsEarningRule): void {
     const data = getLocalData();
     data.points_earning_rules = rules;
     saveLocalData(data);
+    pushToBackendHub(data, 'POINTS_RULES_SAVED', true);
     notifyStoreChange('POINTS_RULES_SAVED', rules);
   },
 
@@ -6203,7 +6313,10 @@ COMMIT;
 
     const customerPhone = String(order.customer_phone || '').trim().replace(/[-\s+]/g, '');
     const custProfile = (data.profiles || []).find(
-      (p) => String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)) || p.id === order.customer_id
+      (p) =>
+        (order.customer_id && p.id === order.customer_id) ||
+        (customerPhone.length >= 10 &&
+          String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)))
     );
     if (!custProfile) return;
 
@@ -6213,45 +6326,65 @@ COMMIT;
     );
     if (alreadyAwarded) return;
 
-    const foodSubtotal = (order.items || []).reduce((sum, item) => sum + (item.total_price || (item.unit_price * item.quantity)), 0);
-    const purchasePoints = Math.floor(foodSubtotal / 10) * rules.points_per_10_bdt;
+    const itemsSubtotal = (order.items || []).reduce(
+      (sum, item) => sum + (item.total_price || item.unit_price * item.quantity),
+      0
+    );
+    const foodSubtotal = itemsSubtotal > 0 ? itemsSubtotal : Number(order.subtotal || 0);
+    const minOrder = rules.min_order_amount ?? 150;
+    if (foodSubtotal < minOrder) return;
 
+    const purchasePoints = Store.calculateEarnedTokens(foodSubtotal, rules);
     const now = new Date().toISOString();
     const expiryDate = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    let awardedAny = false;
 
     if (purchasePoints > 0) {
       custProfile.points = (custProfile.points ?? 0) + purchasePoints;
+      custProfile.updated_at = now;
+      awardedAny = true;
       data.points_transactions.unshift({
         id: `tx-${Date.now()}-p`,
         customer_id: custProfile.id,
         customer_phone: custProfile.phone,
         type: 'purchase',
         points: purchasePoints,
-        description: `Earned ${purchasePoints} points from order ${order.order_code}`,
-        description_bn: `অর্ডার ${order.order_code} থেকে ${purchasePoints} পয়েন্ট অর্জন করেছেন`,
+        description: `Earned ${purchasePoints} tokens from order ${order.order_code} (৳${foodSubtotal})`,
+        description_bn: `অর্ডার ${order.order_code} (৳${foodSubtotal}) থেকে ${purchasePoints}টি টোকেন অর্জন করেছেন`,
         order_code: order.order_code,
         created_at: now,
         expiry_date: expiryDate,
       });
     }
 
-    const customerOrders = (data.orders || []).filter(
-      (o) => String(o.customer_phone || '').trim().replace(/[-\s+]/g, '').includes(customerPhone.slice(-10)) && o.status === 'delivered'
+    const customerDeliveredOrders = (data.orders || []).filter(
+      (o) =>
+        o.status === 'delivered' &&
+        ((custProfile.id && o.customer_id === custProfile.id) ||
+          (customerPhone.length >= 10 &&
+            String(o.customer_phone || '')
+              .trim()
+              .replace(/[-\s+]/g, '')
+              .includes(customerPhone.slice(-10))))
     );
-    if (customerOrders.length <= 1 && rules.first_order_bonus > 0) {
+    const isFirstDeliveredOrder = customerDeliveredOrders.length <= 1;
+
+    if (isFirstDeliveredOrder && rules.first_order_bonus > 0) {
       const firstBonusAlready = data.points_transactions.some(
         (tx) => tx.customer_id === custProfile.id && tx.type === 'first_order'
       );
       if (!firstBonusAlready) {
         custProfile.points = (custProfile.points ?? 0) + rules.first_order_bonus;
+        custProfile.updated_at = now;
+        awardedAny = true;
         data.points_transactions.unshift({
           id: `tx-${Date.now()}-f`,
           customer_id: custProfile.id,
           customer_phone: custProfile.phone,
           type: 'first_order',
           points: rules.first_order_bonus,
-          description: `First Order Bonus (+${rules.first_order_bonus} pts)`,
-          description_bn: `প্রথম অর্ডার বোনাস (+${rules.first_order_bonus} পয়েন্ট)`,
+          description: `First Order Bonus (+${rules.first_order_bonus} tokens)`,
+          description_bn: `প্রথম অর্ডার বোনাস (+${rules.first_order_bonus} টোকেন)`,
           order_code: order.order_code,
           created_at: now,
           expiry_date: expiryDate,
@@ -6259,27 +6392,87 @@ COMMIT;
       }
     }
 
-    saveLocalData(data);
-    notifyStoreChange('POINTS_AWARDED', { order_code: order.order_code });
+    // Referral Bonus: Credit referrer ONLY when the referred friend's 1st delivered order meets referral_min_order_amount (default ৳300)
+    const referralMinOrder = rules.referral_min_order_amount ?? 300;
+    if (
+      custProfile.referred_by &&
+      rules.referral_bonus > 0 &&
+      isFirstDeliveredOrder &&
+      foodSubtotal >= referralMinOrder
+    ) {
+      const refKey = String(custProfile.referred_by).trim().toUpperCase();
+      const referrerProfile = (data.profiles || []).find(
+        (p) =>
+          p.id !== custProfile.id &&
+          (p.id === custProfile.referred_by ||
+            Store.getReferralCode(p).toUpperCase() === refKey)
+      );
+      if (referrerProfile) {
+        const referralAlreadyAwarded = data.points_transactions.some(
+          (tx) =>
+            tx.customer_id === referrerProfile.id &&
+            tx.type === 'referral' &&
+            tx.description?.includes(custProfile.id)
+        );
+        if (!referralAlreadyAwarded) {
+          referrerProfile.points = (referrerProfile.points ?? 0) + rules.referral_bonus;
+          referrerProfile.updated_at = now;
+          awardedAny = true;
+          data.points_transactions.unshift({
+            id: `tx-${Date.now()}-ref`,
+            customer_id: referrerProfile.id,
+            customer_phone: referrerProfile.phone,
+            type: 'referral',
+            points: rules.referral_bonus,
+            description: `Referral Bonus (+${rules.referral_bonus} tokens) for referring ${custProfile.full_name} (${custProfile.id}) — 1st order ৳${foodSubtotal}`,
+            description_bn: `${custProfile.full_name}-কে রেফার করার বোনাস (+${rules.referral_bonus} টোকেন • ১ম অর্ডার ৳${foodSubtotal})`,
+            order_code: order.order_code,
+            created_at: now,
+            expiry_date: expiryDate,
+          });
+        }
+      }
+    }
+
+    if (awardedAny) {
+      saveLocalData(data);
+      pushToBackendHub(data, 'POINTS_AWARDED', true);
+      notifyStoreChange('POINTS_AWARDED', { order_code: order.order_code });
+    }
   },
 
-  awardReviewPoints(customerId: string, orderCode: string, foodId: string): boolean {
+  awardReviewPoints(
+    customerId: string,
+    orderCode: string,
+    foodId: string,
+    customerPhone?: string
+  ): boolean {
     const data = getLocalData();
     const rules = Store.getPointsEarningRules();
     if (!rules.is_enabled || rules.review_bonus <= 0) return false;
 
-    const custProfile = (data.profiles || []).find((p) => p.id === customerId);
+    const cleanPhone = String(customerPhone || '').trim().replace(/[-\s+]/g, '');
+    const custProfile = (data.profiles || []).find(
+      (p) =>
+        (customerId && p.id === customerId) ||
+        (cleanPhone.length >= 10 &&
+          String(p.phone || '').trim().replace(/[-\s+]/g, '').includes(cleanPhone.slice(-10)))
+    );
     if (!custProfile) return false;
 
     data.points_transactions = data.points_transactions || [];
     const duplicateReview = data.points_transactions.some(
-      (tx) => tx.customer_id === customerId && tx.type === 'review' && tx.description?.includes(foodId)
+      (tx) =>
+        tx.customer_id === custProfile.id &&
+        tx.type === 'review' &&
+        (tx.description?.includes(foodId) || (orderCode && tx.order_code === orderCode))
     );
     if (duplicateReview) return false;
 
     const bonus = rules.review_bonus;
     custProfile.points = (custProfile.points ?? 0) + bonus;
     const now = new Date().toISOString();
+    custProfile.updated_at = now;
     const expiryDate = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
     data.points_transactions.unshift({
@@ -6288,14 +6481,16 @@ COMMIT;
       customer_phone: custProfile.phone,
       type: 'review',
       points: bonus,
-      description: `Review Bonus for product ${foodId} (Order ${orderCode})`,
-      description_bn: `পণ্য রিভিউ বোনাস (+${bonus} পয়েন্ট)`,
+      description: `Review Bonus (+${bonus} tokens) for ${foodId}`,
+      description_bn: `রিভিউ বোনাস (+${bonus} টোকেন)`,
       order_code: orderCode,
       created_at: now,
       expiry_date: expiryDate,
     });
 
     saveLocalData(data);
+    pushToBackendHub(data, 'POINTS_AWARDED', true);
+    notifyStoreChange('POINTS_AWARDED', { type: 'review', customer_id: custProfile.id });
     return true;
   },
 
@@ -6325,6 +6520,7 @@ COMMIT;
     });
 
     saveLocalData(data);
+    pushToBackendHub(data, 'ADMIN_POINTS_ADJUSTED', true);
     notifyStoreChange('ADMIN_POINTS_ADJUSTED', { customer_id: customerId, pointsDelta });
     return { success: true, message: 'Points successfully adjusted' };
   },

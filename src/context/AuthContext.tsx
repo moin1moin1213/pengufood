@@ -26,8 +26,18 @@ interface AuthContextType {
     phone: string,
     password?: string,
     address?: string,
-    area?: string
+    area?: string,
+    referralCode?: string
   ) => Promise<{ success: boolean; message?: string }>;
+  completeGoogleLogin: (
+    verifiedProfile: {
+      id: string;
+      full_name: string;
+      email?: string;
+      avatar_url?: string;
+    },
+    referralCode?: string
+  ) => { success: boolean; profile: Profile };
   changeCustomerPassword: (
     currentPassword: string,
     newPassword: string
@@ -336,7 +346,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phone: string,
     password = '',
     address?: string,
-    area?: string
+    area?: string,
+    referralCode?: string
   ): Promise<{ success: boolean; message?: string }> => {
     const cleanPhone = normalizeCustomerPhone(phone);
     const cleanName = name.trim();
@@ -408,6 +419,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Offline fallback proceeds with PBKDF2 one-way hash
     }
 
+    const normalizedRefInput = (referralCode || '').trim().toUpperCase();
+    const matchedReferrer = normalizedRefInput
+      ? profiles.find(
+          (p) =>
+            p.id !== profileId &&
+            p.role === 'customer' &&
+            (Store.getReferralCode(p).toUpperCase() === normalizedRefInput ||
+              normalizeCustomerPhone(p.phone) === normalizeCustomerPhone(normalizedRefInput))
+        )
+      : undefined;
+    const generatedReferralCode =
+      alreadyExists?.referral_code ||
+      Store.getReferralCode({ id: profileId, phone: cleanPhone });
+
     const newProfile: Profile = {
       id: profileId,
       full_name: cleanName,
@@ -416,6 +441,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       role: 'customer',
       address: address?.trim() || alreadyExists?.address || '',
       delivery_area: area || alreadyExists?.delivery_area || '',
+      referral_code: generatedReferralCode,
+      referred_by: alreadyExists?.referred_by || matchedReferrer?.id || undefined,
+      points: alreadyExists?.points ?? 0,
       created_at: alreadyExists?.created_at || new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -423,6 +451,67 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     Store.saveProfile(newProfile);
     setCurrentUser(sanitizeCustomerProfile(newProfile));
     return { success: true };
+  };
+
+  // Sign in / create customer profile from server-verified Google OAuth identity
+  const completeGoogleLogin = (
+    verifiedProfile: {
+      id: string;
+      full_name: string;
+      email?: string;
+      avatar_url?: string;
+    },
+    referralCode?: string
+  ): { success: boolean; profile: Profile } => {
+    const profiles = Store.getProfiles();
+    const cleanEmail = (verifiedProfile.email || '').trim().toLowerCase();
+    const existing = profiles.find(
+      (p) =>
+        p.role === 'customer' &&
+        (p.id === verifiedProfile.id ||
+          (cleanEmail && p.email && p.email.trim().toLowerCase() === cleanEmail))
+    );
+
+    const normalizedRefInput = String(referralCode || '').trim().toUpperCase();
+    const matchedReferrer = normalizedRefInput
+      ? profiles.find(
+          (p) =>
+            p.id !== (existing?.id || verifiedProfile.id) &&
+            (Store.getReferralCode(p).toUpperCase() === normalizedRefInput ||
+              p.id.toUpperCase() === normalizedRefInput ||
+              (p.phone &&
+                normalizeCustomerPhone(p.phone) === normalizeCustomerPhone(normalizedRefInput)))
+        )
+      : undefined;
+
+    const finalId = existing?.id || verifiedProfile.id;
+    const generatedReferralCode =
+      existing?.referral_code ||
+      Store.getReferralCode({ id: finalId, phone: existing?.phone || '' });
+
+    const now = new Date().toISOString();
+    const nextProfile: Profile = {
+      ...(existing || {}),
+      id: finalId,
+      full_name: existing?.full_name || verifiedProfile.full_name || 'Google User',
+      email: cleanEmail || existing?.email,
+      phone: existing?.phone || '',
+      avatar_url: existing?.avatar_url || verifiedProfile.avatar_url || undefined,
+      auth_provider: 'google',
+      role: 'customer',
+      address: existing?.address || '',
+      delivery_area: existing?.delivery_area || '',
+      referral_code: generatedReferralCode,
+      referred_by: existing?.referred_by || matchedReferrer?.id || undefined,
+      points: existing?.points ?? 0,
+      created_at: existing?.created_at || now,
+      updated_at: now,
+    };
+
+    Store.saveProfile(nextProfile);
+    const safeUser = sanitizeCustomerProfile(nextProfile);
+    setCurrentUser(safeUser);
+    return { success: true, profile: safeUser };
   };
 
   // Change Password (Requires verification of currentPassword — existing password is never readable)
@@ -592,6 +681,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         changeAdminPassword,
         loginCustomer,
         registerCustomer,
+        completeGoogleLogin,
         changeCustomerPassword,
         syncResetCustomerPasswordLocal,
         logout,

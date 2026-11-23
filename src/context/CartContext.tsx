@@ -138,7 +138,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
   const [promoMessage, setPromoMessage] = useState('');
   const [appliedTokens, setAppliedTokens] = useState<number>(0);
-  const tokenDiscount = appliedTokens; // 1 token = 1 BDT discount
+  const tokenDiscount = Store.calculateTokenDiscount(appliedTokens); // 10 tokens = 2 BDT, 100 tokens = 20 BDT
 
   useEffect(() => {
     if (typeof window !== 'undefined') {

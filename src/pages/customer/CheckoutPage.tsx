@@ -177,14 +177,47 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     return calculateDeliveryFeeFromDistance(distanceKm, 30, vehiclePreference);
   }, [distanceKm, vehiclePreference]);
 
-  // Effective delivery charge and grand total
+  // Effective delivery charge and grand total (with token discount applied)
   const finalDeliveryCharge =
     dynamicDistanceCalc !== null ? dynamicDistanceCalc.fee : deliveryFee;
-  const effectiveGrandTotal = Math.max(0, subtotal + finalDeliveryCharge - discountAmount);
+  const tokenRules = Store.getPointsEarningRules();
+  const bdtPer10Tokens =
+    tokenRules.bdt_per_10_tokens && tokenRules.bdt_per_10_tokens > 0
+      ? tokenRules.bdt_per_10_tokens
+      : 2;
+  const tokensPerBdt = Math.max(1, Math.round(10 / bdtPer10Tokens));
+  const payableBeforeTokens = Math.max(0, subtotal + finalDeliveryCharge - discountAmount);
+  const effectiveTokenDiscount = Math.min(payableBeforeTokens, tokenDiscount);
+  const effectiveGrandTotal = Math.max(
+    0,
+    Number((payableBeforeTokens - effectiveTokenDiscount).toFixed(2))
+  );
 
-  const customerProfile = currentUser && currentUser.id !== 'admin-master' ? Store.getProfiles().find(p => p.id === currentUser.id) : null;
-  const availableTokens = customerProfile?.points ?? (currentUser as any)?.points ?? 0;
-  const [tokenInput, setTokenInput] = useState(appliedTokens > 0 ? appliedTokens.toString() : '');
+  const customerProfile =
+    currentUser && currentUser.id !== 'admin-master'
+      ? Store.getProfiles().find((p) => p.id === currentUser.id)
+      : null;
+  const availableTokens = Math.max(
+    0,
+    customerProfile?.points ?? (currentUser as any)?.points ?? 0
+  );
+  const maxUsableTokens =
+    Math.floor(
+      Math.min(availableTokens, Math.floor(payableBeforeTokens * (10 / bdtPer10Tokens))) /
+        tokensPerBdt
+    ) * tokensPerBdt;
+  const [tokenInput, setTokenInput] = useState(
+    appliedTokens > 0 ? appliedTokens.toString() : ''
+  );
+  const [showTokenEditor, setShowTokenEditor] = useState(false);
+
+  // Clamp appliedTokens if cart total or available balance shrinks
+  useEffect(() => {
+    if (appliedTokens > maxUsableTokens) {
+      applyTokens(maxUsableTokens);
+      setTokenInput(maxUsableTokens > 0 ? maxUsableTokens.toString() : '');
+    }
+  }, [appliedTokens, maxUsableTokens, applyTokens]);
 
   const applyDetectedCoordinates = async (
     lat: number,
@@ -312,9 +345,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               preorder_awaiting_payment: false,
             });
             finalOrderCode = created.order_code;
-            if (appliedTokens > 0 && currentUser && currentUser.id !== 'admin-master') {
-              Store.adminAdjustCustomerPoints(currentUser.id, -appliedTokens, `Used ${appliedTokens} tokens on online order ${finalOrderCode}`);
-            }
           }
         }
       }
@@ -492,7 +522,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       delivery_charge: finalDeliveryCharge,
       discount_amount: discountAmount > 0 ? discountAmount : undefined,
       promo_code: appliedPromo?.code,
-      token_discount: tokenDiscount > 0 ? tokenDiscount : undefined,
+      tokens_used: appliedTokens > 0 ? appliedTokens : undefined,
+      token_discount: effectiveTokenDiscount > 0 ? effectiveTokenDiscount : undefined,
       total_amount: effectiveGrandTotal,
       status: 'pending' as const,
       payment_method: effectivePaymentMethod,
@@ -724,10 +755,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         payment_gateway_method: 'cod',
         payment_status: 'unpaid',
       });
-
-      if (appliedTokens > 0 && currentUser && currentUser.id !== 'admin-master') {
-        Store.adminAdjustCustomerPoints(currentUser.id, -appliedTokens, `Used ${appliedTokens} tokens on order ${newOrder.order_code}`);
-      }
 
       await PaymentClient.recordCodOrderTransaction({
         orderId: newOrder.id,
@@ -1200,69 +1227,108 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                 </div>
               )}
 
-              {/* Minimal Use Token Card - Only shown when availableTokens > 0 */}
-              {availableTokens > 0 && (
-                <div className="py-2.5 px-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 flex items-center justify-between text-xs font-bold text-slate-800">
-                  <div className="flex items-center gap-2">
-                    <Ticket className="w-4 h-4 text-amber-600 shrink-0" />
-                    <div>
-                      <span>{lang === 'bn' ? `টোকেন ব্যবহার (${availableTokens}টি আছে)` : `Use Tokens (${availableTokens} avail)`}</span>
+              {/* Minimal Use Token Strip - Only shown when customer has usable tokens (>= 5 tokens = ৳1) */}
+              {maxUsableTokens >= tokensPerBdt && (
+                <div className="py-2 px-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-2 text-xs font-bold text-slate-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Ticket className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span className="truncate">
+                        {lang === 'bn'
+                          ? `${availableTokens} টোকেন (${formatPrice(Store.calculateTokenDiscount(maxUsableTokens, tokenRules))})`
+                          : `${availableTokens} Tokens (${formatPrice(Store.calculateTokenDiscount(maxUsableTokens, tokenRules))})`}
+                      </span>
                     </div>
+
+                    {appliedTokens > 0 ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-emerald-700 font-mono font-extrabold">
+                          -{formatPrice(effectiveTokenDiscount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTokenInput('');
+                            applyTokens(0);
+                            setShowTokenEditor(false);
+                          }}
+                          className="text-[11px] text-red-600 hover:underline cursor-pointer font-bold"
+                        >
+                          {lang === 'bn' ? 'বাদ দিন' : 'Remove'}
+                        </button>
+                      </div>
+                    ) : !showTokenEditor ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTokenEditor(true);
+                          setTokenInput(maxUsableTokens.toString());
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition-colors cursor-pointer shrink-0"
+                      >
+                        {lang === 'bn' ? 'টোকেন ব্যবহার' : 'Use Token'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowTokenEditor(false)}
+                        className="text-[11px] text-slate-500 hover:text-slate-700 cursor-pointer font-bold shrink-0"
+                      >
+                        {lang === 'bn' ? 'বন্ধ' : 'Close'}
+                      </button>
+                    )}
                   </div>
 
-                  {appliedTokens > 0 ? (
-                    <div className="flex items-center gap-2">
-                      <span className="text-emerald-700 font-mono font-extrabold">-{formatPrice(tokenDiscount)}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTokenInput('');
-                          applyTokens(0);
-                        }}
-                        className="text-[11px] text-red-600 hover:underline cursor-pointer font-bold"
-                      >
-                        {lang === 'bn' ? 'বাদ দিন' : 'Remove'}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const maxPossible = Math.min(availableTokens, Math.floor(subtotal + finalDeliveryCharge - discountAmount));
-                          setTokenInput(maxPossible.toString());
-                          applyTokens(maxPossible);
-                          setErrorMsg('');
-                        }}
-                        className="px-2 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-900 text-[10px] font-extrabold transition-colors cursor-pointer"
-                      >
-                        {lang === 'bn' ? 'সব (All)' : 'All'}
-                      </button>
-                      <input
-                        type="number"
-                        min="1"
-                        max={availableTokens}
-                        value={tokenInput}
-                        onChange={(e) => setTokenInput(e.target.value)}
-                        placeholder="Qty"
-                        className="w-12 px-1.5 py-1 rounded-lg bg-white text-xs font-mono font-bold border border-amber-300 text-center focus:outline-hidden"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const val = parseInt(tokenInput || '0', 10);
-                          const maxPossible = Math.min(availableTokens, Math.floor(subtotal + finalDeliveryCharge - discountAmount));
-                          const useAmt = val > 0 ? Math.min(val, maxPossible) : maxPossible;
-                          if (useAmt > 0) {
-                            setTokenInput(useAmt.toString());
-                            applyTokens(useAmt);
-                            setErrorMsg('');
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition-colors cursor-pointer"
-                      >
-                        {lang === 'bn' ? 'প্রয়োগ' : 'Apply'}
-                      </button>
+                  {showTokenEditor && appliedTokens === 0 && (
+                    <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-amber-200/60">
+                      <span className="text-[10px] text-amber-800 font-semibold">
+                        {lang === 'bn'
+                          ? `১০ টোকেন = ৳${bdtPer10Tokens}`
+                          : `10 tokens = ৳${bdtPer10Tokens}`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (maxUsableTokens >= tokensPerBdt) {
+                              setTokenInput(maxUsableTokens.toString());
+                              applyTokens(maxUsableTokens);
+                              setShowTokenEditor(false);
+                              setErrorMsg('');
+                            }
+                          }}
+                          className="px-2 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-900 text-[10px] font-extrabold transition-colors cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'সব (All)' : 'All'}
+                        </button>
+                        <input
+                          type="number"
+                          min={tokensPerBdt}
+                          max={maxUsableTokens}
+                          step={tokensPerBdt}
+                          value={tokenInput}
+                          onChange={(e) => setTokenInput(e.target.value)}
+                          placeholder={maxUsableTokens.toString()}
+                          className="w-14 px-1.5 py-1 rounded-lg bg-white text-xs font-mono font-bold border border-amber-300 text-center focus:outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rawVal = parseInt(tokenInput || '0', 10);
+                            const clamped = Math.min(rawVal > 0 ? rawVal : maxUsableTokens, maxUsableTokens);
+                            const snapped = Math.floor(clamped / tokensPerBdt) * tokensPerBdt;
+                            if (snapped >= tokensPerBdt) {
+                              setTokenInput(snapped.toString());
+                              applyTokens(snapped);
+                              setShowTokenEditor(false);
+                              setErrorMsg('');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition-colors cursor-pointer"
+                        >
+                          {lang === 'bn' ? 'প্রয়োগ' : 'Apply'}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

@@ -507,9 +507,40 @@ hubRouter.post('/sync', async (req: Request, res: Response) => {
       isDestructiveEvent,
       'restaurant_reviews'
     ),
-    site_settings: incomingState.site_settings
-      ? { ...(current.site_settings || {}), ...incomingState.site_settings }
-      : current.site_settings,
+    points_transactions: mergeEntityArrays(
+      current.points_transactions,
+      incomingState.points_transactions,
+      isDestructiveEvent,
+      'points_transactions'
+    ),
+    rewards: mergeEntityArrays(
+      current.rewards,
+      incomingState.rewards,
+      isAdminConfigSync,
+      'rewards'
+    ),
+    reward_redemptions: mergeEntityArrays(
+      current.reward_redemptions,
+      incomingState.reward_redemptions,
+      isDestructiveEvent,
+      'reward_redemptions'
+    ),
+    points_earning_rules:
+      incomingState.points_earning_rules &&
+      (actor === 'admin_website' ||
+        eventType === 'POINTS_RULES_SAVED' ||
+        eventType === 'INITIAL_SEED' ||
+        !current.points_earning_rules)
+        ? { ...(current.points_earning_rules || {}), ...incomingState.points_earning_rules }
+        : current.points_earning_rules || incomingState.points_earning_rules,
+    site_settings:
+      incomingState.site_settings &&
+      (actor === 'admin_website' ||
+        eventType === 'SITE_SETTINGS_UPDATED' ||
+        eventType === 'INITIAL_SEED' ||
+        !current.site_settings)
+        ? { ...(current.site_settings || {}), ...incomingState.site_settings }
+        : current.site_settings || incomingState.site_settings,
   };
 
   // Sort orders newest first

@@ -28,12 +28,25 @@ import {
 export const LIVE_SUPPORT_OPEN_EVENT = 'pengufood:open-live-support';
 
 export function openLiveSupportChat() {
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const siteSettings = Store.getSiteSettings();
     const whatsappNum = siteSettings.whatsapp_number || '01813097020';
-    const cleanNum = whatsappNum.replace(/\D/g, '');
-    const url = `https://wa.me/88${cleanNum}?text=${encodeURIComponent('Hello PenguFood Support, I need assistance.')}`;
-    window.open(url, '_blank');
+    const digits = whatsappNum.replace(/\D/g, '');
+    const normalizedPhone = digits.startsWith('880')
+      ? digits
+      : digits.startsWith('0')
+      ? `88${digits}`
+      : `880${digits}`;
+    const url = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(
+      'Hello PenguFood Support, I need assistance.'
+    )}`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   }
 }
 

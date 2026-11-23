@@ -1051,6 +1051,17 @@ export const OrderTrackingPage: React.FC<OrderTrackingPageProps> = ({
                 </span>
               </div>
             ) : null}
+            {order.token_discount && order.token_discount > 0 ? (
+              <div className="flex items-center justify-between text-amber-700 font-semibold">
+                <span>
+                  {lang === 'bn' ? 'টোকেন ডিসকাউন্ট' : 'Token Discount'}{' '}
+                  {order.tokens_used ? `(${order.tokens_used})` : ''}
+                </span>
+                <span className="font-mono tabular-nums">
+                  -{formatPrice(order.token_discount)}
+                </span>
+              </div>
+            ) : null}
             <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-sm sm:text-base font-extrabold text-slate-900">
               <span>
                 {t('cart.total')} (

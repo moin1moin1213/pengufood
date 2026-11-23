@@ -38,6 +38,55 @@ async function startServer() {
   app.get('/sitemap.xml', serveSitemapXml);
   app.get('/llms.txt', serveLlmsTxt);
 
+  // Popup-safe OAuth callback page for Supabase Google Auth (works inside popup without loading full SPA)
+  app.get(['/auth/callback', '/auth/callback/'], (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Signing in with Google — PenguFood</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #F7F7F9; color: #1E293B; }
+    .box { background: #fff; padding: 28px 32px; border-radius: 20px; box-shadow: 0 10px 30px rgba(15,23,42,0.08); text-align: center; max-width: 340px; }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    p { margin: 0; font-size: 13px; color: #64748B; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Completing Google Sign-In...</h2>
+    <p id="status">This window will close automatically.</p>
+  </div>
+  <script>
+    (function () {
+      try {
+        var hashParams = new URLSearchParams(window.location.hash ? window.location.hash.slice(1) : '');
+        var searchParams = new URLSearchParams(window.location.search || '');
+        var accessToken = hashParams.get('access_token') || searchParams.get('access_token') || '';
+        var error = hashParams.get('error_description') || searchParams.get('error_description') || hashParams.get('error') || searchParams.get('error') || '';
+        var payload = { type: 'PENGUFOOD_GOOGLE_OAUTH_RESULT', accessToken: accessToken, error: error };
+
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(payload, window.location.origin);
+          setTimeout(function () { window.close(); }, 150);
+        } else {
+          try {
+            sessionStorage.setItem('pengufood_google_oauth_result', JSON.stringify(payload));
+          } catch (e) {}
+          window.location.replace('/profile?oauth=google');
+        }
+      } catch (err) {
+        var el = document.getElementById('status');
+        if (el) el.textContent = 'Sign-in complete. You may close this window.';
+      }
+    })();
+  </script>
+</body>
+</html>`);
+  });
+
   // Mount the dedicated, isolated Backend API Service under /api
   app.use('/api', backendApiRouter);
 

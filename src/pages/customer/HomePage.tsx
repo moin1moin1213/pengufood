@@ -431,50 +431,66 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
           </ScrollReveal>
 
           {/* 5. Special Discount Banner Card (Admin Configurable) */}
-          {siteSettings.special_discount_active !== false && (
-            <ScrollReveal yOffset={10}>
-              <div
-                onClick={() => {
-                  const linkType = siteSettings.special_discount_link_type || 'menu';
-                  const linkId = siteSettings.special_discount_link_id;
-                  if (linkType === 'food' && linkId) {
-                    navigate(`/food/${linkId}`);
-                  } else if (linkType === 'restaurant' && linkId) {
-                    navigate(`/restaurant/${linkId}`);
-                  } else if (linkType === 'menu') {
-                    navigate('/menu');
-                  } else if (linkType === 'custom') {
-                    navigate(siteSettings.special_discount_custom_url || '/menu');
-                  } else {
-                    navigate('/menu');
-                  }
-                }}
-                className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#FF5500] via-[#FF620D] to-[#FF6B1A] p-4 sm:p-6 text-white shadow-[0_10px_30px_-8px_rgba(255,107,26,0.35)] flex items-center justify-between cursor-pointer group hover:scale-[1.01] transition-transform"
-              >
-                <div className="space-y-1 z-10 max-w-[65%]">
-                  <span className="text-xs sm:text-sm font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full inline-block">
-                    {lang === 'bn' ? (siteSettings.special_discount_badge_bn || 'স্পেশাল অফার') : (siteSettings.special_discount_badge || 'Special Discount')}
-                  </span>
-                  <h3 className="text-xl sm:text-3xl font-black tracking-tight">
-                    {siteSettings.special_discount_title || '50% Discount'}
-                  </h3>
-                  <p className="text-xs sm:text-sm font-medium text-white/90">
-                    {lang === 'bn' ? (siteSettings.special_discount_subtitle_bn || 'ডেলিভারি চার্জে বিশাল ছাড়!') : (siteSettings.special_discount_subtitle || 'on Delivery Charge!')}
-                  </p>
-                </div>
-                <div className="shrink-0 z-10">
-                  <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20 shadow-inner group-hover:scale-105 transition-transform">
-                    <img
-                      src={siteSettings.special_discount_image_url || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png'}
-                      alt="Special Offer"
-                      className="w-full h-full object-contain scale-125"
-                      referrerPolicy="no-referrer"
-                    />
+          {siteSettings.special_discount_active !== false && (() => {
+            const themeMap: Record<string, string> = {
+              orange: 'from-[#FF5500] via-[#FF620D] to-[#FF6B1A] shadow-[0_10px_30px_-8px_rgba(255,107,26,0.35)]',
+              emerald: 'from-[#059669] via-[#10B981] to-[#14B8A6] shadow-[0_10px_30px_-8px_rgba(16,185,129,0.35)]',
+              rose: 'from-[#E11D48] via-[#F43F5E] to-[#FB7185] shadow-[0_10px_30px_-8px_rgba(225,29,72,0.35)]',
+              purple: 'from-[#6D28D9] via-[#7C3AED] to-[#9333EA] shadow-[0_10px_30px_-8px_rgba(124,58,237,0.35)]',
+              dark: 'from-[#18181B] via-[#27272A] to-[#3F3F46] shadow-[0_10px_30px_-8px_rgba(24,24,27,0.35)]',
+            };
+            const cardThemeClass = themeMap[siteSettings.special_discount_theme || 'orange'] || themeMap.orange;
+            return (
+              <ScrollReveal yOffset={10}>
+                <div
+                  onClick={() => {
+                    const linkType = siteSettings.special_discount_link_type || 'menu';
+                    const linkId = siteSettings.special_discount_link_id;
+                    if (linkType === 'food' && linkId) {
+                      navigate(`/food/${linkId}`);
+                    } else if (linkType === 'restaurant' && linkId) {
+                      navigate(`/restaurant/${linkId}`);
+                    } else if (linkType === 'menu') {
+                      navigate('/menu');
+                    } else if (linkType === 'custom') {
+                      navigate(siteSettings.special_discount_custom_url || '/menu');
+                    } else {
+                      navigate('/menu');
+                    }
+                  }}
+                  className={`relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r ${cardThemeClass} p-4 sm:p-6 text-white flex items-center justify-between cursor-pointer group hover:scale-[1.01] transition-transform`}
+                >
+                  <div className="space-y-1 z-10 max-w-[65%]">
+                    <span className="text-xs sm:text-sm font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full inline-block">
+                      {lang === 'bn'
+                        ? (siteSettings.special_discount_badge_bn || siteSettings.special_discount_badge || 'স্পেশাল অফার')
+                        : (siteSettings.special_discount_badge || 'Special Discount')}
+                    </span>
+                    <h3 className="text-xl sm:text-3xl font-black tracking-tight">
+                      {lang === 'bn'
+                        ? (siteSettings.special_discount_title_bn || siteSettings.special_discount_title || '৫০% ডিসকাউন্ট')
+                        : (siteSettings.special_discount_title || '50% Discount')}
+                    </h3>
+                    <p className="text-xs sm:text-sm font-medium text-white/90">
+                      {lang === 'bn'
+                        ? (siteSettings.special_discount_subtitle_bn || siteSettings.special_discount_subtitle || 'ডেলিভারি চার্জে বিশাল ছাড়!')
+                        : (siteSettings.special_discount_subtitle || 'on Delivery Charge!')}
+                    </p>
+                  </div>
+                  <div className="shrink-0 z-10">
+                    <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20 shadow-inner group-hover:scale-105 transition-transform">
+                      <img
+                        src={siteSettings.special_discount_image_url || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png'}
+                        alt="Special Offer"
+                        className="w-full h-full object-contain scale-125"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            </ScrollReveal>
-          )}
+              </ScrollReveal>
+            );
+          })()}
 
           {/* 6. Best Selling Foods */}
           {popularFoods.length > 0 && (
