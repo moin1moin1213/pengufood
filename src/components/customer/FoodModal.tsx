@@ -66,6 +66,30 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
 
   const isFav = isFavorite(food.id);
 
+  const effectiveDiscount =
+    food.discount_percent && food.discount_percent > 0
+      ? food.discount_percent
+      : restaurant?.discount_percent && restaurant.discount_percent > 0
+      ? restaurant.discount_percent
+      : 0;
+
+  const basePrice =
+    food.original_price && food.original_price > food.price
+      ? food.original_price
+      : effectiveDiscount > 0 && !food.original_price
+      ? Math.round(food.price / (1 - effectiveDiscount / 100))
+      : food.price;
+
+  const displayPrice =
+    effectiveDiscount > 0 && basePrice > food.price
+      ? food.price
+      : effectiveDiscount > 0
+      ? Math.max(1, Math.round((basePrice * (100 - effectiveDiscount)) / 100))
+      : food.price;
+
+  const originalPrice =
+    effectiveDiscount > 0 && basePrice > displayPrice ? basePrice : food.original_price || 0;
+
   const handleShare = async () => {
     const res = await shareFoodItem(food, lang);
     if (res === 'copied' || res === 'shared') {
@@ -246,13 +270,18 @@ export const FoodModal: React.FC<FoodModalProps> = ({ food, onClose }) => {
               )}
             </div>
 
-            <div className="mt-2.5 flex items-baseline gap-2.5">
+            <div className="mt-2.5 flex items-center flex-wrap gap-2.5">
               <span className="text-2xl font-black text-[#FF6B1A] font-mono tabular-nums">
-                {formatPrice(food.price)}
+                {formatPrice(displayPrice)}
               </span>
-              {Boolean(food.original_price && food.original_price > food.price) && (
+              {originalPrice > displayPrice && (
                 <span className="text-sm font-bold text-slate-400 line-through font-mono tabular-nums">
-                  {formatPrice(food.original_price!)}
+                  {formatPrice(originalPrice)}
+                </span>
+              )}
+              {effectiveDiscount > 0 && (
+                <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-600 text-xs font-black font-mono">
+                  {effectiveDiscount}% OFF
                 </span>
               )}
             </div>

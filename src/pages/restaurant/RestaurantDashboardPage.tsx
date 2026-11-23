@@ -409,12 +409,29 @@ export const RestaurantDashboardPage: React.FC<RestaurantDashboardPageProps> = (
     branch_name: '',
   });
 
-  // Real-time synchronization
+  // Real-time synchronization & polling
   useEffect(() => {
+    Store.fetchOrders()
+      .then(() => setTick((prev) => prev + 1))
+      .catch(() => {});
+
     const unsub = subscribeToStore(() => {
       setTick((prev) => prev + 1);
     });
-    return () => unsub();
+
+    const pollInterval = setInterval(async () => {
+      try {
+        await Store.fetchOrders();
+        setTick((prev) => prev + 1);
+      } catch {
+        // ignore
+      }
+    }, 6000);
+
+    return () => {
+      unsub();
+      clearInterval(pollInterval);
+    };
   }, []);
 
   // Sync fresh restaurant data from store

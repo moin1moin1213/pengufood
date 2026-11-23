@@ -18,6 +18,7 @@ import {
   Search,
   ShoppingBag,
   Sparkles,
+  Star,
   Store as StoreIcon,
   Trash2,
   Truck,
@@ -73,7 +74,14 @@ function getOrInitFirstVisitTime(): number {
 export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
   const { lang, toggleLang, t, formatPrice } = useLanguage();
   const { isAdmin, currentUser } = useAuth();
-  const { favoriteFoods, favoriteCount, removeFavorite, clearFavorites } = useFavorites();
+  const {
+    favoriteFoods,
+    favoriteRestaurants,
+    favoriteCount,
+    removeFavorite,
+    removeRestaurantFavorite,
+    clearFavorites,
+  } = useFavorites();
   const {
     addToCart,
     updateQuantity,
@@ -87,6 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
   } = useCart();
 
   const [showFavoritesModal, setShowFavoritesModal] = useState(false);
+  const [activeFavTab, setActiveFavTab] = useState<'foods' | 'restaurants'>('foods');
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
@@ -861,113 +870,226 @@ export const Navbar: React.FC<NavbarProps> = ({ currentRoute, navigate }) => {
               </button>
             </div>
 
+            {/* Tabs for Foods & Restaurants */}
+            <div className="px-5 pt-3 bg-white border-b border-slate-100 flex gap-4">
+              <button
+                type="button"
+                onClick={() => setActiveFavTab('foods')}
+                className={`pb-2.5 text-xs sm:text-sm font-extrabold border-b-2 transition-colors cursor-pointer ${
+                  activeFavTab === 'foods'
+                    ? 'border-[#FF6B1A] text-[#FF6B1A]'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {lang === 'bn' ? 'পছন্দের খাবার' : 'Favorite Foods'} ({favoriteFoods.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveFavTab('restaurants')}
+                className={`pb-2.5 text-xs sm:text-sm font-extrabold border-b-2 transition-colors cursor-pointer ${
+                  activeFavTab === 'restaurants'
+                    ? 'border-[#FF6B1A] text-[#FF6B1A]'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {lang === 'bn' ? 'পছন্দের রেস্তোরাঁ' : 'Favorite Restaurants'} ({favoriteRestaurants.length})
+              </button>
+            </div>
+
             <div className="p-4 overflow-y-auto flex-1 space-y-3">
-              {favoriteFoods.length > 0 ? (
-                favoriteFoods.map((food) => {
-                  const qty = getItemQuantity(food.id);
-                  const rest = Store.getRestaurantById(food.restaurant_id);
-                  const displayName = lang === 'bn' ? food.name_bn : food.name;
-                  const restName = rest ? (lang === 'bn' ? rest.name_bn : rest.name) : '';
+              {activeFavTab === 'foods' ? (
+                favoriteFoods.length > 0 ? (
+                  favoriteFoods.map((food) => {
+                    const qty = getItemQuantity(food.id);
+                    const rest = Store.getRestaurantById(food.restaurant_id);
+                    const displayName = lang === 'bn' ? food.name_bn : food.name;
+                    const restName = rest ? (lang === 'bn' ? rest.name_bn : rest.name) : '';
 
-                  return (
-                    <div
-                      key={food.id}
-                      className="p-3 rounded-2xl bg-white flex items-center justify-between gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)]"
-                    >
+                    return (
                       <div
-                        onClick={() => {
-                          setShowFavoritesModal(false);
-                          navigate(`/food/${food.id}`);
-                        }}
-                        className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                        key={food.id}
+                        className="p-3 rounded-2xl bg-white flex items-center justify-between gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)]"
                       >
-                        <img
-                          src={food.image_url}
-                          alt={displayName}
-                          referrerPolicy="no-referrer"
-                          className="w-15 h-15 rounded-xl object-cover bg-slate-100 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                            {displayName}
-                          </h4>
-                          {restName && (
-                            <p className="text-[11px] font-semibold text-slate-500 truncate flex items-center gap-1">
-                              <StoreIcon className="w-3 h-3 text-[#FF6B1A] shrink-0" />
-                              <span className="truncate">{restName}</span>
+                        <div
+                          onClick={() => {
+                            setShowFavoritesModal(false);
+                            navigate(`/food/${food.id}`);
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                        >
+                          <img
+                            src={food.image_url}
+                            alt={displayName}
+                            referrerPolicy="no-referrer"
+                            className="w-15 h-15 rounded-xl object-cover bg-slate-100 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                              {displayName}
+                            </h4>
+                            {restName && (
+                              <p className="text-[11px] font-semibold text-slate-500 truncate flex items-center gap-1">
+                                <StoreIcon className="w-3 h-3 text-[#FF6B1A] shrink-0" />
+                                <span className="truncate">{restName}</span>
+                              </p>
+                            )}
+                            <p className="text-xs font-extrabold text-[#FF6B1A] font-mono mt-0.5 tabular-nums">
+                              {formatPrice(food.price)}
                             </p>
-                          )}
-                          <p className="text-xs font-extrabold text-[#FF6B1A] font-mono mt-0.5 tabular-nums">
-                            {formatPrice(food.price)}
-                          </p>
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {qty > 0 ? (
-                          <div className="flex items-center gap-1.5 bg-[#FFF0E6] p-1 rounded-full">
-                            <button
-                              type="button"
-                              onClick={() => updateQuantity(food.id, qty - 1)}
-                              className="w-6 h-6 rounded-full bg-white text-slate-700 flex items-center justify-center cursor-pointer shadow-2xs"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="text-xs font-bold font-mono min-w-4 text-center">
-                              {qty}
-                            </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {qty > 0 ? (
+                            <div className="flex items-center gap-1.5 bg-[#FFF0E6] p-1 rounded-full">
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(food.id, qty - 1)}
+                                className="w-6 h-6 rounded-full bg-white text-slate-700 flex items-center justify-center cursor-pointer shadow-2xs"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="text-xs font-bold font-mono min-w-4 text-center">
+                                {qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => addToCart(food, 1)}
+                                className="w-6 h-6 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center cursor-pointer shadow-2xs"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
                               onClick={() => addToCart(food, 1)}
-                              className="w-6 h-6 rounded-full bg-[#FF6B1A] text-white flex items-center justify-center cursor-pointer shadow-2xs"
+                              className="w-8 h-8 rounded-full bg-[#FFF0E6] hover:bg-[#FF6B1A] text-[#FF6B1A] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                              aria-label="Add to cart"
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-4 h-4" />
                             </button>
-                          </div>
-                        ) : (
+                          )}
+
                           <button
                             type="button"
-                            onClick={() => addToCart(food, 1)}
-                            className="w-8 h-8 rounded-full bg-[#FFF0E6] hover:bg-[#FF6B1A] text-[#FF6B1A] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                            aria-label="Add to cart"
+                            onClick={() => removeFavorite(food.id)}
+                            className="w-8 h-8 rounded-full hover:bg-rose-50 text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
+                            title="Remove from favorites"
                           >
-                            <Plus className="w-4 h-4" />
+                            <Heart className="w-4 h-4 fill-rose-500" />
                           </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => removeFavorite(food.id)}
-                          className="w-8 h-8 rounded-full hover:bg-rose-50 text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
-                          title="Remove from favorites"
-                        >
-                          <Heart className="w-4 h-4 fill-rose-500" />
-                        </button>
+                        </div>
                       </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-12 text-center space-y-3 bg-white rounded-3xl">
+                    <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-400 flex items-center justify-center mx-auto">
+                      <Heart className="w-7 h-7" />
                     </div>
-                  );
-                })
-              ) : (
-                <div className="py-12 text-center space-y-3 bg-white rounded-3xl">
-                  <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-400 flex items-center justify-center mx-auto">
-                    <Heart className="w-7 h-7" />
+                    <h4 className="text-sm font-bold text-slate-800">{t('favorites.empty_title')}</h4>
+                    <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+                      {t('favorites.empty_desc')}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFavoritesModal(false);
+                        navigate('/menu');
+                      }}
+                      className="px-5 py-2.5 rounded-full bg-[#FF6B1A] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Utensils className="w-3.5 h-3.5" />
+                      <span>{t('favorites.browse_menu')}</span>
+                    </button>
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800">{t('favorites.empty_title')}</h4>
-                  <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                    {t('favorites.empty_desc')}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowFavoritesModal(false);
-                      navigate('/menu');
-                    }}
-                    className="px-5 py-2.5 rounded-full bg-[#FF6B1A] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Utensils className="w-3.5 h-3.5" />
-                    <span>{t('favorites.browse_menu')}</span>
-                  </button>
-                </div>
+                )
+              ) : (
+                favoriteRestaurants.length > 0 ? (
+                  favoriteRestaurants.map((rest) => {
+                    const restName = lang === 'bn' ? rest.name_bn : rest.name;
+                    return (
+                      <div
+                        key={rest.id}
+                        className="p-3 rounded-2xl bg-white flex items-center justify-between gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.07)]"
+                      >
+                        <div
+                          onClick={() => {
+                            setShowFavoritesModal(false);
+                            navigate(`/restaurant/${rest.id}`);
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer"
+                        >
+                          <img
+                            src={rest.image_url}
+                            alt={restName}
+                            referrerPolicy="no-referrer"
+                            className="w-15 h-15 rounded-xl object-cover bg-slate-100 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                              {restName}
+                            </h4>
+                            <p className="text-[11px] font-semibold text-slate-500 truncate flex items-center gap-1 mt-0.5">
+                              <StoreIcon className="w-3 h-3 text-[#FF6B1A] shrink-0" />
+                              <span className="truncate">{rest.category_name || rest.tags?.[0] || (lang === 'bn' ? 'রেস্তোরাঁ' : 'Restaurant')}</span>
+                            </p>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md mt-1">
+                              <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                              <span>{rest.rating}</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowFavoritesModal(false);
+                              navigate(`/restaurant/${rest.id}`);
+                            }}
+                            className="px-3 py-1.5 rounded-full bg-[#FFF0E6] hover:bg-[#FF6B1A] text-[#FF6B1A] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            {lang === 'bn' ? 'মেনু দেখুন' : 'View Menu'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => removeRestaurantFavorite(rest.id)}
+                            className="w-8 h-8 rounded-full hover:bg-rose-50 text-rose-500 flex items-center justify-center transition-colors cursor-pointer"
+                            title="Remove from favorites"
+                          >
+                            <Heart className="w-4 h-4 fill-rose-500" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-12 text-center space-y-3 bg-white rounded-3xl">
+                    <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-400 flex items-center justify-center mx-auto">
+                      <Heart className="w-7 h-7" />
+                    </div>
+                    <h4 className="text-sm font-bold text-slate-800">
+                      {lang === 'bn' ? 'কোনো পছন্দের রেস্তোরাঁ নেই' : 'No Favorite Restaurants'}
+                    </h4>
+                    <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+                      {lang === 'bn' ? 'আপনার পছন্দের রেস্তোরাঁগুলোর হার্ট আইকনে ক্লিক করে সেভ করুন' : 'Tap the heart icon on any restaurant to save it here'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFavoritesModal(false);
+                        navigate('/');
+                      }}
+                      className="px-5 py-2.5 rounded-full bg-[#FF6B1A] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <StoreIcon className="w-3.5 h-3.5" />
+                      <span>{lang === 'bn' ? 'রেস্তোরাঁগুলো দেখুন' : 'Explore Restaurants'}</span>
+                    </button>
+                  </div>
+                )
               )}
             </div>
 

@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  Heart,
   Info,
   MapPin,
   Send,
@@ -15,6 +16,7 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { FoodCard } from '../../components/customer/FoodCard';
 import { useAuth } from '../../context/AuthContext';
+import { useFavorites } from '../../context/FavoritesContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { shareRestaurantItem } from '../../services/share';
 import { Store, subscribeToStore } from '../../services/store';
@@ -33,6 +35,7 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
 }) => {
   const { lang, formatPrice } = useLanguage();
   const { currentUser } = useAuth();
+  const { isRestaurantFavorite, toggleRestaurantFavorite } = useFavorites();
   const [copiedShare, setCopiedShare] = useState(false);
   const [activeTab, setActiveTab] = useState<'menu' | 'info' | 'reviews'>('menu');
   const [reviewRating, setReviewRating] = useState(5);
@@ -53,6 +56,30 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
   const allOrders = Store.getOrders();
   const activePromos = Store.getPromotions().filter((p) => p.is_active);
   const topPromo = activePromos[0];
+
+  const hasDeliveredOrder = useMemo(() => {
+    if (!restaurant) return false;
+    return allOrders.some((o) => {
+      if (o.status !== 'delivered') return false;
+      const isFromThisRest = o.items.some((it) => it.restaurant_id === restaurant.id);
+      if (!isFromThisRest) return false;
+
+      if (currentUser) {
+        const cleanUserPhone = (currentUser.phone || '').replace(/\D/g, '');
+        const cleanOrderPhone = (o.customer_phone || '').replace(/\D/g, '');
+        return o.customer_id === currentUser.id || (cleanUserPhone.length >= 10 && cleanOrderPhone === cleanUserPhone);
+      } else {
+        try {
+          const rawSession = sessionStorage.getItem('pengufood_guest_session_orders_v1');
+          if (!rawSession) return false;
+          const sessionKeys: string[] = JSON.parse(rawSession);
+          return sessionKeys.includes(o.id) || sessionKeys.includes(o.order_code);
+        } catch {
+          return false;
+        }
+      }
+    });
+  }, [allOrders, restaurant, currentUser]);
 
   // Calculate order counts per food item so popular & most-ordered items appear first
   const orderCountByFoodId = useMemo(() => {
@@ -138,19 +165,35 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
             <ArrowLeft className="w-5 h-5" />
           </button>
 
-          <button
-            type="button"
-            onClick={handleShareRestaurant}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-md active:scale-95 ${
-              copiedShare
-                ? 'bg-emerald-600 text-white'
-                : 'bg-white/90 hover:bg-white text-slate-800'
-            }`}
-            title={lang === 'bn' ? 'রেস্তোরাঁর লিংক শেয়ার করুন' : 'Share Restaurant Link'}
-            aria-label="Share"
-          >
-            {copiedShare ? <Check className="w-4.5 h-4.5" /> : <Share2 className="w-4.5 h-4.5" />}
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => toggleRestaurantFavorite(restaurant.id)}
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-md active:scale-95 ${
+                isRestaurantFavorite(restaurant.id)
+                  ? 'bg-white text-rose-500 scale-105'
+                  : 'bg-white/90 hover:bg-white text-slate-800 hover:text-rose-500'
+              }`}
+              title={lang === 'bn' ? 'রেস্তোরাঁ ফেভারিট করুন' : 'Favorite Restaurant'}
+              aria-label="Favorite restaurant"
+            >
+              <Heart className={`w-5 h-5 ${isRestaurantFavorite(restaurant.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareRestaurant}
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all cursor-pointer backdrop-blur-xs shadow-md active:scale-95 ${
+                copiedShare
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white/90 hover:bg-white text-slate-800'
+              }`}
+              title={lang === 'bn' ? 'রেস্তোরাঁর লিংক শেয়ার করুন' : 'Share Restaurant Link'}
+              aria-label="Share"
+            >
+              {copiedShare ? <Check className="w-4.5 h-4.5" /> : <Share2 className="w-4.5 h-4.5" />}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -368,44 +411,53 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
             </div>
 
             {/* Write a Review Form */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!reviewComment.trim()) return;
-                Store.addRestaurantReview({
-                  restaurant_id: restaurant.id,
-                  customer_id: currentUser?.id,
-                  customer_name:
-                    reviewerName.trim() || currentUser?.full_name || 'PenguFood Customer',
-                  customer_phone: currentUser?.phone,
-                  rating: reviewRating,
-                  comment: reviewComment.trim(),
-                });
-                setReviewComment('');
-                setReviewRating(5);
-                setReviewSuccess(true);
-                setTimeout(() => setReviewSuccess(false), 3000);
-              }}
-              className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-3.5"
-            >
+            {!hasDeliveredOrder ? (
+              <div className="bg-amber-50 border border-amber-200 rounded-3xl p-5 text-center space-y-2 shadow-xs">
+                <p className="text-xs sm:text-sm font-bold text-amber-800">
+                  {lang === 'bn'
+                    ? '⚠️ এই রেস্তোরাঁ থেকে আপনার কোনো সফল ডেলিভারিকৃত অর্ডার নেই। সফলভাবে অর্ডার ডেলিভারি পাওয়ার পরই কেবল আপনি রেটিং ও রিভিউ দিতে পারবেন।'
+                    : '⚠️ You can only submit a review after successfully receiving a delivered order from this restaurant.'}
+                </p>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!reviewComment.trim()) return;
+                  Store.addRestaurantReview({
+                    restaurant_id: restaurant.id,
+                    customer_id: currentUser?.id,
+                    customer_name:
+                      reviewerName.trim() || currentUser?.full_name || 'PenguFood Customer',
+                    customer_phone: currentUser?.phone,
+                    rating: reviewRating,
+                    comment: reviewComment.trim(),
+                  });
+                  setReviewComment('');
+                  setReviewRating(5);
+                  setReviewSuccess(true);
+                  setTimeout(() => setReviewSuccess(false), 3000);
+                }}
+                className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.06)] space-y-3.5"
+              >
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-sm font-extrabold text-[#202124]">
                   {lang === 'bn' ? 'আপনার মতামত লিখুন' : 'Write a Review'}
                 </h4>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       key={star}
                       type="button"
                       onClick={() => setReviewRating(star)}
-                      className="p-0.5 cursor-pointer transition-transform hover:scale-110"
+                      className="p-1 cursor-pointer transition-all duration-300 transform hover:scale-125 active:scale-90"
                       aria-label={`Rate ${star} stars`}
                     >
                       <Star
-                        className={`w-5 h-5 ${
+                        className={`w-6 h-6 transition-all duration-300 ${
                           star <= reviewRating
-                            ? 'fill-[#FF6B1A] text-[#FF6B1A]'
-                            : 'text-slate-300'
+                            ? 'fill-[#FF6B1A] text-[#FF6B1A] scale-110 drop-shadow-[0_2px_8px_rgba(255,107,26,0.4)]'
+                            : 'text-slate-300 hover:text-slate-400'
                         }`}
                       />
                     </button>
@@ -456,6 +508,7 @@ export const RestaurantStorePage: React.FC<RestaurantStorePageProps> = ({
                 </p>
               )}
             </form>
+            )}
 
             {/* Reviews List */}
             {restaurantReviews.length > 0 ? (

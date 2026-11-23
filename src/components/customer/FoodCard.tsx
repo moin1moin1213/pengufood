@@ -30,6 +30,30 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
   const restaurant = Store.getRestaurantById(food.restaurant_id);
   const isFav = isFavorite(food.id);
 
+  const effectiveDiscount =
+    food.discount_percent && food.discount_percent > 0
+      ? food.discount_percent
+      : restaurant?.discount_percent && restaurant.discount_percent > 0
+      ? restaurant.discount_percent
+      : 0;
+
+  const basePrice =
+    food.original_price && food.original_price > food.price
+      ? food.original_price
+      : effectiveDiscount > 0 && !food.original_price
+      ? Math.round(food.price / (1 - effectiveDiscount / 100))
+      : food.price;
+
+  const displayPrice =
+    effectiveDiscount > 0 && basePrice > food.price
+      ? food.price
+      : effectiveDiscount > 0
+      ? Math.max(1, Math.round((basePrice * (100 - effectiveDiscount)) / 100))
+      : food.price;
+
+  const originalPrice =
+    effectiveDiscount > 0 && basePrice > displayPrice ? basePrice : food.original_price || 0;
+
   const displayName = lang === 'bn' ? food.name_bn : food.name;
   const restaurantName = restaurant
     ? lang === 'bn'
@@ -60,9 +84,9 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
         )}
 
         {/* Top-Left Priority Badge */}
-        {food.is_available && Boolean(food.discount_percent && food.discount_percent > 0) ? (
-          <span className="absolute top-2.5 left-2.5 text-[10px] sm:text-[11px] font-extrabold text-white bg-emerald-600 px-2.5 py-0.5 rounded-full shadow-xs">
-            {lang === 'bn' ? `${food.discount_percent}% ছাড়` : `${food.discount_percent}% OFF`}
+        {food.is_available && effectiveDiscount > 0 ? (
+          <span className="absolute top-2.5 left-2.5 text-[10px] sm:text-[11px] font-extrabold text-white bg-rose-600 px-2.5 py-0.5 rounded-full shadow-xs">
+            {lang === 'bn' ? `${effectiveDiscount}% ছাড়` : `${effectiveDiscount}% OFF`}
           </span>
         ) : food.is_popular && food.is_available ? (
           <span className="absolute top-2.5 left-2.5 text-[10px] sm:text-[11px] font-bold text-white bg-[#FF6B1A] px-2.5 py-0.5 rounded-full shadow-xs">
@@ -102,11 +126,11 @@ export const FoodCard: React.FC<FoodCardProps> = ({ food, onSelect, onSelectRest
             >
               <div className="flex items-baseline gap-1.5 min-w-0">
                 <span className="text-sm sm:text-base font-black text-white font-mono tabular-nums whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
-                  {formatPrice(food.price)}
+                  {formatPrice(displayPrice)}
                 </span>
-                {Boolean(food.original_price && food.original_price > food.price) && (
+                {originalPrice > displayPrice && (
                   <span className="text-[10px] sm:text-xs font-bold text-white/75 line-through font-mono tabular-nums truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
-                    {formatPrice(food.original_price!)}
+                    {formatPrice(originalPrice)}
                   </span>
                 )}
               </div>

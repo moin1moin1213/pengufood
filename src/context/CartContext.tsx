@@ -14,6 +14,8 @@ interface CartContextType {
   subtotal: number;
   deliveryFee: number;
   discountAmount: number;
+  appliedTokens: number;
+  tokenDiscount: number;
   grandTotal: number;
   selectedCity: ServiceCity;
   setSelectedCity: (city: ServiceCity) => void;
@@ -27,6 +29,7 @@ interface CartContextType {
   promoMessage: string;
   applyPromoCode: (code: string) => boolean;
   removePromoCode: () => void;
+  applyTokens: (tokens: number) => void;
   addToCart: (
     food: Food,
     quantity?: number,
@@ -107,7 +110,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // ignore
       }
     }
-    // Automatically select the first delivery area belonging to the newly selected city
     const nextAreas = Store.getDeliveryAreas(city.id);
     if (nextAreas.length > 0) {
       setSelectedAreaState(nextAreas[0]);
@@ -135,6 +137,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [vehiclePreference, setVehiclePreference] = useState<'bike' | 'cycle'>('bike');
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
   const [promoMessage, setPromoMessage] = useState('');
+  const [appliedTokens, setAppliedTokens] = useState<number>(0);
+  const tokenDiscount = appliedTokens; // 1 token = 1 BDT discount
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -193,6 +197,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setItems([]);
     setAppliedPromo(null);
     setPromoMessage('');
+    setAppliedTokens(0);
   };
 
   const getItemQuantity = (foodId: string): number => {
@@ -201,9 +206,29 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const itemCount = items.reduce((acc, item) => acc + item.quantity, 0);
-  const subtotal = items.reduce((acc, item) => acc + item.food.price * item.quantity, 0);
+  const subtotal = items.reduce((acc, item) => {
+    const rest = Store.getRestaurantById(item.food.restaurant_id);
+    const effDisc =
+      item.food.discount_percent && item.food.discount_percent > 0
+        ? item.food.discount_percent
+        : rest?.discount_percent && rest.discount_percent > 0
+        ? rest.discount_percent
+        : 0;
+    const bp =
+      item.food.original_price && item.food.original_price > item.food.price
+        ? item.food.original_price
+        : effDisc > 0 && !item.food.original_price
+        ? Math.round(item.food.price / (1 - effDisc / 100))
+        : item.food.price;
+    const dp =
+      effDisc > 0 && bp > item.food.price
+        ? item.food.price
+        : effDisc > 0
+        ? Math.max(1, Math.round((bp * (100 - effDisc)) / 100))
+        : item.food.price;
+    return acc + dp * item.quantity;
+  }, 0);
 
-  // Dynamic delivery charge calculated strictly from active admin delivery settings & vehicle choice
   const deliveryTiers = Store.getDeliverySettings();
   const activeTier = deliveryTiers.find((t) => t.id === selectedArea.tierId && t.is_active);
   const baseDeliveryFee = activeTier
@@ -213,7 +238,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     : 40;
   const deliveryFee = items.length === 0 ? 0 : baseDeliveryFee;
 
-  // Calculate active promo discount
   let discountAmount = 0;
   if (appliedPromo && subtotal >= appliedPromo.min_order) {
     if (appliedPromo.discount_type === 'percentage') {
@@ -225,7 +249,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }
 
-  const grandTotal = Math.max(0, subtotal + deliveryFee - discountAmount);
+  const grandTotal = Math.max(0, subtotal + deliveryFee - discountAmount - tokenDiscount);
 
   const applyPromoCode = (code: string): boolean => {
     const res = Store.validatePromoCode(code, subtotal, deliveryFee);
@@ -243,6 +267,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPromoMessage('');
   };
 
+  const applyTokens = (tokens: number) => {
+    setAppliedTokens(Math.max(0, tokens));
+  };
+
   return (
     <CartContext.Provider
       value={{
@@ -251,6 +279,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         subtotal,
         deliveryFee,
         discountAmount,
+        appliedTokens,
+        tokenDiscount,
         grandTotal,
         selectedCity,
         setSelectedCity,
@@ -264,6 +294,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         promoMessage,
         applyPromoCode,
         removePromoCode,
+        applyTokens,
         addToCart,
         removeFromCart,
         updateQuantity,

@@ -281,6 +281,7 @@ export const RiderPortalPage: React.FC<RiderPortalPageProps> = ({ navigate }) =>
       Store.syncNow();
       refresh();
     };
+    Store.fetchOrders().then(refresh).catch(() => {});
     refresh();
     const unsub = subscribeToStore(refresh);
     window.addEventListener('pengufood:rider-notification-click', handleNotifClick);

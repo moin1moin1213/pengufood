@@ -43,6 +43,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     subtotal,
     deliveryFee,
     discountAmount,
+    appliedTokens,
+    tokenDiscount,
+    applyTokens,
     selectedCity,
     setSelectedCity,
     activeCities,
@@ -179,6 +182,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
     dynamicDistanceCalc !== null ? dynamicDistanceCalc.fee : deliveryFee;
   const effectiveGrandTotal = Math.max(0, subtotal + finalDeliveryCharge - discountAmount);
 
+  const customerProfile = currentUser && currentUser.id !== 'admin-master' ? Store.getProfiles().find(p => p.id === currentUser.id) : null;
+  const availableTokens = customerProfile?.points ?? (currentUser as any)?.points ?? 0;
+  const [tokenInput, setTokenInput] = useState(appliedTokens > 0 ? appliedTokens.toString() : '');
+
   const applyDetectedCoordinates = async (
     lat: number,
     lng: number,
@@ -305,6 +312,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
               preorder_awaiting_payment: false,
             });
             finalOrderCode = created.order_code;
+            if (appliedTokens > 0 && currentUser && currentUser.id !== 'admin-master') {
+              Store.adminAdjustCustomerPoints(currentUser.id, -appliedTokens, `Used ${appliedTokens} tokens on online order ${finalOrderCode}`);
+            }
           }
         }
       }
@@ -482,6 +492,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
       delivery_charge: finalDeliveryCharge,
       discount_amount: discountAmount > 0 ? discountAmount : undefined,
       promo_code: appliedPromo?.code,
+      token_discount: tokenDiscount > 0 ? tokenDiscount : undefined,
       total_amount: effectiveGrandTotal,
       status: 'pending' as const,
       payment_method: effectivePaymentMethod,
@@ -713,6 +724,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
         payment_gateway_method: 'cod',
         payment_status: 'unpaid',
       });
+
+      if (appliedTokens > 0 && currentUser && currentUser.id !== 'admin-master') {
+        Store.adminAdjustCustomerPoints(currentUser.id, -appliedTokens, `Used ${appliedTokens} tokens on order ${newOrder.order_code}`);
+      }
 
       await PaymentClient.recordCodOrderTransaction({
         orderId: newOrder.id,
@@ -1184,6 +1199,63 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                   <span className="font-mono tabular-nums">-{formatPrice(discountAmount)}</span>
                 </div>
               )}
+
+              {/* Minimal Use Token Card - Only shown when availableTokens > 0 */}
+              {availableTokens > 0 && (
+                <div className="py-2.5 px-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 flex items-center justify-between text-xs font-bold text-slate-800">
+                  <div className="flex items-center gap-2">
+                    <Ticket className="w-4 h-4 text-amber-600 shrink-0" />
+                    <div>
+                      <span>{lang === 'bn' ? `টোকেন ব্যবহার (${availableTokens}টি আছে)` : `Use Tokens (${availableTokens} avail)`}</span>
+                    </div>
+                  </div>
+
+                  {appliedTokens > 0 ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-emerald-700 font-mono font-extrabold">-{formatPrice(tokenDiscount)}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTokenInput('');
+                          applyTokens(0);
+                        }}
+                        className="text-[11px] text-red-600 hover:underline cursor-pointer font-bold"
+                      >
+                        {lang === 'bn' ? 'বাদ দিন' : 'Remove'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="1"
+                        max={availableTokens}
+                        value={tokenInput}
+                        onChange={(e) => setTokenInput(e.target.value)}
+                        placeholder="Qty"
+                        className="w-14 px-2 py-1 rounded-lg bg-white text-xs font-mono font-bold border border-amber-300 text-center focus:outline-hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = parseInt(tokenInput || '0', 10);
+                          const maxPossible = Math.min(availableTokens, subtotal + finalDeliveryCharge - discountAmount);
+                          const useAmt = val > 0 ? Math.min(val, maxPossible) : maxPossible;
+                          if (useAmt > 0) {
+                            setTokenInput(useAmt.toString());
+                            applyTokens(useAmt);
+                            setErrorMsg('');
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold transition-colors cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'প্রয়োগ' : 'Apply'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-base font-extrabold text-slate-900">
                 <span>{t('cart.total')}</span>
                 <span className="text-xl text-[#FF6B1A] font-mono tabular-nums">

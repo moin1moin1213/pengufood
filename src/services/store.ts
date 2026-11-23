@@ -1016,6 +1016,16 @@ const DEFAULT_SEED_DATA: InitialState = {
     whatsapp_webhook_url: '',
     whatsapp_api_token: '',
     default_restaurant_commission_rate: 12,
+    special_discount_active: true,
+    special_discount_badge: 'Special Discount',
+    special_discount_badge_bn: 'স্পেশাল অফার',
+    special_discount_title: '50% Discount',
+    special_discount_subtitle: 'on Delivery Charge!',
+    special_discount_subtitle_bn: 'ডেলিভারি চার্জে বিশাল ছাড়!',
+    special_discount_image_url: '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png',
+    special_discount_link_type: 'menu',
+    special_discount_link_id: '',
+    special_discount_custom_url: '/menu',
   },
   delivery_settings: [
     {
@@ -2525,6 +2535,34 @@ export const Store = {
     if (!Array.isArray(data.restaurant_reviews)) {
       data.restaurant_reviews = [];
     }
+
+    // Anti-fake review validation: verify that the customer has at least one delivered order from this restaurant
+    const deliveredOrders = (data.orders || []).filter((o) => {
+      if (o.status !== 'delivered') return false;
+      const isFromThisRest = (o.items || []).some((it) => it.restaurant_id === params.restaurant_id);
+      if (!isFromThisRest) return false;
+      const cleanParamsPhone = (params.customer_phone || '').replace(/\D/g, '');
+      const cleanOrderPhone = (o.customer_phone || '').replace(/\D/g, '');
+      return (
+        (params.customer_id && o.customer_id === params.customer_id) ||
+        (cleanParamsPhone.length >= 10 && cleanOrderPhone === cleanParamsPhone) ||
+        (params.order_id && o.id === params.order_id)
+      );
+    });
+
+    if (deliveredOrders.length === 0) {
+      throw new Error('Only customers with a successfully delivered order can review this restaurant.');
+    }
+
+    if (params.order_id) {
+      const existing = data.restaurant_reviews.find(
+        (rv) => rv.order_id === params.order_id && rv.restaurant_id === params.restaurant_id
+      );
+      if (existing) {
+        return existing;
+      }
+    }
+
     const cleanRating = Math.min(5, Math.max(1, Math.round(Number(params.rating) || 5)));
     const newReview: RestaurantReview = {
       id: `rev-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,

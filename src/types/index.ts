@@ -464,6 +464,16 @@ export interface SiteSettings {
   whatsapp_webhook_url?: string;
   whatsapp_api_token?: string;
   default_restaurant_commission_rate?: number;
+  special_discount_active?: boolean;
+  special_discount_badge?: string;
+  special_discount_badge_bn?: string;
+  special_discount_title?: string;
+  special_discount_subtitle?: string;
+  special_discount_subtitle_bn?: string;
+  special_discount_image_url?: string;
+  special_discount_link_type?: 'food' | 'restaurant' | 'menu' | 'custom';
+  special_discount_link_id?: string;
+  special_discount_custom_url?: string;
 }
 
 export interface CartItem {

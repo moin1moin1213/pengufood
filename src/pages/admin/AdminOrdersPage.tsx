@@ -409,8 +409,21 @@ export const AdminOrdersPage: React.FC = () => {
         });
     }
 
+    // 5. Polling interval for robust background auto-sync without manual refresh
+    const pollInterval = setInterval(async () => {
+      try {
+        const fresh = await Store.fetchOrders();
+        if (fresh && fresh.length > 0) {
+          setOrders([...fresh]);
+        }
+      } catch {
+        // ignore
+      }
+    }, 6000);
+
     return () => {
       unsubStore();
+      clearInterval(pollInterval);
       if (realtimeChannel && client) {
         try {
           client.removeChannel(realtimeChannel);

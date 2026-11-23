@@ -425,15 +425,6 @@ export const OrdersHistoryPage: React.FC<OrdersHistoryPageProps> = ({ navigate }
               </p>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/menu')}
-            className="px-4 py-2 rounded-full bg-[#FFF0E6] hover:bg-orange-100 text-[#FF6B1A] text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>{lang === 'bn' ? 'নতুন অর্ডার' : 'New Order'}</span>
-          </button>
         </div>
 
         {/* Single Clean Segmented Switcher (Ongoing vs Completed) */}

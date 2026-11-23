@@ -43,7 +43,7 @@ const QUICK_BUDGETS = [100, 150, 200, 250, 300];
 export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) => {
   const { lang, t, formatPrice } = useLanguage();
   const { selectedCity } = useCart();
-  const { isFavorite, favoriteCount } = useFavorites();
+  const { isFavorite, favoriteCount, isRestaurantFavorite, toggleRestaurantFavorite } = useFavorites();
   const isInstalledApp = useIsInstalledApp();
   const [, setTick] = useState(0);
   const restaurantSliderRef = useRef<HTMLDivElement | null>(null);
@@ -430,31 +430,51 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
             </section>
           </ScrollReveal>
 
-          {/* 5. 50% Discount on Delivery Charge! Banner */}
-          <ScrollReveal yOffset={10}>
-            <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#FF5500] via-[#FF620D] to-[#FF6B1A] p-4 sm:p-6 text-white shadow-[0_10px_30px_-8px_rgba(255,107,26,0.35)] flex items-center justify-between">
-              <div className="space-y-1 z-10 max-w-[65%]">
-                <span className="text-xs sm:text-sm font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full">
-                  {lang === 'bn' ? 'স্পেশাল অফার' : 'Special Discount'}
-                </span>
-                <h3 className="text-xl sm:text-3xl font-black tracking-tight">
-                  50% <span className="text-amber-200">Discount</span>
-                </h3>
-                <p className="text-xs sm:text-sm font-medium text-white/90">
-                  {lang === 'bn' ? 'ডেলিভারি চার্জে বিশাল ছাড়!' : 'on Delivery Charge!'}
-                </p>
-              </div>
-              <div className="shrink-0 z-10">
-                <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20 shadow-inner">
-                  <img
-                    src="/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png"
-                    alt="Megaphone Penguin"
-                    className="w-full h-full object-contain scale-125"
-                  />
+          {/* 5. Special Discount Banner Card (Admin Configurable) */}
+          {siteSettings.special_discount_active !== false && (
+            <ScrollReveal yOffset={10}>
+              <div
+                onClick={() => {
+                  const linkType = siteSettings.special_discount_link_type || 'menu';
+                  const linkId = siteSettings.special_discount_link_id;
+                  if (linkType === 'food' && linkId) {
+                    navigate(`/food/${linkId}`);
+                  } else if (linkType === 'restaurant' && linkId) {
+                    navigate(`/restaurant/${linkId}`);
+                  } else if (linkType === 'menu') {
+                    navigate('/menu');
+                  } else if (linkType === 'custom') {
+                    navigate(siteSettings.special_discount_custom_url || '/menu');
+                  } else {
+                    navigate('/menu');
+                  }
+                }}
+                className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#FF5500] via-[#FF620D] to-[#FF6B1A] p-4 sm:p-6 text-white shadow-[0_10px_30px_-8px_rgba(255,107,26,0.35)] flex items-center justify-between cursor-pointer group hover:scale-[1.01] transition-transform"
+              >
+                <div className="space-y-1 z-10 max-w-[65%]">
+                  <span className="text-xs sm:text-sm font-extrabold tracking-wide uppercase bg-white/20 px-2.5 py-0.5 rounded-full inline-block">
+                    {lang === 'bn' ? (siteSettings.special_discount_badge_bn || 'স্পেশাল অফার') : (siteSettings.special_discount_badge || 'Special Discount')}
+                  </span>
+                  <h3 className="text-xl sm:text-3xl font-black tracking-tight">
+                    {siteSettings.special_discount_title || '50% Discount'}
+                  </h3>
+                  <p className="text-xs sm:text-sm font-medium text-white/90">
+                    {lang === 'bn' ? (siteSettings.special_discount_subtitle_bn || 'ডেলিভারি চার্জে বিশাল ছাড়!') : (siteSettings.special_discount_subtitle || 'on Delivery Charge!')}
+                  </p>
+                </div>
+                <div className="shrink-0 z-10">
+                  <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full bg-white/10 flex items-center justify-center overflow-hidden border-2 border-white/20 shadow-inner group-hover:scale-105 transition-transform">
+                    <img
+                      src={siteSettings.special_discount_image_url || '/assets/aistudio/file_0000000056f481fa98a55b97eec17c4b_3783b80b.png'}
+                      alt="Special Offer"
+                      className="w-full h-full object-contain scale-125"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-          </ScrollReveal>
+            </ScrollReveal>
+          )}
 
           {/* 6. Best Selling Foods */}
           {popularFoods.length > 0 && (
@@ -520,16 +540,26 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                          }}
-                          className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full bg-white/90 backdrop-blur-xs shadow-md flex items-center justify-center text-slate-700 hover:text-rose-500 transition-colors"
-                          aria-label="Favorite"
-                        >
-                          <Heart className="w-5 h-5" />
-                        </button>
+                        {(() => {
+                          const isRestFav = isRestaurantFavorite(rest.id);
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleRestaurantFavorite(rest.id);
+                              }}
+                              className={`absolute top-3.5 right-3.5 w-10 h-10 rounded-full backdrop-blur-xs shadow-md flex items-center justify-center transition-all cursor-pointer ${
+                                isRestFav
+                                  ? 'bg-white text-rose-500 scale-105'
+                                  : 'bg-white/90 hover:bg-white text-slate-700 hover:text-rose-500'
+                              }`}
+                              aria-label="Favorite restaurant"
+                            >
+                              <Heart className={`w-5 h-5 ${isRestFav ? 'fill-rose-500 text-rose-500 scale-110' : ''}`} />
+                            </button>
+                          );
+                        })()}
                       </div>
                       <div className="p-4 sm:p-5 space-y-2">
                         <div className="flex items-start justify-between gap-2">
@@ -538,8 +568,10 @@ export const HomePage: React.FC<HomePageProps> = ({ navigate, onSelectFood }) =>
                           </h3>
                           <div className="flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full shrink-0">
                             <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                            <span>{rest.rating || 4.5}</span>
-                            <span className="text-slate-400 font-normal">({rest.review_count || '1.5k+'})</span>
+                            <span>{rest.review_count && rest.review_count > 0 ? rest.rating : (lang === 'bn' ? 'নতুন' : 'New')}</span>
+                            {rest.review_count && rest.review_count > 0 && (
+                              <span className="text-slate-400 font-normal">({rest.review_count})</span>
+                            )}
                           </div>
                         </div>
                         <p className="text-xs sm:text-sm text-slate-500 font-medium flex items-center gap-2">

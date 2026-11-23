@@ -132,6 +132,31 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
               const displayName = lang === 'bn' ? food.name_bn : food.name;
               const rest = Store.getRestaurantById(food.restaurant_id);
               const restName = rest ? (lang === 'bn' ? rest.name_bn : rest.name) : '';
+
+              const effectiveDiscount =
+                food.discount_percent && food.discount_percent > 0
+                  ? food.discount_percent
+                  : rest?.discount_percent && rest.discount_percent > 0
+                  ? rest.discount_percent
+                  : 0;
+
+              const basePrice =
+                food.original_price && food.original_price > food.price
+                  ? food.original_price
+                  : effectiveDiscount > 0 && !food.original_price
+                  ? Math.round(food.price / (1 - effectiveDiscount / 100))
+                  : food.price;
+
+              const displayPrice =
+                effectiveDiscount > 0 && basePrice > food.price
+                  ? food.price
+                  : effectiveDiscount > 0
+                  ? Math.max(1, Math.round((basePrice * (100 - effectiveDiscount)) / 100))
+                  : food.price;
+
+              const originalPrice =
+                effectiveDiscount > 0 && basePrice > displayPrice ? basePrice : food.original_price || 0;
+
               return (
                 <div
                   key={food.id}
@@ -159,14 +184,21 @@ export const CartPage: React.FC<CartPageProps> = ({ navigate }) => {
                           {portion_size}
                         </span>
                       )}
-                      <p className="text-xs sm:text-sm font-extrabold text-[#FF6B1A] font-mono tabular-nums mt-1">
-                        {formatPrice(food.price * quantity)}
-                        {quantity > 1 && (
-                          <span className="text-[11px] font-normal text-slate-400 ml-1.5">
-                            ({formatPrice(food.price)} × {quantity})
+                      <div className="flex items-baseline flex-wrap gap-2 mt-1">
+                        <span className="text-xs sm:text-sm font-extrabold text-[#FF6B1A] font-mono tabular-nums">
+                          {formatPrice(displayPrice * quantity)}
+                        </span>
+                        {originalPrice > displayPrice && (
+                          <span className="text-[11px] font-bold text-slate-400 line-through font-mono tabular-nums">
+                            {formatPrice(originalPrice * quantity)}
                           </span>
                         )}
-                      </p>
+                        {effectiveDiscount > 0 && (
+                          <span className="px-2 py-0.2 rounded-full bg-rose-50 text-rose-600 text-[10px] font-black font-mono">
+                            {effectiveDiscount}% OFF
+                          </span>
+                        )}
+                      </div>
                       {special_note && (
                         <p className="text-[11px] text-slate-500 italic truncate max-w-52 mt-0.5">
                           &ldquo;{special_note}&rdquo;
