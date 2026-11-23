@@ -1226,6 +1226,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                     </div>
                   ) : (
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const maxPossible = Math.min(availableTokens, Math.floor(subtotal + finalDeliveryCharge - discountAmount));
+                          setTokenInput(maxPossible.toString());
+                          applyTokens(maxPossible);
+                          setErrorMsg('');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-900 text-[10px] font-extrabold transition-colors cursor-pointer"
+                      >
+                        {lang === 'bn' ? 'সব (All)' : 'All'}
+                      </button>
                       <input
                         type="number"
                         min="1"
@@ -1233,13 +1245,13 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ navigate }) => {
                         value={tokenInput}
                         onChange={(e) => setTokenInput(e.target.value)}
                         placeholder="Qty"
-                        className="w-14 px-2 py-1 rounded-lg bg-white text-xs font-mono font-bold border border-amber-300 text-center focus:outline-hidden"
+                        className="w-12 px-1.5 py-1 rounded-lg bg-white text-xs font-mono font-bold border border-amber-300 text-center focus:outline-hidden"
                       />
                       <button
                         type="button"
                         onClick={() => {
                           const val = parseInt(tokenInput || '0', 10);
-                          const maxPossible = Math.min(availableTokens, subtotal + finalDeliveryCharge - discountAmount);
+                          const maxPossible = Math.min(availableTokens, Math.floor(subtotal + finalDeliveryCharge - discountAmount));
                           const useAmt = val > 0 ? Math.min(val, maxPossible) : maxPossible;
                           if (useAmt > 0) {
                             setTokenInput(useAmt.toString());

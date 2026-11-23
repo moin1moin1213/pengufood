@@ -29,7 +29,11 @@ export const LIVE_SUPPORT_OPEN_EVENT = 'pengufood:open-live-support';
 
 export function openLiveSupportChat() {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(LIVE_SUPPORT_OPEN_EVENT));
+    const siteSettings = Store.getSiteSettings();
+    const whatsappNum = siteSettings.whatsapp_number || '01813097020';
+    const cleanNum = whatsappNum.replace(/\D/g, '');
+    const url = `https://wa.me/88${cleanNum}?text=${encodeURIComponent('Hello PenguFood Support, I need assistance.')}`;
+    window.open(url, '_blank');
   }
 }
 

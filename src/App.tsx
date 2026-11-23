@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { PhonePushNotificationBar } from './components/common/PhonePushNotificationBar';
 import { FoodModal } from './components/customer/FoodModal';
-import { LiveSupportWidget } from './components/customer/LiveSupportWidget';
 import { MobileBottomNav } from './components/customer/MobileBottomNav';
 import { Navbar } from './components/customer/Navbar';
 import { SplashScreen } from './components/customer/SplashScreen';
@@ -24,7 +23,6 @@ import { OrdersHistoryPage } from './pages/customer/OrdersHistoryPage';
 import { OrderTrackingPage } from './pages/customer/OrderTrackingPage';
 import { PopularItemsPage } from './pages/customer/PopularItemsPage';
 import { ProfilePage } from './pages/customer/ProfilePage';
-import { PenguPointsPage } from './pages/customer/PenguPointsPage';
 import { RestaurantStorePage } from './pages/customer/RestaurantStorePage';
 import { SearchPage } from './pages/customer/SearchPage';
 import { ZiniPayGatewayPage } from './pages/customer/ZiniPayGatewayPage';
@@ -565,10 +563,6 @@ function AppContent() {
       return <OrderTrackingPage orderIdOrCode={orderCodeOrId} navigate={navigate} />;
     }
 
-    if (pathname === '/pengupoints') {
-      return <PenguPointsPage navigate={navigate} />;
-    }
-
     if (
       pathname === '/profile' ||
       pathname === '/login' ||
@@ -740,9 +734,6 @@ function AppContent() {
 
       {/* Quick Details Modal for food clicks */}
       <FoodModal food={selectedFood} onClose={() => setSelectedFood(null)} />
-
-      {/* Real-Time Live Support Chat Widget */}
-      <LiveSupportWidget />
 
       {/* Floating Favorites Action Feedback Toast */}
       {toast && (
