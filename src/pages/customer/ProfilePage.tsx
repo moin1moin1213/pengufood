@@ -272,24 +272,153 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     }
   };
 
+  const SUPABASE_AUTH_BASE = 'https://poucylcolmmxlkhvosjl.supabase.co';
   const oauthVerifyingRef = useRef(false);
+  const googleAuthUrlRef = useRef<string>('');
   const finalizeGoogleRef = useRef<(token: string) => Promise<void>>(async () => {});
+
+  const buildDirectGoogleAuthUrl = (): string => {
+    const redirectTo = `${window.location.origin}/auth/callback`;
+    const params = new URLSearchParams({
+      provider: 'google',
+      redirect_to: redirectTo,
+      prompt: 'select_account',
+    });
+    return `${SUPABASE_AUTH_BASE}/auth/v1/authorize?${params.toString()}`;
+  };
+
+  const base64UrlToUint8Array = (b64Url: string): Uint8Array => {
+    const padded = b64Url.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64Url.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  };
+
+  const verifySupabaseTokenViaJwks = async (accessToken: string) => {
+    try {
+      const parts = accessToken.trim().split('.');
+      if (parts.length !== 3 || !window.crypto?.subtle) return null;
+      const [headerB64, payloadB64, sigB64] = parts;
+      const decoder = new TextDecoder();
+      const header = JSON.parse(decoder.decode(base64UrlToUint8Array(headerB64)));
+      const payload = JSON.parse(decoder.decode(base64UrlToUint8Array(payloadB64)));
+
+      if (payload.iss !== `${SUPABASE_AUTH_BASE}/auth/v1`) return null;
+      if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
+      if (!payload.sub) return null;
+
+      const jwksResp = await fetch(`${SUPABASE_AUTH_BASE}/auth/v1/.well-known/jwks.json`);
+      if (!jwksResp.ok) return null;
+      const jwks = (await jwksResp.json()) as { keys?: JsonWebKey[] };
+      const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
+      const matchingKey = keys.find(
+        (k: any) => k && (!header.kid || k.kid === header.kid)
+      );
+      if (!matchingKey) return null;
+
+      const signingData = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+      const sigBytes = base64UrlToUint8Array(sigB64);
+
+      let isValid = false;
+      if (header.alg === 'ES256') {
+        const key = await window.crypto.subtle.importKey(
+          'jwk',
+          matchingKey,
+          { name: 'ECDSA', namedCurve: 'P-256' },
+          false,
+          ['verify']
+        );
+        isValid = await window.crypto.subtle.verify(
+          { name: 'ECDSA', hash: 'SHA-256' },
+          key,
+          sigBytes.buffer as ArrayBuffer,
+          signingData
+        );
+      } else if (header.alg === 'RS256') {
+        const key = await window.crypto.subtle.importKey(
+          'jwk',
+          matchingKey,
+          { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+          false,
+          ['verify']
+        );
+        isValid = await window.crypto.subtle.verify(
+          { name: 'RSASSA-PKCS1-v1_5' },
+          key,
+          sigBytes.buffer as ArrayBuffer,
+          signingData
+        );
+      }
+      if (!isValid) return null;
+
+      const meta = payload.user_metadata || {};
+      const rawAvatar =
+        typeof meta.avatar_url === 'string'
+          ? meta.avatar_url
+          : typeof meta.picture === 'string'
+          ? meta.picture
+          : '';
+      const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+      const fullName =
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        (email ? email.split('@')[0] : 'Google User');
+
+      return {
+        id: `google-${String(payload.sub)}`,
+        full_name: fullName,
+        email,
+        phone: '',
+        avatar_url: /^https:\/\//i.test(rawAvatar) ? rawAvatar : undefined,
+        auth_provider: 'google' as const,
+        role: 'customer' as const,
+      };
+    } catch {
+      return null;
+    }
+  };
 
   const finalizeGoogleOAuthToken = async (accessToken: string) => {
     oauthVerifyingRef.current = true;
     setErrorMsg('');
     setIsAuthSubmitting(true);
     try {
-      const resp = await fetch('/api/customer/google/complete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accessToken }),
-      });
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data?.success || !data?.profile) {
+      let verifiedProfile: {
+        id: string;
+        full_name: string;
+        email?: string;
+        phone?: string;
+        avatar_url?: string;
+      } | null = null;
+      let serverErrorMessage: string | undefined;
+
+      try {
+        const resp = await fetch('/api/customer/google/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessToken }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && data?.success && data?.profile) {
+          verifiedProfile = data.profile;
+        } else if (resp.status === 401 || resp.status === 400) {
+          serverErrorMessage = data?.message;
+        } else {
+          // Backend route unavailable (e.g. 404 before production redeploy): verify cryptographically via Supabase JWKS
+          verifiedProfile = await verifySupabaseTokenViaJwks(accessToken);
+        }
+      } catch {
+        // Network error reaching backend: verify cryptographically via Supabase JWKS
+        verifiedProfile = await verifySupabaseTokenViaJwks(accessToken);
+      }
+
+      if (!verifiedProfile) {
         setErrorMsg(
           formatAuthError(
-            data?.message,
+            serverErrorMessage,
             'গুগল লগইন যাচাই করা যায়নি। আবার চেষ্টা করুন।',
             'Could not verify Google login. Please try again.'
           )
@@ -302,7 +431,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
         (typeof window !== 'undefined'
           ? localStorage.getItem('pengufood_pending_ref_v1') || ''
           : '');
-      completeGoogleLogin(data.profile, pendingRef);
+      completeGoogleLogin(verifiedProfile, pendingRef);
       try {
         localStorage.removeItem('pengufood_pending_ref_v1');
       } catch {
@@ -323,8 +452,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
   };
   finalizeGoogleRef.current = finalizeGoogleOAuthToken;
 
-  // Listen for popup postMessage & handle same-tab redirect fallback from /auth/callback
+  // Pre-fetch server OAuth URL (optional) + listen for popup postMessage & same-tab redirect fallback
   useEffect(() => {
+    const originParam = encodeURIComponent(window.location.origin);
+    fetch(`/api/customer/google/url?origin=${originParam}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && typeof d.url === 'string' && d.url.startsWith('https://')) {
+          googleAuthUrlRef.current = d.url;
+        }
+      })
+      .catch(() => {
+        // Direct Supabase OAuth URL fallback is always ready synchronously
+      });
+
     const handleOAuthMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
 
@@ -365,28 +506,37 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ navigate }) => {
     return () => window.removeEventListener('message', handleOAuthMessage);
   }, []);
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = () => {
     setErrorMsg('');
     setIsAuthSubmitting(true);
     try {
-      const originParam = encodeURIComponent(window.location.origin);
-      const resp = await fetch(`/api/customer/google/url?origin=${originParam}`);
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data?.url) {
-        throw new Error(data?.message || 'Unable to start Google Sign-In');
-      }
-
+      // Launch synchronously on user tap so mobile Chrome / Safari never blocks the OAuth popup
+      const authUrl = googleAuthUrlRef.current || buildDirectGoogleAuthUrl();
       const width = 520;
       const height = 650;
       const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
       const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
       const popup = window.open(
-        data.url,
+        authUrl,
         'pengufood_google_oauth',
         `width=${width},height=${height},left=${left},top=${top},noopener=no`
       );
 
       if (!popup) {
+        const isInIframe = (() => {
+          try {
+            return window.self !== window.top;
+          } catch {
+            return true;
+          }
+        })();
+
+        // Outside iframe (standalone mobile browser / PWA), gracefully fall back to full-page redirect
+        if (!isInIframe) {
+          window.location.assign(authUrl);
+          return;
+        }
+
         setIsAuthSubmitting(false);
         setErrorMsg(
           lang === 'bn'

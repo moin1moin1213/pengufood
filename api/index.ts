@@ -4660,6 +4660,243 @@ router.post('/qr/admin/send-reminder', async (req: Request, res: Response) => {
   res.json({ success: true, messageBn: 'রিমাইন্ডার পাঠানো হয়েছে।', messageEn: 'Reminder sent.', log });
 });
 
+// =========================================================================
+// CUSTOMER GOOGLE OAUTH VIA SUPABASE AUTH (VERCEL SERVERLESS)
+// =========================================================================
+const VERCEL_DEFAULT_SUPABASE_AUTH_BASE = 'https://poucylcolmmxlkhvosjl.supabase.co';
+let vercelCachedJwks: { fetchedAt: number; keys: any[] } | null = null;
+
+function getVercelSupabaseAuthBaseUrl(): string {
+  const configured = (SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  if (configured && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(configured)) {
+    return configured;
+  }
+  return VERCEL_DEFAULT_SUPABASE_AUTH_BASE;
+}
+
+function resolveVercelSafeOAuthOrigin(req: Request, rawOrigin?: unknown): string {
+  const proto =
+    (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+  const reqHost =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
+    req.get('host') ||
+    'www.pengufood.com';
+  const requestOrigin = `${proto}://${reqHost}`;
+
+  const allowedHostnames = new Set<string>(['localhost', '127.0.0.1', 'pengufood.com', 'www.pengufood.com']);
+  try {
+    allowedHostnames.add(new URL(requestOrigin).hostname.toLowerCase());
+  } catch {
+    // ignore
+  }
+  if (process.env.APP_URL && process.env.APP_URL.trim()) {
+    try {
+      allowedHostnames.add(new URL(process.env.APP_URL.trim()).hostname.toLowerCase());
+    } catch {
+      // ignore
+    }
+  }
+
+  const isTrustedHost = (hostname: string): boolean => {
+    const h = hostname.toLowerCase();
+    return (
+      allowedHostnames.has(h) ||
+      h.endsWith('.pengufood.com') ||
+      h.endsWith('.run.app') ||
+      h.endsWith('.vercel.app')
+    );
+  };
+
+  const candidates: string[] = [];
+  if (typeof rawOrigin === 'string' && rawOrigin.trim()) candidates.push(rawOrigin.trim());
+  if (process.env.APP_URL && process.env.APP_URL.trim()) candidates.push(process.env.APP_URL.trim());
+  candidates.push(requestOrigin);
+
+  for (const c of candidates) {
+    try {
+      const parsed = new URL(c);
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        isTrustedHost(parsed.hostname)
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      // skip
+    }
+  }
+  return 'https://www.pengufood.com';
+}
+
+function vercelBase64UrlToBuffer(str: string): Buffer {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (str.length % 4)) % 4);
+  return Buffer.from(padded, 'base64');
+}
+
+async function fetchVercelSupabaseJwks(supabaseBaseUrl: string): Promise<any[]> {
+  if (
+    vercelCachedJwks &&
+    Date.now() - vercelCachedJwks.fetchedAt < 10 * 60 * 1000 &&
+    vercelCachedJwks.keys.length > 0
+  ) {
+    return vercelCachedJwks.keys;
+  }
+  const resp = await fetch(`${supabaseBaseUrl}/auth/v1/.well-known/jwks.json`);
+  if (!resp.ok) throw new Error('Failed to fetch Supabase JWKS');
+  const json = (await resp.json()) as { keys?: any[] };
+  const keys = Array.isArray(json?.keys) ? json.keys : [];
+  vercelCachedJwks = { fetchedAt: Date.now(), keys };
+  return keys;
+}
+
+async function verifyVercelSupabaseToken(
+  accessToken: string,
+  supabaseBaseUrl: string
+): Promise<{ sub: string; email: string; full_name: string; avatar_url: string } | null> {
+  const token = String(accessToken || '').trim();
+  if (!token || token.split('.').length !== 3) return null;
+
+  if (SUPABASE_SERVICE_KEY) {
+    try {
+      const userResp = await fetch(`${supabaseBaseUrl}/auth/v1/user`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          apikey: SUPABASE_SERVICE_KEY,
+        },
+      });
+      if (userResp.ok) {
+        const u = (await userResp.json()) as any;
+        if (u?.id) {
+          const meta = u.user_metadata || {};
+          const rawAvatar =
+            typeof meta.avatar_url === 'string'
+              ? meta.avatar_url
+              : typeof meta.picture === 'string'
+              ? meta.picture
+              : '';
+          return {
+            sub: String(u.id),
+            email: typeof u.email === 'string' ? u.email.trim().toLowerCase() : '',
+            full_name:
+              (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+              (typeof meta.name === 'string' && meta.name.trim()) ||
+              (typeof u.email === 'string' ? u.email.split('@')[0] : 'Google User'),
+            avatar_url: /^https:\/\//i.test(rawAvatar) ? rawAvatar : '',
+          };
+        }
+      }
+    } catch {
+      // fall through to JWKS
+    }
+  }
+
+  try {
+    const [headerB64, payloadB64, sigB64] = token.split('.');
+    const header = JSON.parse(vercelBase64UrlToBuffer(headerB64).toString('utf8'));
+    const payload = JSON.parse(vercelBase64UrlToBuffer(payloadB64).toString('utf8'));
+
+    if (payload.iss !== `${supabaseBaseUrl}/auth/v1`) return null;
+    if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
+    if (!payload.sub) return null;
+
+    const keys = await fetchVercelSupabaseJwks(supabaseBaseUrl);
+    const matchingKey = keys.find((k) => k && (!header.kid || k.kid === header.kid));
+    if (!matchingKey) return null;
+
+    const publicKey = crypto.createPublicKey({ key: matchingKey, format: 'jwk' });
+    const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, 'utf8');
+    const signature = vercelBase64UrlToBuffer(sigB64);
+
+    let isValid = false;
+    if (header.alg === 'ES256') {
+      isValid = crypto.verify(
+        'sha256',
+        signingInput,
+        { key: publicKey, dsaEncoding: 'ieee-p1363' },
+        signature
+      );
+    } else if (header.alg === 'RS256') {
+      isValid = crypto.verify('sha256', signingInput, publicKey, signature);
+    }
+    if (!isValid) return null;
+
+    const meta = payload.user_metadata || {};
+    const rawAvatar =
+      typeof meta.avatar_url === 'string'
+        ? meta.avatar_url
+        : typeof meta.picture === 'string'
+        ? meta.picture
+        : '';
+
+    return {
+      sub: String(payload.sub),
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      full_name:
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        (typeof payload.email === 'string' ? payload.email.split('@')[0] : 'Google User'),
+      avatar_url: /^https:\/\//i.test(rawAvatar) ? rawAvatar : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+router.get('/customer/google/url', (req: Request, res: Response) => {
+  const supabaseBaseUrl = getVercelSupabaseAuthBaseUrl();
+  const appOrigin = resolveVercelSafeOAuthOrigin(req, req.query.origin);
+  const redirectTo = `${appOrigin}/auth/callback`;
+  const params = new URLSearchParams({
+    provider: 'google',
+    redirect_to: redirectTo,
+    prompt: 'select_account',
+  });
+  res.json({
+    success: true,
+    url: `${supabaseBaseUrl}/auth/v1/authorize?${params.toString()}`,
+    redirectTo,
+    supabaseCallbackUrl: `${supabaseBaseUrl}/auth/v1/callback`,
+  });
+});
+
+router.post('/customer/google/complete', async (req: Request, res: Response) => {
+  const { accessToken } = req.body || {};
+  if (typeof accessToken !== 'string' || !accessToken.trim()) {
+    res.status(400).json({
+      success: false,
+      message: 'গুগল ভেরিফিকেশন টোকেন পাওয়া যায়নি / Missing Google OAuth token',
+    });
+    return;
+  }
+
+  const supabaseBaseUrl = getVercelSupabaseAuthBaseUrl();
+  const verified = await verifyVercelSupabaseToken(accessToken, supabaseBaseUrl);
+  if (!verified) {
+    res.status(401).json({
+      success: false,
+      message:
+        'গুগল সেশন যাচাই করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন। / Google session verification failed. Please try again.',
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  res.json({
+    success: true,
+    profile: {
+      id: `google-${verified.sub}`,
+      full_name: verified.full_name,
+      email: verified.email,
+      phone: '',
+      avatar_url: verified.avatar_url || undefined,
+      auth_provider: 'google',
+      role: 'customer',
+      created_at: now,
+      updated_at: now,
+    },
+  });
+});
+
 router.use((req: Request, res: Response) => {
   res.status(404).json({
     success: false,

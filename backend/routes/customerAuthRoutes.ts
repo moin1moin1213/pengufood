@@ -460,6 +460,8 @@ function resolveSafeAppOrigin(req: Request, rawOrigin?: unknown): string {
     const h = hostname.toLowerCase();
     return (
       allowedHostnames.has(h) ||
+      h === 'pengufood.com' ||
+      h.endsWith('.pengufood.com') ||
       h.endsWith('.run.app') ||
       h.endsWith('.vercel.app')
     );
